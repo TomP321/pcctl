@@ -101,4 +101,9 @@ def serve(state: Monitor) -> int:
 
 def main() -> int:
     """Run the command."""
-    return serve(Monitor(Config.from_env()))
+    try:
+        state = Monitor(Config.from_env())
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
+        say(f"monitor: cannot load deletion ledger: {error}")
+        return 1
+    return serve(state)

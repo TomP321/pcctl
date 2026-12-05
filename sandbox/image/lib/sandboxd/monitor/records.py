@@ -6,19 +6,22 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from ..common import Document, documents
-from ..records import TaskState
+from ..records import SessionRecord, TaskState
 from .configuration import (
     TASK_ID,
 )
 from .context import Monitor
+from .deletions import deleted_machines
 
 
 def all_stores(state: Monitor) -> list[str]:
     """List all mirrored record stores."""
+    excluded = deleted_machines(state.deleted)
     try:
         return [state.config.store] + [
             str(Path(state.config.workers_store) / n)
             for n in sorted([entry.name for entry in Path(state.config.workers_store).iterdir()])
+            if n not in excluded
         ]
     except OSError:
         return [state.config.store]
@@ -34,23 +37,29 @@ def daily_lines(folder: str, name: str, since: float | None) -> Iterator[Documen
     for n in names:
         if n < first:
             continue
-        with (Path(folder) / n).open(encoding="utf-8", errors="replace") as f:
-            for e in documents(f):
-                if isinstance(e.get("t"), (int, float)):
-                    yield e
+        try:
+            with (Path(folder) / n).open(encoding="utf-8", errors="replace") as f:
+                for e in documents(f):
+                    if isinstance(e.get("t"), (int, float)):
+                        yield e
+        except FileNotFoundError:
+            continue
 
 
 def stored_lines(
     state: Monitor, name: str, since: float | None = None, stores: Sequence[str] | None = None
 ) -> Iterator[Document]:
     """Read merged stored records in timestamp order."""
-    stores = all_stores(state) if stores is None else stores
+    excluded_machines = deleted_machines(state.deleted)
+    excluded = {str(Path(state.config.workers_store) / name) for name in excluded_machines}
+    stores = all_stores(state) if stores is None else [store for store in stores if store not in excluded]
     if len(stores) == 1:
-        yield from daily_lines(str(Path(stores[0]) / name), name, since)
-        return
-    yield from sorted(
-        (e for st in stores for e in daily_lines(str(Path(st) / name), name, since)), key=lambda e: e["t"]
-    )
+        entries = daily_lines(str(Path(stores[0]) / name), name, since)
+    else:
+        entries = iter(
+            sorted((e for st in stores for e in daily_lines(str(Path(st) / name), name, since)), key=lambda e: e["t"])
+        )
+    yield from (entry for entry in entries if str(entry.get("task")) not in excluded_machines)
 
 
 def worker_state(state: Monitor, tid: str) -> TaskState:
@@ -58,29 +67,65 @@ def worker_state(state: Monitor, tid: str) -> TaskState:
     try:
         with (Path(state.config.workers_src) / ".launcher" / (tid + ".json")).open(encoding="utf-8") as f:
             return TaskState.read(json.load(f))
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError, AttributeError):
         return TaskState.read({})
 
 
-def session_tasks(state: Monitor, d: str) -> list[str]:
-    """Find the task identifiers in a session transcript."""
-    found = []
+def referenced_tasks(folder: Path, *, strict: bool = False) -> list[str]:
+    """Find task IDs from task calls, not arbitrary message or listing text."""
     try:
-        with (Path(d) / "log" / "transcript.jsonl").open(encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    e = json.loads(line)
-                except ValueError:
+        transcript = folder / "log/transcript.jsonl"
+        if transcript.resolve() != folder.resolve() / "log/transcript.jsonl":
+            raise ValueError("unsafe transcript path")
+        with transcript.open(encoding="utf-8", errors="replace") as stream:
+            result: list[str] = []
+            for entry in documents(stream):
+                if entry.get("tool") != "task" and entry.get("name") != "task":
                     continue
-                if not isinstance(e, dict) or (e.get("tool") != "task" and e.get("name") != "task"):
+                args = entry.get("args") or {}
+                if not isinstance(args, dict):
                     continue
-                for tid in TASK_ID.findall(line):
-                    if tid not in found:
-                        found.append(tid)
-    except OSError:
-        pass
+                action = args.get("action")
+                if action in ("reply", "result") and TASK_ID.fullmatch(str(args.get("id", ""))):
+                    result.append(str(args["id"]))
+                if action in ("start", None) and not entry.get("error") and not entry.get("isError"):
+                    blocks = entry.get("result")
+                    first = (
+                        blocks[0].get("text")
+                        if isinstance(blocks, list) and blocks and isinstance(blocks[0], dict)
+                        else blocks
+                    )
+                    words = first.split() if isinstance(first, str) else []
+                    if words and words[0] == "Task":
+                        words = words[1:]
+                    if words and TASK_ID.fullmatch(words[0]):
+                        result.append(words[0])
+            return list(dict.fromkeys(result))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, RuntimeError):
+        if strict:
+            raise
+        return []
+
+
+def session_tasks(state: Monitor, d: str) -> list[str]:
+    """Find existing, non-deleted task stores for a session."""
+    if Path(d).name in state.deleted:
+        return []
+    excluded = deleted_machines(state.deleted)
     return [
         t
-        for t in found
+        for t in referenced_tasks(Path(d))
+        if t not in excluded
         if (Path(state.config.workers_store) / t).is_dir() or (Path(state.config.workers_src) / t).is_dir()
     ]
+
+
+def session_active(state: Monitor, folder: Path, meta: SessionRecord) -> bool:
+    """Check busy calls and live task or session containers."""
+    tasks = session_tasks(state, str(folder))
+    own = "s-" + folder.name
+    if any((Path(root) / own).is_dir() for root in (state.config.workers_src, state.config.workers_store)):
+        tasks.append(own)
+    return bool(meta.busy or any(not worker_state(state, task).removed for task in tasks))

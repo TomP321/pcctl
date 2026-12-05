@@ -1,8 +1,17 @@
 # Sandbox admin
 
-A read-only React interface to the sandbox monitor. Open `https://<host>[:port]/admin/` and use the sandbox's
+A React interface to review the sandbox monitor’s records and delete inactive sessions with an admin key. Open `https://<host>[:port]/admin/` and use the sandbox's
 API key. No data is embedded in the public static bundle. The key is held in tab-local session storage and
 a secure session cookie scoped to `/monitor/` for media and downloads.
+
+## Deleting sessions
+
+Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin`) can delete sessions. Open a session and
+choose **Delete session**, or select inactive rows in the Sessions table and choose **Delete N sessions**.
+The confirmation lists the records removed and warns that deletion is permanent. The monitor retains the
+shared sandbox records and a deletion audit event. The original source mounts remain read-only; deleted
+sessions do not return after polling or restart. Bulk deletion proceeds one session at a time and reports
+the outcome of each failed request.
 
 ## Session replay
 
@@ -24,7 +33,7 @@ SANDBOX_URL=https://localhost:8443 npm run dev
 
 Open the Vite address under `/admin/`. The development proxy forwards `/monitor/` to the given sandbox
 with certificate verification disabled for local test certificates, and sends the key from the cookie as
-`Authorization`, so images and videos also load from a sandbox older than the admin. Production uses the
+`Authorization` only for GET and HEAD, so images and videos also load from a sandbox older than the admin. Production uses the
 sandbox's HTTPS proxy.
 
 ## Structure and conventions

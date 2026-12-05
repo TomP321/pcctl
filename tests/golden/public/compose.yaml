@@ -37,6 +37,7 @@ services:
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-monitor"]
     environment:
       PCCTL_GATEWAY_KEYS: /etc/sandbox/keys/api_keys
+      SANDBOX_ADMIN_KEYS: ${SANDBOX_ADMIN_KEYS-admin}
       SANDBOX_MONITOR_KEEP_GB: ${SANDBOX_MONITOR_KEEP_GB:-50}
       SANDBOX_MONITOR_SESSIONS: /var/lib/sandbox-sessions
       TZ: ${TZ:-UTC}

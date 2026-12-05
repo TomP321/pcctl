@@ -175,6 +175,8 @@ def video_maps(folder: Path, report_windows: Sequence[UsageWindow]) -> list[Docu
 
 def replay(state: Monitor, folder: Path) -> Document:
     """Read the session's replay without generating new recordings."""
+    if folder.name in state.deleted or folder.is_symlink():
+        raise FileNotFoundError(folder)
     meta = SessionRecord.read(json.loads((folder / "session.json").read_text(encoding="utf-8")))
     sid = folder.name
     tasks = session_tasks(state, str(folder))

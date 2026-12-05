@@ -20,7 +20,11 @@ export default defineConfig({
                               const key = /(?:^|;\s*)sandbox_key=([^;]+)/.exec(
                                   request.getHeader("cookie")?.toString() ?? "",
                               )
-                              if (key && !request.getHeader("authorization"))
+                              if (
+                                  key &&
+                                  ["GET", "HEAD"].includes(request.method ?? "") &&
+                                  !request.getHeader("authorization")
+                              )
                                   request.setHeader("authorization", `Bearer ${decodeURIComponent(key[1])}`)
                           }),
                   },

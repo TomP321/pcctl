@@ -16,7 +16,9 @@ export function Login({ onLogin, expired }: { onLogin: () => void; expired?: boo
                 <CardHeader>
                     <ShieldCheck className="mb-3 size-8" />
                     <CardTitle className="text-xl">Sandbox admin</CardTitle>
-                    <CardDescription>Sign in to review the read-only audit record.</CardDescription>
+                    <CardDescription>
+                        Sign in to review recorded sessions and manage them with an admin key.
+                    </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <form

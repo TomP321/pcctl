@@ -11,7 +11,7 @@ from ..common import Document, documents
 from ..records import SessionRecord
 from .configuration import NOT_DESKTOP, TASK_ID
 from .context import Monitor
-from .records import session_tasks, worker_state
+from .records import session_active, session_tasks, worker_state
 from .tokens import agent_summary
 
 TOKEN_FIELDS = ("input", "cache_read", "cache_write", "output")
@@ -111,6 +111,8 @@ def empty_task_run(window: UsageWindow, identity: Document) -> Document:
 
 def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Document:
     """Compute usage for a mirrored session, including an active one."""
+    if folder.name in state.deleted or folder.is_symlink():
+        raise FileNotFoundError(folder)
     meta_doc = json.loads((folder / "session.json").read_text(encoding="utf-8"))
     if not isinstance(meta_doc, dict):
         raise ValueError("invalid session metadata")
@@ -118,7 +120,7 @@ def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Do
     sid = meta.id or folder.name
     tasks = session_tasks(state, str(folder))
     start = meta.started or meta.last or time.time()
-    active = bool(meta.busy or any(not worker_state(state, task).removed for task in tasks))
+    active = session_active(state, folder, meta)
     if last is None:
         last = meta.ended or meta.last or start
         last = max([last, *(worker_state(state, task).removed or last for task in tasks)])

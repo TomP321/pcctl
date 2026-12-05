@@ -1,4 +1,4 @@
-"""The monitor's copy of the sandbox's records only grows, and says when a source was cut or removed."""
+"""The monitor preserves records from changed sources and supports audited administrative deletion."""
 
 import json
 import time
@@ -758,10 +758,39 @@ def fixture_home(root):
     }
 
 
-def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, handler):
+def monitor_http(root, handler, path, method="GET", key=True, headers=None):
     import email.message
     import io
 
+    h = object.__new__(handler)
+    h.path = path
+    h.command = method
+    h.request_version = "HTTP/1.1"
+    h.requestline = f"{method} {path} HTTP/1.1"
+    h.client_address = ("192.0.2.1", 12345)
+    h.close_connection = False
+    h.headers = email.message.Message()
+    if key:
+        h.headers["Authorization"] = "Bearer fixture-key-00000000001"
+    for k, v in (headers or {}).items():
+        h.headers[k] = v
+    h.wfile = io.BytesIO()
+    h.rfile = io.BytesIO()
+    getattr(h, "do_" + method)()
+    raw = h.wfile.getvalue().decode("utf-8")
+    head, sep, body = raw.partition("\r\n\r\n")
+    if str(root) in body:
+        # Validate the real Content-Length before normalizing the temporary path
+        # (different CI environments can choose a different length for TMPDIR).
+        import re
+
+        assert f"Content-Length: {len(body.encode())}\r\n" in head + "\r\n"
+        body = body.replace(str(root), "<fixture>")
+        head = re.sub(r"Content-Length: \d+", f"Content-Length: {len(body.encode())}", head)
+    return head + sep + body
+
+
+def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, handler):
     home = root / "home"
     for name, rel in {
         "journal": ".local/state/pcctl/activity.jsonl",
@@ -786,33 +815,9 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
     poll_sessions(sessions())
     event(monitor, "fixture_event", sample=True)
 
-    def http(path, method="GET", key=True, headers=None):
-        h = object.__new__(handler)
-        h.path = path
-        h.command = method
-        h.request_version = "HTTP/1.1"
-        h.requestline = f"{method} {path} HTTP/1.1"
-        h.client_address = ("192.0.2.1", 12345)
-        h.close_connection = False
-        h.headers = email.message.Message()
-        if key:
-            h.headers["Authorization"] = "Bearer fixture-key-00000000001"
-        for k, v in (headers or {}).items():
-            h.headers[k] = v
-        h.wfile = io.BytesIO()
-        h.rfile = io.BytesIO()
-        getattr(h, "do_" + method)()
-        raw = h.wfile.getvalue().decode("utf-8")
-        head, sep, body = raw.partition("\r\n\r\n")
-        if str(root) in body:
-            # Validate the real Content-Length before normalizing the temporary path
-            # (different CI environments can choose a different length for TMPDIR).
-            import re
+    from functools import partial
 
-            assert f"Content-Length: {len(body.encode())}\r\n" in head + "\r\n"
-            body = body.replace(str(root), "<fixture>")
-            head = re.sub(r"Content-Length: \d+", f"Content-Length: {len(body.encode())}", head)
-        return head + sep + body
+    http = partial(monitor_http, root, handler)
 
     paths = [
         "/healthz",
@@ -870,6 +875,29 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
                     record["ino"] = 0
                 text = json.dumps(doc)
             files[rel] = text.replace(str(root), "<fixture>")
+    admin = {"X-API-Key": "fixture-admin-00000000001"}
+    delete_path = "/monitor/sessions/" + FIXTURE_SID
+    answers["admin_status"] = http("/monitor/status", headers=admin)
+    answers["delete_forbidden"] = http(delete_path, method="DELETE")
+    answers["delete_missing"] = http(
+        "/monitor/sessions/00000000-0000-0000-0000-000000000000", method="DELETE", headers=admin
+    )
+    answers["delete_bad_id"] = http("/monitor/sessions/..", method="DELETE", headers=admin)
+    answers["delete_other_path"] = http("/monitor/status", method="DELETE", headers=admin)
+    meta_path = home / ".local/state/pcctl/sessions" / FIXTURE_SID / "session.json"
+    original_meta = meta_path.read_text()
+    meta_path.write_text(json.dumps(json.loads(original_meta) | {"busy": 1}))
+    answers["delete_active"] = http(delete_path, method="DELETE", headers=admin)
+    meta_path.write_text(original_meta)
+    for rel, text in files.items():
+        if rel.endswith(("/.position", "/.state.json")):
+            (root / rel).write_text(text)
+    answers["deleted"] = http(delete_path, method="DELETE", headers=admin)
+    answers["delete_again"] = http(delete_path, method="DELETE", headers=admin)
+    answers["deleted_usage"] = http("/monitor/usage/session/" + FIXTURE_SID, headers=admin)
+    answers["deleted_replay"] = http("/monitor/replay/" + FIXTURE_SID, headers=admin)
+    answers["deleted_file"] = http(delete_path + "/session.json", headers=admin)
+    answers["deleted_list"] = http("/monitor/sessions", headers=admin)
     return {"files": files, "directories": directories, "http": answers}
 
 
@@ -910,7 +938,10 @@ class MonitorContractTest(unittest.TestCase):
                     partial(AgentUsage, monitor),
                     partial(Workers, monitor),
                     partial(Sessions, monitor),
-                    make_handler(monitor, gateway.Gateway({"fixture-key-00000000001": "fixture"})),
+                    make_handler(
+                        monitor,
+                        gateway.Gateway({"fixture-key-00000000001": "fixture", "fixture-admin-00000000001": "admin"}),
+                    ),
                 )
             time.tzset()
             expected = json.loads((Path(ROOT) / "tests/golden/sandbox_monitor.json").read_text())
@@ -1113,3 +1144,166 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual(call["text"], "task message " + "m" * 200 + "…")
         self.assertEqual(call["error"], "Call failed")
         self.assertIsNone(call["task"])
+
+
+class SessionDeletionTest(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from pcctl import gateway
+        from sandboxd.monitor.http import make_handler
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = fixture_home(self.root)
+        self.env["SANDBOX_ADMIN_KEYS"] = "owner, admin"
+        self.monitor = Monitor(Config.from_env(self.env))
+        self.sessions = Sessions(self.monitor)
+        self.workers = Workers(self.monitor)
+        self.source = self.root / "home/.local/state/pcctl/sessions" / FIXTURE_SID
+        self.folder = self.root / "sessions" / FIXTURE_SID
+        shutil.copytree(self.source, self.folder)
+        self.task = self.root / "store/workers" / FIXTURE_TASK
+        self.own = self.root / "store/workers" / ("s-" + FIXTURE_SID)
+        for store in (self.task, self.own):
+            store.mkdir(parents=True)
+            (store / "record").write_text("record")
+        self.launcher = self.root / "workers/.launcher"
+        (self.launcher / ("s-" + FIXTURE_SID + ".json")).write_text(json.dumps({"removed": FIXTURE_TIME}))
+        self.other = self.root / "store/workers/t-20261130-100000-bbbb"
+        self.other.mkdir()
+        (self.other / "record").write_text("other")
+        (self.root / "store/shared").write_text("shared")
+        self.gw = gateway.Gateway({"fixture-key-00000000001": "viewer", "fixture-admin-00000000001": "owner"})
+        self.handler = make_handler(self.monitor, self.gw)
+
+    def request(self, path=None, method="DELETE", admin=True):
+        path = path or "/monitor/sessions/" + FIXTURE_SID
+        headers = {"X-API-Key": "fixture-admin-00000000001"} if admin else {}
+        response = monitor_http(self.root, self.handler, path, method=method, headers=headers)
+        return int(response.split()[1]), json.loads(response.split("\r\n\r\n", 1)[1])
+
+    def test_deletion_removes_exclusive_stores_and_survives_restart(self):
+        from sandboxd.monitor.records import all_stores
+
+        poll_workers(self.workers, 1)
+        self.sessions.seen[str(self.source / "session.json")] = (1, 1)
+        status, answer = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["deleted"], FIXTURE_SID)
+        self.assertEqual(answer["tasks"], [FIXTURE_TASK])
+        self.assertGreater(answer["bytes"], 12)
+        for folder in (self.folder, self.task, self.own):
+            self.assertFalse(folder.exists())
+        self.assertTrue(self.source.exists())
+        self.assertTrue(self.other.exists())
+        self.assertEqual((self.root / "store/shared").read_text(), "shared")
+        self.assertTrue((self.launcher / (FIXTURE_TASK + ".json")).exists())
+        self.assertNotIn(str(self.task), all_stores(self.monitor))
+        event_doc = json.loads((self.root / "store/events.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(
+            {key: event_doc[key] for key in ("event", "session", "key", "tasks", "bytes")},
+            {"event": "session_deleted", "session": FIXTURE_SID, "key": "owner", "tasks": 1, "bytes": answer["bytes"]},
+        )
+        poll_workers(self.workers, 6)
+        poll_sessions(self.sessions)
+        self.assertNotIn(FIXTURE_TASK, self.workers.machines)
+        self.assertEqual(self.sessions.seen, {})
+        restarted = Monitor(Config.from_env(self.env))
+        poll_workers(Workers(restarted), 1)
+        poll_sessions(Sessions(restarted))
+        for folder in (self.folder, self.task, self.own):
+            self.assertFalse(folder.exists())
+        self.assertIn(FIXTURE_SID, restarted.deleted)
+
+    def test_permissions_missing_active_and_deleted_responses(self):
+        self.assertEqual(self.request(admin=False)[0], 403)
+        self.assertFalse(self.request("/monitor/status", "GET", admin=False)[1]["can_delete"])
+        self.assertTrue(self.request("/monitor/status", "GET")[1]["can_delete"])
+        meta = json.loads((self.source / "session.json").read_text())
+        (self.source / "session.json").write_text(json.dumps(meta | {"busy": 1}))
+        self.assertEqual(self.request()[0], 409)
+        (self.source / "session.json").write_text(json.dumps(meta))
+        launcher_file = self.launcher / (FIXTURE_TASK + ".json")
+        worker = json.loads(launcher_file.read_text())
+        launcher_file.write_text("{}")
+        self.assertEqual(self.request()[0], 409)
+        self.assertTrue(self.request("/monitor/sessions", "GET")[1][0]["active"])
+        launcher_file.write_text(json.dumps(worker))
+        self.assertFalse(self.request("/monitor/sessions", "GET")[1][0]["active"])
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.request()[0], 404)
+        for path in ("/monitor/usage/session/", "/monitor/replay/", "/monitor/sessions/"):
+            self.assertEqual(self.request(path + FIXTURE_SID, "GET")[0], 404)
+        self.assertEqual(self.request("/monitor/sessions", "GET")[1], [])
+
+    def test_paths_and_shared_task_are_protected(self):
+        from pathlib import Path
+
+        self.assertEqual(self.request("/monitor/sessions/%2e%2e")[0], 400)
+        self.assertEqual(self.request("/monitor/sessions/" + FIXTURE_SID + "/session.json")[0], 400)
+        shutil.rmtree(self.task)
+        self.task.symlink_to(self.other, target_is_directory=True)
+        self.assertEqual(self.request()[0], 400)
+        self.assertTrue(self.other.exists())
+        self.task.unlink()
+        self.task.mkdir()
+        (self.folder / "external").symlink_to(self.other, target_is_directory=True)
+        other_session = self.folder.with_name("00000000-0000-0000-0000-000000000001")
+        shutil.copytree(self.folder, other_session, symlinks=True)
+        self.assertEqual(self.request()[1]["tasks"], [])
+        self.assertTrue(self.task.exists())
+        self.assertTrue(other_session.exists())
+        self.assertTrue((self.other / "record").exists())
+        self.assertTrue(Path(self.monitor.config.store).exists())
+
+    def test_partial_failure_is_hidden_and_retried_after_restart(self):
+        from unittest.mock import patch
+        from sandboxd.monitor.http import make_handler
+        from sandboxd.monitor.records import all_stores
+
+        poll_workers(self.workers, 1)
+        poll_workers(self.workers, 10)
+        self.assertEqual(len(agent_summary(self.monitor, None, None)[0]), 1)
+        original = shutil.rmtree
+
+        def fail_worker(path, *args, **kwargs):
+            if path == self.task:
+                raise PermissionError("fixture")
+            return original(path, *args, **kwargs)
+
+        with patch("shutil.rmtree", side_effect=fail_worker):
+            self.assertEqual(self.request()[0], 500)
+            self.assertEqual(self.request()[0], 404)
+            self.assertEqual(self.request("/monitor/sessions", "GET")[1], [])
+            self.assertNotIn(str(self.task), all_stores(self.monitor))
+            self.assertEqual(agent_summary(self.monitor, None, None)[0], [])
+        restarted = Monitor(Config.from_env(self.env))
+        self.handler = make_handler(restarted, self.gw)
+        self.assertEqual(self.request()[0], 404)
+        poll_workers(Workers(restarted), 1)
+        poll_sessions(Sessions(restarted))
+        self.assertFalse(self.task.exists())
+        self.assertFalse(self.folder.exists())
+        self.assertFalse(restarted.deleted[FIXTURE_SID].pending)
+        events = [json.loads(line) for line in (self.root / "store/events.jsonl").read_text().splitlines()]
+        self.assertEqual(sum(event["event"] == "session_deleted" for event in events), 1)
+
+    def test_task_listing_and_message_text_do_not_assign_another_worker(self):
+        transcript = self.folder / "log/transcript.jsonl"
+        with transcript.open("a") as stream:
+            stream.write(json.dumps({"tool": "task", "args": {"action": "list"}, "result": self.other.name}) + "\n")
+            stream.write(
+                json.dumps(
+                    {
+                        "tool": "task",
+                        "args": {"action": "start", "message": f"See {self.other.name}"},
+                        "result": [{"type": "text", "text": f"Task {FIXTURE_TASK} · mentions {self.other.name}"}],
+                    }
+                )
+                + "\n"
+            )
+        status, answer = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["tasks"], [FIXTURE_TASK])
+        self.assertTrue(self.other.exists())

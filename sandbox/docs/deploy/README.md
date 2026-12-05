@@ -1,6 +1,7 @@
 # Deploying
 
-The proxy serves the read-only admin at `https://<host>[:port]/admin/`. Sign in with the sandbox API key;
+The proxy serves the browser admin at `https://<host>[:port]/admin/`. Sign in with the sandbox API key to review
+records and, with a permitted admin key, delete inactive sessions;
 the secure session cookie is accepted only on `/monitor/`, never on MCP or the gateway file routes.
 The static bundle comes with sandboxctl and is refreshed on init, start and upgrade. The admin uses a strict
 content security policy; recorded HTML opens in a sandboxed browser origin, separate from the admin key.
@@ -118,6 +119,12 @@ sandboxctl key DIR add laptop [--rotate]      sandboxctl key DIR list [--show]  
 A request carries the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`. nginx checks it; the gateway
 checks it again against SHA-256 digests, so agents inside cannot read the keys. To choose the key yourself:
 `export SANDBOX_API_KEY=...` before `init` (later: `sandboxctl key DIR sync`).
+
+## Admin permissions (`.env`, then `sandboxctl start DIR`)
+
+`SANDBOX_ADMIN_KEYS=admin` is a comma-separated list of API key names permitted to permanently delete
+inactive recorded sessions. Other keys can review records but cannot delete them. The default is the
+`admin` key created by init; an empty list disables deletion.
 
 ## Limits (`.env`, then `sandboxctl start DIR`)
 

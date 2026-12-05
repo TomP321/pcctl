@@ -9,6 +9,7 @@ from pathlib import Path
 from ..common import Document
 from ..pcctl_api import GatewayAPI, JournalAPI, gateway, journal
 from .configuration import Config
+from .deletions import Deletion, load_deletions
 
 
 @dataclass(init=False)
@@ -20,12 +21,18 @@ class Monitor:
     journal: JournalAPI
     state_lock: threading.Lock
     status: Document
+    mirror_lock: threading.RLock
+    deleted: dict[str, Deletion]
+    known_machines: frozenset[str]
 
     def __init__(self, config: Config) -> None:
         self.config = config
         self.gateway = gateway(config.pcctl_root)
         self.journal = journal(config.pcctl_root)
         self.state_lock = threading.Lock()
+        self.mirror_lock = threading.RLock()
+        self.deleted = load_deletions(config)
+        self.known_machines = frozenset()
         self.status: Document = {
             "started": time.time(),
             "sources": {},

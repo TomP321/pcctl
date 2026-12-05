@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
+import { toast } from "sonner"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { MemoryRouter, Routes, Route } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -210,4 +211,114 @@ describe("session tabs", () => {
             }
         })
     }
+})
+
+describe("session deletion", () => {
+    function detail(canDelete: boolean, active = false) {
+        const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, options) => {
+            const path = String(input)
+            if (options?.method === "DELETE") return response({ deleted: session.id, tasks: [], bytes: 10 })
+            if (path === "/monitor/status") return response({ can_delete: canDelete })
+            if (path === "/monitor/sessions") return response([{ ...session, active }])
+            if (path.startsWith("/monitor/usage/session/")) return response(usage)
+            if (path.endsWith("/session.json")) return response({ started: 100, last: 130, ended: 130 })
+            if (path.endsWith("/monitor.json")) return response({ for_last: 130, video: "none" })
+            return response({ path, entries: [] })
+        })
+        vi.stubGlobal("fetch", fetch)
+        saveKey("fixture-key")
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter initialEntries={["/sessions/fixture"]}>
+                    <Routes>
+                        <Route path="/sessions/:id" element={<SessionDetail />} />
+                        <Route path="/" element={<h1>Sessions list</h1>} />
+                    </Routes>
+                </MemoryRouter>
+            </QueryClientProvider>,
+        )
+        return fetch
+    }
+
+    it("hides deletion for a viewer", async () => {
+        detail(false)
+        await screen.findByText("gpt-test")
+        expect(screen.queryByRole("button", { name: "Delete session" })).toBeNull()
+    })
+
+    it("disables deletion for an active session", async () => {
+        detail(true, true)
+        expect(await screen.findByRole("button", { name: "Delete session" })).toBeDisabled()
+    })
+
+    it("confirms the records to remove, sends the key and returns to the list", async () => {
+        const fetch = detail(true)
+        const button = await screen.findByRole("button", { name: "Delete session" })
+        await waitFor(() => expect(button).toBeEnabled())
+        fireEvent.click(button)
+        const dialog = screen.getByRole("alertdialog")
+        expect(dialog).toHaveTextContent("fixture")
+        expect(dialog).toHaveTextContent("Started")
+        expect(dialog).toHaveTextContent("This cannot be undone.")
+        expect(dialog).toHaveTextContent("terminal recordings, journal, commands and usage records")
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+        expect(screen.queryByRole("alertdialog")).toBeNull()
+        fireEvent.click(button)
+        fireEvent.click(screen.getAllByRole("button", { name: "Delete session" }).at(-1)!)
+        expect(await screen.findByText("Sessions list")).toBeVisible()
+        expect(fetch).toHaveBeenCalledWith(
+            "/monitor/sessions/fixture",
+            expect.objectContaining({ method: "DELETE", headers: { Authorization: "Bearer fixture-key" } }),
+        )
+    })
+
+    it("selects visible inactive sessions and deletes them sequentially", async () => {
+        const fetch = mockFetch(response({ deleted: "fixture", tasks: [], bytes: 10 }))
+        let finish: (value: Response) => void = () => {
+            throw new Error("Request has not started")
+        }
+        fetch.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finish = resolve
+                }),
+        )
+        const notify = vi.spyOn(toast, "error")
+        saveKey("fixture-key")
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter>
+                    <SessionsTable
+                        canDelete
+                        sessions={[
+                            { ...session, active: false },
+                            { ...session, id: "second", active: false },
+                            { ...session, id: "running", active: true },
+                        ]}
+                    />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        )
+        expect(screen.getByRole("checkbox", { name: "Select session running" })).toBeDisabled()
+        fireEvent.change(screen.getByLabelText("Filter sessions"), { target: { value: "second" } })
+        fireEvent.click(screen.getByRole("checkbox", { name: "Select visible sessions" }))
+        expect(screen.getByRole("button", { name: "Delete 1 session" })).toBeVisible()
+        fireEvent.change(screen.getByLabelText("Filter sessions"), { target: { value: "" } })
+        fireEvent.click(screen.getByRole("checkbox", { name: "Select visible sessions" }))
+        fireEvent.click(screen.getByRole("button", { name: "Delete 2 sessions" }))
+        expect(screen.getByRole("alertdialog")).toHaveTextContent("These 2 sessions")
+        fireEvent.click(screen.getAllByRole("button", { name: "Delete 2 sessions" }).at(-1)!)
+        await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1 / 2"))
+        finish(response({ error: "the session is active" }, 409))
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+        expect(notify).toHaveBeenCalledWith("1 deleted, 1 failed", { description: "second: the session is active" })
+        notify.mockRestore()
+        const calls = fetch.mock.calls.map(([path, options]) => [path, options?.method])
+        expect(calls).toEqual([
+            ["/monitor/sessions/fixture", "DELETE"],
+            ["/monitor/sessions/second", "DELETE"],
+        ])
+    })
 })

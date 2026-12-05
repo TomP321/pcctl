@@ -35,11 +35,12 @@ export class ApiError extends Error {
         this.status = status
     }
 }
-async function request(path: string, key?: string) {
+async function request(path: string, key?: string, method = "GET") {
     const activeKey = key ?? getKey()
     const response = await fetch(path, {
         headers: { Authorization: `Bearer ${activeKey ?? ""}` },
         cache: "no-store",
+        method,
     })
     if (!response.ok) {
         if (response.status === 401 && key === undefined && activeKey === getKey()) clearKey(true)
@@ -77,6 +78,12 @@ export function childPath(parent: string, entry: Entry) {
 export const api = {
     status: (key?: string) => json<Status>("/monitor/status", key),
     sessions: () => json<Session[]>("/monitor/sessions"),
+    deleteSession: async (id: string) =>
+        (await request("/monitor/sessions/" + encodeURIComponent(id), undefined, "DELETE")).json() as Promise<{
+            deleted: string
+            tasks: string[]
+            bytes: number
+        }>,
     usage: (id: string) => json<SessionUsage>("/monitor/usage/session/" + encodeURIComponent(id)),
     replay: (id: string) => json<SessionReplay>("/monitor/replay/" + encodeURIComponent(id)),
     sessionMetadata: (id: string) => json<SessionMetadata>(sessionPath(id, "session.json")),

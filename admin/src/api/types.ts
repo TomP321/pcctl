@@ -11,6 +11,7 @@ export interface Session {
     last: string | null
     calls: number
     video: boolean
+    active?: boolean
     duration_s?: number | null
     cost_usd?: number | null
     runs?: RunIdentity[]
@@ -58,6 +59,7 @@ export interface Recording {
     modified: string
 }
 export interface Status {
+    can_delete?: boolean
     started: number
     now: number
     videos: number

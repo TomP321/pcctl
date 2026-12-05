@@ -51,6 +51,7 @@ class Config:
     pcctl_root: str = "/opt/pcctl"
     keys_file: str | None = None
     gateway_key: str = ""
+    admin_keys: frozenset[str] = frozenset({"admin"})
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Config:
@@ -80,4 +81,7 @@ class Config:
             pcctl_root=env.get("PCCTL_ROOT") or "/opt/pcctl",
             keys_file=env.get("PCCTL_GATEWAY_KEYS"),
             gateway_key=env.get("PCCTL_GATEWAY_KEY") or "",
+            admin_keys=frozenset(
+                key.strip() for key in env.get("SANDBOX_ADMIN_KEYS", "admin").split(",") if key.strip()
+            ),
         )

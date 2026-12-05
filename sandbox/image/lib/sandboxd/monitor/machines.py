@@ -10,6 +10,7 @@ from .configuration import (
     SOURCES,
 )
 from .context import Monitor, say
+from .deletions import deleted_machines
 from .records import worker_state
 from .tails import Tail, poll_tail
 from .videos import Videos, poll_videos
@@ -42,6 +43,8 @@ class Machine:
 
 def poll_machine(state: Machine, n: int) -> None:
     """Mirror records for a worker machine."""
+    if state.tid in deleted_machines(state.monitor.deleted):
+        return
     for t in state.tails:
         poll_tail(t)
     if n % 3 == 0:
@@ -64,12 +67,26 @@ class Workers:
 
 def poll_workers(state: Workers, n: int) -> None:
     """Update the worker table and mirror records."""
+    with state.monitor.mirror_lock:
+        mirror_workers(state, n)
+
+
+def mirror_workers(state: Workers, n: int) -> None:
+    """Drop deleted machines before discovering or polling workers."""
+    excluded = deleted_machines(state.monitor.deleted)
+    evicted = False
+    for tid in excluded & state.machines.keys():
+        evicted = True
+        machine = state.machines.pop(tid)
+        for tail in machine.tails:
+            if tail.f is not None:
+                tail.f.close()
     if n % 5 == 1:
         try:
             names = [
                 entry.name
                 for entry in Path(state.monitor.config.workers_src).iterdir()
-                if MACHINE_ID.fullmatch(entry.name)
+                if MACHINE_ID.fullmatch(entry.name) and entry.name not in excluded
             ]
         except OSError:
             names = []
@@ -88,7 +105,8 @@ def poll_workers(state: Workers, n: int) -> None:
             m.quiet_since = removed if removed and time.time() - removed > 120 else None
             if m.quiet_since:
                 poll_machine(m, 30)
-    if n % 30 == 0:
+    if n % 30 == 0 or evicted:
         active = [t for t, m in state.machines.items() if not m.quiet_since]
         with state.monitor.state_lock:
+            state.monitor.known_machines = frozenset(state.machines)
             state.monitor.status["task_containers"] = {"known": len(state.machines), "followed": active}

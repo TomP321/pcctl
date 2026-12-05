@@ -1,7 +1,7 @@
 # sandboxd monitor
 
 Copy the sandbox's activity, execution, usage and session files to the monitor's own store and serve reports.
-The sources are mounted read-only; the monitor's HTTP interface is read-only, with an unauthenticated health check.
+The sources are mounted read-only; authorized administrative keys can delete inactive recorded sessions. The health check is unauthenticated.
 
 `sandbox-monitor` constructs one `Monitor` state. A mirror loop polls the sources; HTTP handlers read the
 stored records and a locked snapshot of live status. Gateway and journal functionality come from pcctl.
@@ -10,7 +10,9 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 
 - `__init__`: exports the entry point, state and configuration.
 - `configuration`: frozen environment settings and source/retention constants.
-- `context`: monitor state, status lock, events and log messages.
+- `context`: monitor state, status and mirror locks, events and log messages.
+- `deletions`: persistent deletion ledger, safe store paths and byte counts.
+- `session_delete`: administrative authorization, exclusive task identification, removal, audit and retry.
 - `models`: token records, limit observations and video states.
 - `tails`: incremental file copying and saved positions.
 - `agent_usage`: incremental model request records.
@@ -25,12 +27,13 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `session_media`: terminal recordings, shared watch segment selection and screen video assembly.
 - `replay`: session journal, program starts, client calls and video time maps.
 - `service`: startup, mirror loop and HTTP server.
-- `http`: read-only API routed through the installed gateway handler.
+- `http`: review and deletion API routed through the installed gateway handler.
 
 ## Settings
 
 | Environment | Default | Meaning |
 | --- | --- | --- |
+| `SANDBOX_ADMIN_KEYS` | `admin` | Comma-separated names of API keys allowed to delete inactive sessions. |
 | `SANDBOX_MONITOR_SOURCE` | `/sandbox-home` | Workstation home mount. |
 | `SANDBOX_MONITOR_STORE` | `/var/lib/sandbox-monitor` | Outside record store. |
 | `SANDBOX_MONITOR_LISTEN` | `0.0.0.0:8766` | HTTP address. |
@@ -83,6 +86,18 @@ External paths retain their spelling for the historical literal prefix checks in
   the selected task stores and the session's own store within its padded interval (the shared sandbox store
   when there is no own container), uses the journal renderer, bounds detail strings and keeps the latest
   5000 program starts. Client calls without a recorded timestamp cannot be synchronized and are omitted.
+- `deleted-sessions.json` in the monitor store atomically persists deleted session IDs, exclusive task IDs, the caller key name, byte count and pending cleanup flag.
+  The mirror lock serializes worker and session polling with deletion; the tombstone is written before removal.
+  Pending cleanup is retried at the next session poll, including after restart. Tombstoned session and worker IDs
+  are excluded from mirroring, completion, cached positions and summaries, replay, listings, and merged usage.
+  Task stores are selected from explicit task calls, excluding tasks referenced by any other non-deleted session.
+  The main store and read-only launcher state remain untouched. Removal refuses symlinked store roots and checks
+  containment; nested symlinks are unlinked without following them. A successful cleanup writes one
+  `session_deleted` event with session ID, caller key name, task count and bytes.
+  The active check uses busy calls and task/session container removal state; deletion also checks the source
+  metadata to catch activity not yet mirrored. `GET /monitor/status` returns the caller’s `can_delete` flag,
+  and session listings include `active`. `DELETE /monitor/sessions/<id>` returns the ID, task IDs and bytes;
+  other paths still reject DELETE. The proxy only accepts cookie credentials for GET and HEAD.
 - HTTP endpoints and formats remain those of the existing monitor API: status, log, exec, events, usage,
   limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>` and `/monitor/replay/<id>`. Sort journal operations by start time, not append time; a long
   operation is written when it ends. The HTTP handler is built on the real gateway base at runtime;

@@ -215,7 +215,8 @@ def write_env(state: Deployment, settings: DeploymentSettings, limits: dict[str,
     write_file(
         state.path / ".env",
         "# Written by sandboxctl init: settings of this deployment (no secrets here).\n"
-        + "".join(f"{k}={v}\n" for k, v in env.items()),
+        + "".join(f"{k}={v}\n" for k, v in env.items())
+        + "SANDBOX_ADMIN_KEYS=admin\n",
     )
 
 

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQueries, useQuery } from "@tanstack/react-query"
-import { Link, useParams } from "react-router"
+import { Link, useNavigate, useParams } from "react-router"
 import { api, optional, plain, sessionPath } from "@/api/client"
 import { Heading } from "@/app/heading"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
@@ -12,6 +12,9 @@ import { OverviewPanel, Summary } from "./Overview"
 import { useSessionUsage } from "./use-session-usage"
 import { Screenshots, Videos, Terminal } from "./Media"
 import { Replay } from "./replay/Replay"
+import { Trash2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { DeleteSessions } from "@/features/sessions/DeleteSessions"
 
 const tabs = [
     { label: "Conversation", folder: "messages", file: "transcript.md" },
@@ -49,6 +52,16 @@ export function SessionDetail() {
 function SessionPage({ id }: { id: string }) {
     const [selected, setSelected] = useState<string | null>(null)
     const usage = useSessionUsage(id)
+    const navigate = useNavigate()
+    const [deleting, setDeleting] = useState(false)
+    const status = useQuery({ queryKey: ["status"], queryFn: () => api.status(), refetchInterval: 10000 })
+    const sessions = useQuery({
+        queryKey: ["sessions"],
+        queryFn: api.sessions,
+        enabled: status.data?.can_delete === true,
+        refetchInterval: 10000,
+    })
+    const session = sessions.data?.find((row) => row.id === id)
     const listings = useQueries({
         queries: directories.map((folder) => ({
             queryKey: ["listing", sessionPath(id, folder)],
@@ -83,7 +96,28 @@ function SessionPage({ id }: { id: string }) {
                         ? [usage.data.usage.client, usage.data.usage.key, id].filter(Boolean).join(" · ")
                         : id
                 }
-            />
+            >
+                {status.data?.can_delete && (
+                    <span title={session?.active !== false ? "Active sessions cannot be deleted." : undefined}>
+                        <Button
+                            variant="destructive"
+                            disabled={session?.active !== false}
+                            onClick={() => setDeleting(true)}
+                        >
+                            <Trash2 /> Delete session
+                        </Button>
+                    </span>
+                )}
+            </Heading>
+            {deleting && session && (
+                <DeleteSessions
+                    sessions={[session]}
+                    onClose={() => setDeleting(false)}
+                    onDeleted={(ids) => {
+                        if (ids.length) void navigate("/")
+                    }}
+                />
+            )}
             {usage.data?.usage && <Summary usage={usage.data.usage} />}
             <Tabs value={activeTab} onValueChange={setSelected}>
                 <TabsList className="h-auto flex-wrap justify-start">

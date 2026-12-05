@@ -36,7 +36,7 @@ export function Layout() {
                         <ShieldCheck className="size-5" />
                         Sandbox admin
                     </div>
-                    <span className="text-xs text-muted-foreground">Read-only workspace</span>
+                    <span className="text-xs text-muted-foreground">Review session records</span>
                 </SidebarHeader>
                 <SidebarContent className="p-2">
                     <SidebarMenu>

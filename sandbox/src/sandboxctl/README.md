@@ -43,6 +43,7 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 The build subprocess receives `DOCKER_BUILDKIT=1`. The environment is captured in `main`;
 engine availability and remote resources are checked only when the chosen command needs them.
 Deployment settings come from `.env` and defaults; explicit init options override them.
+`SANDBOX_ADMIN_KEYS` defaults to `admin` and passes authorized deletion key names to the monitor; an empty value disables deletion.
 
 | Deployment setting | Default | Meaning |
 | --- | --- | --- |

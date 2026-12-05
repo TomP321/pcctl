@@ -16,9 +16,11 @@ from .configuration import (
     SESSIONS_SRC,
 )
 from .context import Monitor, say
+from .deletions import deleted_machines
 from .limits import limits_summary
 from .models import VideoState
 from .records import session_tasks, stored_lines, worker_state
+from .session_delete import retry_deletions
 from .session_media import terminal
 from .session_media import video as make_video
 from .session_usage import session_usage, windows
@@ -43,8 +45,23 @@ class Sessions:
 
 def poll_sessions(state: Sessions) -> None:
     """Mirror and complete session records."""
+    with state.monitor.mirror_lock:
+        retry_deletions(state.monitor)
+        mirror_sessions(state)
+
+
+def mirror_sessions(state: Sessions) -> None:
+    """Copy session files and complete inactive sessions."""
+    state.seen = {
+        p: key for p, key in state.seen.items() if Path(p).relative_to(state.src).parts[0] not in state.monitor.deleted
+    }
     if Path(state.src).is_dir():
-        for folder, unused_dirs, names in os.walk(state.src):
+        for folder, dirs, names in os.walk(state.src):
+            relative = Path(folder).relative_to(state.src)
+            if not relative.parts:
+                dirs[:] = [name for name in dirs if name not in state.monitor.deleted]
+            elif relative.parts[0] in state.monitor.deleted:
+                continue
             (Path(state.monitor.config.sessions) / os.path.relpath(folder, state.src)).mkdir(
                 exist_ok=True, parents=True
             )
@@ -68,6 +85,8 @@ def poll_sessions(state: Sessions) -> None:
                 except OSError as e:
                     say(f"sessions: cannot copy {p}: {e}")
     for sid in [entry.name for entry in Path(state.monitor.config.sessions).iterdir()]:
+        if sid in state.monitor.deleted:
+            continue
         d = str(Path(state.monitor.config.sessions) / sid)
         try:
             with (Path(d) / "session.json").open(encoding="utf-8") as f:
@@ -110,6 +129,10 @@ def complete_session(
     """Complete a session from the mirrored records."""
     start = meta.started or last
     sid = meta.id or Path(d).name
+    if sid in state.monitor.deleted:
+        return
+    excluded = deleted_machines(state.monitor.deleted)
+    tids = [tid for tid in tids if tid not in excluded]
     desktop = bool(set(meta.tools or {}) - NOT_DESKTOP) or not tids
     stores = {t: str(Path(state.monitor.config.workers_store) / t) for t in tids}
     own = "s-" + sid

@@ -13,8 +13,8 @@ Always on, whether or not anybody asks:
 | agents' tokens | per request: tokens, model, reasoning effort, estimated cost; the subscription's 5-hour and weekly limits |
 
 Agents are root in their container and could alter what is written there. So the `monitor` container mounts the
-homes read-only and copies everything to `records/` on the host within seconds. Its copy only grows: a deleted
-or rewritten original stays, and the tampering is noted as an event.
+homes read-only and copies everything to `records/` on the host within seconds. A deleted or rewritten original does not erase its mirrored copy, and tampering is noted as an event.
+Only authorized admin keys can remove inactive session records from the mirror.
 
 ```
 GET /monitor/status                     is it recording, how fresh is each source
@@ -26,13 +26,24 @@ GET /monitor/recordings/                the videos                /monitor/event
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
 GET /monitor/replay/<id>                 session video maps and time-ordered journal, program starts and client calls
+DELETE /monitor/sessions/<id>             permanently delete an inactive session and its exclusive worker stores
 ```
 
 Same address and API key as the sandbox. `&format=json` where it makes sense.
 
-Open `https://<host>[:port]/admin/` to review this record in a read-only browser interface. The API key is
+Open `https://<host>[:port]/admin/` to review this record and, with an admin key, delete inactive sessions. The API key is
 kept in tab-local session storage; the secure session cookie is accepted only for `/monitor/` so media and
-downloads work without putting the key in a URL. The admin falls back to the text usage report on older images.
+downloads work without putting the key in a URL. Non-GET/HEAD requests require an explicit API key header. The admin falls back to the text usage report on older images.
+
+The comma-separated `SANDBOX_ADMIN_KEYS` setting names the keys that can delete sessions (default
+`admin`). Status returns `can_delete` for the current key and each session listing entry has an `active`
+flag. DELETE requires header authentication and a UUID session ID. It returns 200 with
+`{"deleted":"<id>","tasks":[...],"bytes":N}`, 400 for an invalid ID or unsafe path, 403 for an
+unauthorized key, 404 for missing or deleted sessions, and 409 for an active session.
+The monitor writes an atomic `records/deleted-sessions.json` ledger before removal. This prevents
+re-mirroring after a restart and supports retry after a partial failure. It removes the recorded session
+folder and exclusive worker stores, not the shared main store or original read-only volumes.
+The `session_deleted` event in `records/events.jsonl` records the session ID, key name, task count and bytes.
 
 Session usage JSON uses the launcher task windows and model request records, with UTC timestamps.
 Costs are estimated at API prices and are unknown when a model has no price. Codex effort comes from

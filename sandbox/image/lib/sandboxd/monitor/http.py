@@ -9,10 +9,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from ..pcctl_api import GatewayHandler
+from ..records import SessionRecord
 from .context import Monitor
+from .deletions import deleted_machines
 from .limits import limit_readings, limits_summary, limits_text
-from .records import stored_lines
+from .records import session_active, stored_lines
 from .replay import replay
+from .session_delete import DeleteError, delete_session
 from .session_usage import list_usage, session_usage
 from .tokens import agent_summary, agents_text
 from .usage import usage_summary, usage_text
@@ -36,7 +39,8 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
             path, q = unquote(url.path), {k: v[-1] for k, v in parse_qs(url.query).items()}
             if path == "/healthz":
                 return self.answer(200, {"ok": True})
-            if self.allowed() is None:
+            key = self.allowed()
+            if key is None:
                 return None
             try:
                 since = monitor.journal.parse_when(q["since"]) if q.get("since") else None
@@ -48,9 +52,16 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
             if path == "/monitor/status":
                 with monitor.state_lock:
                     doc = json.loads(json.dumps(monitor.status))
+                    known_machines = monitor.known_machines
                 usage = shutil.disk_usage(monitor.config.store)
                 doc["store"] = {"path": monitor.config.store, "free_gb": round(usage.free / 1e9, 1)}
                 doc["now"] = time.time()
+                doc["can_delete"] = key in monitor.config.admin_keys
+                if "task_containers" in doc:
+                    excluded = deleted_machines(monitor.deleted)
+                    containers = doc["task_containers"]
+                    containers["followed"] = [task for task in containers["followed"] if task not in excluded]
+                    containers["known"] = len(known_machines - excluded)
                 return self.answer(200, doc)
             if path == "/monitor/log":
                 keep = monitor.journal.make_filter(
@@ -154,15 +165,22 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
             if path.rstrip("/") == "/monitor/sessions":
                 items = []
                 for sid in [entry.name for entry in Path(monitor.config.sessions).iterdir()]:
+                    if sid in monitor.deleted or (Path(monitor.config.sessions) / sid).is_symlink():
+                        continue
                     try:
                         with (Path(monitor.config.sessions) / sid / "session.json").open(encoding="utf-8") as f:
                             m = json.load(f)
                     except (OSError, ValueError):
                         continue
+                    if not isinstance(m, dict):
+                        continue
                     items.append(
                         {
                             **list_usage(Path(monitor.config.sessions) / sid),
                             "id": sid,
+                            "active": session_active(
+                                monitor, Path(monitor.config.sessions) / sid, SessionRecord.read(m)
+                            ),
                             "client": (m.get("client") or {}).get("name"),
                             "key": m.get("key"),
                             "started": m.get("started_at"),
@@ -173,13 +191,22 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                     )
                 return self.answer(200, sorted(items, key=lambda i: i["started"] or "", reverse=True))
             if path.startswith("/monitor/sessions/"):
-                target = os.path.normpath(os.path.join(monitor.config.sessions, path[len("/monitor/sessions/") :]))  # noqa: PTH118 - historical literal prefix check
+                relative = Path(path.removeprefix("/monitor/sessions/"))
+                session_root = Path(monitor.config.sessions).resolve()
+                try:
+                    session_target = (session_root / relative).resolve()
+                    parts = session_target.relative_to(session_root).parts
+                except (ValueError, OSError, RuntimeError):
+                    return self.refuse(404, "no such session or file")
                 if (
-                    not (target == monitor.config.sessions or target.startswith(monitor.config.sessions + os.sep))
-                    or not Path(target).exists()
+                    not parts
+                    or ".." in relative.parts
+                    or relative.parts[0] in monitor.deleted
+                    or parts[0] in monitor.deleted
+                    or not session_target.exists()
                 ):
                     return self.refuse(404, "no such session or file")
-                return self.send_file(target)
+                return self.send_file(str(session_target))
             if path.rstrip("/") == "/monitor/recordings":
                 root, items = os.path.join(monitor.config.store, "videos"), []  # noqa: PTH118 - preserve the original root spelling
                 for folder, unused_dirs, names in os.walk(root):
@@ -216,7 +243,20 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
             if self.allowed() is not None:
                 self.refuse(405, "the monitor is read-only", {"Allow": "GET, HEAD"})
 
-        do_POST = do_PUT = do_DELETE = read_only
+        do_POST = do_PUT = read_only
+
+        def do_DELETE(self) -> None:
+            """Delete an inactive session for an authorized administrator."""
+            key = self.allowed()
+            if key is None:
+                return None
+            path = unquote(urlsplit(self.path).path)
+            if not path.startswith("/monitor/sessions/"):
+                return self.refuse(405, "the monitor is read-only", {"Allow": "GET, HEAD"})
+            try:
+                return self.answer(200, delete_session(monitor, path.removeprefix("/monitor/sessions/"), key))
+            except DeleteError as error:
+                return self.refuse(error.status, str(error))
 
     return type(
         "Handler",
