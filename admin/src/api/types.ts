@@ -150,3 +150,11 @@ export interface SessionCompletion {
     for_last: number
     video: "done" | "none" | "pending"
 }
+
+export type WorkspaceRoot = {
+    name: string
+    kind: "task" | "session"
+    path: string
+    size: number
+    files: number
+}

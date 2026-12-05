@@ -71,7 +71,8 @@ export function DeleteSessions({
                     <span className="block">
                         {single ? "This session’s" : `These ${sessions.length} sessions’`} conversation, files,
                         screenshots, videos, terminal recordings, journal, commands and usage records will be
-                        permanently removed from the sandbox’s recorded data. Shared sandbox records are retained.
+                        permanently removed from the sandbox’s recorded data, along with exclusive task folders. Shared
+                        sandbox records and session container homes are retained.
                     </span>
                     <strong className="block text-foreground">This cannot be undone.</strong>
                 </AlertDialogDescription>

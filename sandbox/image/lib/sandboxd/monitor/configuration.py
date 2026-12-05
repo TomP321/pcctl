@@ -48,6 +48,7 @@ class Config:
     session_quiet: int
     prices: str
 
+    tasks: Path = Path("/tasks")
     pcctl_root: str = "/opt/pcctl"
     keys_file: str | None = None
     gateway_key: str = ""
@@ -78,6 +79,7 @@ class Config:
             workers_store=workers_store,
             session_quiet=session_quiet,
             prices=prices,
+            tasks=Path(env.get("SANDBOX_MONITOR_TASKS") or "/tasks"),
             pcctl_root=env.get("PCCTL_ROOT") or "/opt/pcctl",
             keys_file=env.get("PCCTL_GATEWAY_KEYS"),
             gateway_key=env.get("PCCTL_GATEWAY_KEY") or "",

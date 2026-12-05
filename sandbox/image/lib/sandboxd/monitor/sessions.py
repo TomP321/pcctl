@@ -26,6 +26,7 @@ from .session_media import video as make_video
 from .session_usage import session_usage, windows
 from .tokens import agent_summary
 from .usage import usage_summary, usage_text
+from .workspace_paths import directory, open_path
 
 
 @dataclass(init=False)
@@ -70,18 +71,22 @@ def mirror_sessions(state: Sessions) -> None:
                     continue
                 p = str(Path(folder) / n)
                 try:
-                    st = Path(p).stat()
-                except OSError:
+                    with open_path(Path(p)) as fd:
+                        if directory(fd):
+                            continue
+                        st = os.fstat(fd)
+                        key = (st.st_size, st.st_mtime_ns)
+                        if state.seen.get(p) == key:
+                            continue
+                        target = Path(state.monitor.config.sessions) / os.path.relpath(p, state.src)
+                        target.parent.mkdir(exist_ok=True, parents=True)
+                        part = target.with_name(target.name + ".part")
+                        with os.fdopen(os.dup(fd), "rb") as stream, part.open("wb") as output:
+                            shutil.copyfileobj(stream, output)
+                        part.replace(target)
+                        state.seen[p] = key
+                except ValueError:
                     continue
-                key = (st.st_size, st.st_mtime_ns)
-                if state.seen.get(p) == key:
-                    continue
-                target = str(Path(state.monitor.config.sessions) / os.path.relpath(p, state.src))
-                try:
-                    (Path(target).parent).mkdir(exist_ok=True, parents=True)
-                    shutil.copyfile(p, target + ".part")
-                    Path(target + ".part").replace(target)
-                    state.seen[p] = key
                 except OSError as e:
                     say(f"sessions: cannot copy {p}: {e}")
     for sid in [entry.name for entry in Path(state.monitor.config.sessions).iterdir()]:

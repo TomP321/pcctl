@@ -1,6 +1,7 @@
 """Administrative session deletion and retry."""
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from .configuration import SESSIONS_SRC
 from .context import Monitor, event, say
 from .deletions import Deletion, completed, deletion_paths, record_bytes, save_deletions, valid_session
 from .records import referenced_tasks, session_active, session_tasks
+from .workspace_paths import directory, open_path
 
 
 class DeleteError(Exception):
@@ -52,7 +54,14 @@ def audited(state: Monitor, sid: str) -> bool:
 def finish_deletion(state: Monitor, sid: str, record: Deletion) -> None:
     """Remove the persisted set of stores and audit a completed deletion."""
     for path in deletion_paths(state.config, sid, record.tasks):
-        if path.exists():
+        if path.parent == state.config.tasks:
+            try:
+                with open_path(path.parent) as fd:
+                    shutil.rmtree(path.name, dir_fd=fd)
+            except FileNotFoundError:
+                if path.exists() or path.is_symlink():
+                    raise
+        elif path.exists():
             shutil.rmtree(path)
     if not audited(state, sid):
         event(state, "session_deleted", session=sid, key=record.key, tasks=len(record.tasks), bytes=record.bytes)
@@ -69,6 +78,15 @@ def retry_deletions(state: Monitor) -> None:
                 say(f"sessions: cannot finish deleting {sid}: {error}")
 
 
+def session_metadata(folder: Path) -> SessionRecord:
+    """Read the session metadata without opening links or special files."""
+    with open_path(folder / "session.json") as fd:
+        if directory(fd):
+            raise ValueError("unsafe record path")
+        with os.fdopen(os.dup(fd), encoding="utf-8") as stream:
+            return SessionRecord.read(json.load(stream))
+
+
 def delete_session(state: Monitor, sid: str, key: str) -> Document:
     """Validate and permanently remove one inactive session's exclusive records."""
     if key not in state.config.admin_keys:
@@ -80,9 +98,7 @@ def delete_session(state: Monitor, sid: str, key: str) -> Document:
             raise DeleteError(404, "no such session")
         try:
             folder = deletion_paths(state.config, sid, ())[0]
-            if (folder / "session.json").is_symlink():
-                raise ValueError("unsafe record path")
-            meta = SessionRecord.read(json.loads((folder / "session.json").read_text(encoding="utf-8")))
+            meta = session_metadata(folder)
             if meta.id is not None and meta.id != sid:
                 raise ValueError("session id does not match folder")
             source = Path(state.config.src) / SESSIONS_SRC / sid
@@ -91,14 +107,17 @@ def delete_session(state: Monitor, sid: str, key: str) -> Document:
             if source.is_symlink() or (source / "session.json").is_symlink():
                 raise ValueError("unsafe source record path")
             if source.is_dir():
-                current = SessionRecord.read(json.loads((source / "session.json").read_text(encoding="utf-8")))
+                current = session_metadata(source)
                 if session_active(state, source, current):
                     raise DeleteError(409, "the session is active")
             tasks = exclusive_tasks(
                 state,
                 sid,
                 (set(referenced_tasks(folder, strict=True)) | set(referenced_tasks(source, strict=True)))
-                & (set(session_tasks(state, str(folder))) | set(session_tasks(state, str(source)))),
+                & (
+                    set(session_tasks(state, str(folder), include_workspace=True))
+                    | set(session_tasks(state, str(source), include_workspace=True))
+                ),
             )
             paths = deletion_paths(state.config, sid, tasks)
             size = sum(record_bytes(path) for path in paths)

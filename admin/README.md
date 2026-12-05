@@ -9,9 +9,18 @@ a secure session cookie scoped to `/monitor/` for media and downloads.
 Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin`) can delete sessions. Open a session and
 choose **Delete session**, or select inactive rows in the Sessions table and choose **Delete N sessions**.
 The confirmation lists the records removed and warns that deletion is permanent. The monitor retains the
-shared sandbox records and a deletion audit event. The original source mounts remain read-only; deleted
+shared sandbox records and a deletion audit event. The monitor also removes exclusive task folders; launcher-owned session container homes remain read-only. Deleted
 sessions do not return after polling or restart. Bulk deletion proceeds one session at a time and reports
 the outcome of each failed request.
+
+## Session files
+
+The Files tab lists each task folder and the session container’s `work/` directory (not its home).
+Expand folders and files for previews or use the download links. Each root and subfolder has a ZIP
+download. The session header downloads a single ZIP with the recorded session under `record/` and
+workspace roots under `workspace/`. Downloads are ordinary browser links authenticated by the
+monitor cookie, not JavaScript blobs. The workspace is live and may change during downloads.
+Symlinks, special files and multiply-linked regular files are excluded.
 
 ## Session replay
 

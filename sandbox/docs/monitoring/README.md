@@ -14,7 +14,7 @@ Always on, whether or not anybody asks:
 
 Agents are root in their container and could alter what is written there. So the `monitor` container mounts the
 homes read-only and copies everything to `records/` on the host within seconds. A deleted or rewritten original does not erase its mirrored copy, and tampering is noted as an event.
-Only authorized admin keys can remove inactive session records from the mirror.
+Only authorized admin keys can remove inactive session records from the mirror. The monitor mounts the `tasks` volume at `/tasks` for downloads, writable only for session deletion; the homes remain read-only.
 
 ```
 GET /monitor/status                     is it recording, how fresh is each source
@@ -26,6 +26,11 @@ GET /monitor/recordings/                the videos                /monitor/event
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
 GET /monitor/replay/<id>                 session video maps and time-ordered journal, program starts and client calls
+GET /monitor/sessions/<id>/workspace     workspace roots, sizes and file counts
+GET /monitor/workspace/<id>/<root>/<path> folder listing or file (byte ranges supported)
+GET /monitor/zip/<id>                    streamed ZIP of the entire session
+GET /monitor/zip/<id>/<root>/<path>       ZIP of a workspace folder
+GET /monitor/zip/<id>/record/<path>       ZIP of a recorded session folder
 DELETE /monitor/sessions/<id>             permanently delete an inactive session and its exclusive worker stores
 ```
 
@@ -42,7 +47,7 @@ flag. DELETE requires header authentication and a UUID session ID. It returns 20
 unauthorized key, 404 for missing or deleted sessions, and 409 for an active session.
 The monitor writes an atomic `records/deleted-sessions.json` ledger before removal. This prevents
 re-mirroring after a restart and supports retry after a partial failure. It removes the recorded session
-folder and exclusive worker stores, not the shared main store or original read-only volumes.
+folder, exclusive worker stores and their task folders under `/tasks`, not the shared main store or launcher-owned worker homes.
 The `session_deleted` event in `records/events.jsonl` records the session ID, key name, task count and bytes.
 
 Session usage JSON uses the launcher task windows and model request records, with UTC timestamps.
@@ -57,6 +62,17 @@ seconds; gaps are excluded. Original segments are probed rather than re-encoded.
 been removed, the map is empty and the admin estimates timing from the first event. The endpoint reads
 only the session and its task stores, keeps the latest 5000 program starts, and returns 404 for a missing
 session or 400 for an invalid session path.
+
+## Workspace files
+
+The admin Files tab exposes the session's task folders and its own container's `work/` folder, never
+the rest of the home containing login files. The header ZIP includes both the recorded session and
+workspace folders. Each folder can also be downloaded separately. ZIPs stream directly to the browser with
+no temporary archive; nginx disables proxy buffering. Workspace paths reject absolute and parent
+components and NUL; listings and archives skip links (including multiply-linked regular files) and
+special files such as FIFOs, and direct requests refuse them. ZIP entry names are relative and portable.
+Unreadable, vanished or nonportable entries are reported in `MISSING.txt`. Files may change during
+the download, so an archive is not a snapshot. Deleted sessions return 404.
 
 ## One folder per session
 

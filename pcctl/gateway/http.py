@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import cast
+from typing import BinaryIO, cast
 from urllib.parse import unquote, urlsplit
 
 from ..client import Client
@@ -252,39 +252,46 @@ def make_handler(gw: Gateway) -> type[BaseHTTPRequestHandler]:
             except OSError as e:
                 return self.refuse(404 if isinstance(e, FileNotFoundError) else 403, f"{path}: {e.strerror}")
             with f:
-                size = os.fstat(f.fileno()).st_size
-                start, end, status = 0, size - 1, 200
-                rng = self.headers.get("Range") or ""
-                if rng.startswith("bytes=") and "," not in rng:  # one range: what video players ask for
-                    a, unused_separator, b = rng[6:].partition("-")
-                    try:
-                        if a == "":
-                            start = max(0, size - int(b))
-                        else:
-                            start, end = int(a), min(int(b), size - 1) if b else size - 1
-                    except ValueError:
-                        start, end = 0, size - 1
-                    if start > end or start >= size:
-                        return self.answer(416, None, {"Content-Range": f"bytes */{size}"})
-                    status = 206
-                self.send_response(status)
-                self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
-                self.send_header("Content-Length", str(end - start + 1))
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Cache-Control", "no-store")
-                if status == 206:
-                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                self.end_headers()
-                if self.command == "HEAD":
-                    return None
-                f.seek(start)
-                left = end - start + 1
-                while left > 0:
-                    chunk = f.read(min(1 << 20, left))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
+                return self.send_open_file(path, f)
+
+        def send_open_file(self, path: str, f: BinaryIO, headers: Mapping[str, str] | None = None) -> None:
+            """Serve an already opened regular file or byte range."""
+            size = os.fstat(f.fileno()).st_size
+            start, end, status = 0, size - 1, 200
+            rng = self.headers.get("Range") or ""
+            if rng.startswith("bytes=") and "," not in rng:  # one range: what video players ask for
+                a, unused_separator, b = rng[6:].partition("-")
+                try:
+                    if a == "":
+                        start = max(0, size - int(b))
+                    else:
+                        start, end = int(a), min(int(b), size - 1) if b else size - 1
+                except ValueError:
+                    start, end = 0, size - 1
+                if start < 0 or start > end or start >= size:
+                    return self.answer(416, None, {"Content-Range": f"bytes */{size}"})
+                status = 206
+            self.send_response(status)
+            self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if self.command == "HEAD":
+                return None
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    self.close_connection = True
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
             return None
 
         def receive_file(self, path: str, key_name: str) -> None:

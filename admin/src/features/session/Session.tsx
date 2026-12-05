@@ -1,7 +1,7 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "react-router"
-import { api, optional, plain, sessionPath } from "@/api/client"
+import { api, optional, plain, sessionPath, zipPath } from "@/api/client"
 import { Heading } from "@/app/heading"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { QueryState, EmptyState } from "@/components/states"
@@ -11,8 +11,9 @@ import { FileList } from "@/components/FileList"
 import { OverviewPanel, Summary } from "./Overview"
 import { useSessionUsage } from "./use-session-usage"
 import { Screenshots, Videos, Terminal } from "./Media"
+import { Workspace } from "./Workspace"
 import { Replay } from "./replay/Replay"
-import { Trash2 } from "lucide-react"
+import { Download, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DeleteSessions } from "@/features/sessions/DeleteSessions"
 
@@ -97,17 +98,24 @@ function SessionPage({ id }: { id: string }) {
                         : id
                 }
             >
-                {status.data?.can_delete && (
-                    <span title={session?.active !== false ? "Active sessions cannot be deleted." : undefined}>
-                        <Button
-                            variant="destructive"
-                            disabled={session?.active !== false}
-                            onClick={() => setDeleting(true)}
-                        >
-                            <Trash2 /> Delete session
-                        </Button>
-                    </span>
-                )}
+                <div className="flex flex-wrap gap-2">
+                    <Button asChild variant="outline">
+                        <a href={zipPath(id)} download={`session-${id.slice(0, 8)}.zip`}>
+                            <Download /> Download session (.zip)
+                        </a>
+                    </Button>
+                    {status.data?.can_delete && (
+                        <span title={session?.active !== false ? "Active sessions cannot be deleted." : undefined}>
+                            <Button
+                                variant="destructive"
+                                disabled={session?.active !== false}
+                                onClick={() => setDeleting(true)}
+                            >
+                                <Trash2 /> Delete session
+                            </Button>
+                        </span>
+                    )}
+                </div>
             </Heading>
             {deleting && session && (
                 <DeleteSessions
@@ -124,9 +132,12 @@ function SessionPage({ id }: { id: string }) {
                     {hasVideo && <TabsTrigger value="Replay">Replay</TabsTrigger>}
                     <TabsTrigger value="Overview">Overview</TabsTrigger>
                     {panels.map((panel) => (
-                        <TabsTrigger key={panel.label} value={panel.label} disabled={panel.disabled}>
-                            {panel.label}
-                        </TabsTrigger>
+                        <Fragment key={panel.label}>
+                            <TabsTrigger value={panel.label} disabled={panel.disabled}>
+                                {panel.label}
+                            </TabsTrigger>
+                            {panel.label === "Output" && <TabsTrigger value="Files">Files</TabsTrigger>}
+                        </Fragment>
                     ))}
                 </TabsList>
                 {hasVideo && (
@@ -136,6 +147,9 @@ function SessionPage({ id }: { id: string }) {
                 )}
                 <TabsContent value="Overview" className="pt-4">
                     <OverviewPanel id={id} />
+                </TabsContent>
+                <TabsContent value="Files" className="pt-4">
+                    <Workspace id={id} />
                 </TabsContent>
                 {panels.map(({ label, folder, file, query }) => (
                     <TabsContent key={label} value={label} className="pt-4">
@@ -153,7 +167,7 @@ function SessionPage({ id }: { id: string }) {
                                 if (label === "Screenshots") return <Screenshots entries={entries} url={url} />
                                 if (label === "Video") return <Videos entries={entries} url={url} />
                                 if (label === "Terminal") return <Terminal entries={entries} url={url} />
-                                return <FileList entries={entries} url={url} />
+                                return <FileList entries={entries} url={url} zipUrl={zipPath(id, "record", folder)} />
                             }}
                         </QueryState>
                     </TabsContent>

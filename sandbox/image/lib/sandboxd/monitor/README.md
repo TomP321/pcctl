@@ -1,7 +1,7 @@
 # sandboxd monitor
 
 Copy the sandbox's activity, execution, usage and session files to the monitor's own store and serve reports.
-The sources are mounted read-only; authorized administrative keys can delete inactive recorded sessions. The health check is unauthenticated.
+The home sources are mounted read-only; the tasks volume is mounted for downloads and authorized inactive-session deletion. The health check is unauthenticated.
 
 `sandbox-monitor` constructs one `Monitor` state. A mirror loop polls the sources; HTTP handlers read the
 stored records and a locked snapshot of live status. Gateway and journal functionality come from pcctl.
@@ -27,6 +27,10 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `session_media`: terminal recordings, shared watch segment selection and screen video assembly.
 - `replay`: session journal, program starts, client calls and video time maps.
 - `service`: startup, mirror loop and HTTP server.
+- `workspace_paths`: descriptor-relative file access, listings and recursive totals.
+- `workspace`: session-owned workspace roots and regular-file responses.
+- `workspace_http`: workspace and ZIP HTTP routes.
+- `workspace_zip`: streaming ZIP archives with a missing-file manifest.
 - `http`: review and deletion API routed through the installed gateway handler.
 
 ## Settings
@@ -40,6 +44,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 | `SANDBOX_MONITOR_KEEP_GB` | `50` | Video retention in decimal GB. |
 | `SANDBOX_DESKTOP` | `1` | Whether recording is expected. |
 | `SANDBOX_MONITOR_SESSIONS` | `<store>/sessions` | Completed session directories. |
+| `SANDBOX_MONITOR_TASKS` | `/tasks` | Task folders, read for downloads and removed on session deletion. |
 | `SANDBOX_MONITOR_WORKERS` | `/workers` | Worker home mount; copies go to `<store>/workers`. |
 | `SANDBOX_MONITOR_SESSION_QUIET_S` | `120` | Session completion quiet period. |
 | `SANDBOX_PRICES` | `/usr/local/share/sandbox/prices.json` | Model price table. |
@@ -66,7 +71,7 @@ External paths retain their spelling for the historical literal prefix checks in
 - Copy growing videos at most every ten seconds, finalize unchanged files after 90 seconds, and retain both
   versions when a final recording changes. Record unexpected removal of a growing video; the recording is
   alive when the newest watch frame is less than 45 seconds old. Copy through a .part file before replacing.
-- Session folders retain the gateway metadata and transcript, copied screenshots and logs. Completion waits
+- Session folders retain the gateway metadata and transcript, copied screenshots and logs. The source mirror copies only ordinary single-link files through checked descriptors. Completion waits
   for active calls and the session/task container to finish. Use the exact session span for requests and
   limit observations; subscription windows include usage by other tasks on the same account.
   Both usage formats use the same task/session windows and token pricing. `log/usage.json` is written atomically
@@ -91,7 +96,7 @@ External paths retain their spelling for the historical literal prefix checks in
   Pending cleanup is retried at the next session poll, including after restart. Tombstoned session and worker IDs
   are excluded from mirroring, completion, cached positions and summaries, replay, listings, and merged usage.
   Task stores are selected from explicit task calls, excluding tasks referenced by any other non-deleted session.
-  The main store and read-only launcher state remain untouched. Removal refuses symlinked store roots and checks
+  The corresponding exclusive task folders under `/tasks` are also removed and included in the byte count. The main store and launcher-owned worker homes remain untouched. Removal refuses symlinked store roots and checks
   containment; nested symlinks are unlinked without following them. A successful cleanup writes one
   `session_deleted` event with session ID, caller key name, task count and bytes.
   The active check uses busy calls and task/session container removal state; deletion also checks the source
@@ -103,3 +108,35 @@ External paths retain their spelling for the historical literal prefix checks in
   operation is written when it ends. The HTTP handler is built on the real gateway base at runtime;
   the typed handler describes its overrides without inheriting stub implementations at runtime. Unlike the
   launcher token API, it reuses the gateway digest-key loading/reload, file/range responses and errors.
+
+
+## Session workspace downloads
+
+All routes use the existing monitor read authentication and support HEAD:
+
+| Path | Response |
+| --- | --- |
+| `GET /monitor/sessions/<id>/workspace` | Array of roots with `name`, `kind` (`task` or `session`), absolute `path`, recursive `size` in bytes and `files` count. |
+| `GET /monitor/workspace/<id>/<root>/<path>` | Folder listing (`path`, `entries` with `name`, `dir`, `size`) or a file with MIME type and byte ranges. |
+| `GET /monitor/zip/<id>` | Whole session under `record/` and `workspace/<root>/`, named `session-<first 8 chars>.zip`. |
+| `GET /monitor/zip/<id>/<root>/<path>` | ZIP of a workspace folder, named after that folder. |
+| `GET /monitor/zip/<id>/record/<path>` | ZIP of a record folder. |
+
+Only tasks referenced by the session and the session container’s `/workers/s-<id>/work` are exposed;
+the container home and login files outside work are not workspace roots. A missing or deleted session,
+unknown root or unsafe path returns 404. The monitor does not mount task container homes writable.
+
+Paths are checked component by component using directory descriptors and `O_NOFOLLOW`; on Linux an
+`O_PATH` descriptor is inspected before reopening the pinned ordinary inode for reading via
+`/proc/self/fd`. Neither symlinks nor special files are opened; multiply-linked regular files are
+excluded to keep hardlinks from exposing content outside the workspace. Listings use no-follow stat.
+Absolute and parent path components, NUL and names that cannot be safely represented are rejected.
+ZIP members are relative; nonportable names are omitted and reported in `MISSING.txt`. Symlinks,
+special files and hardlinks are omitted without following them. Deletion validates store paths before
+using the standard library's symlink-resistant tree removal; nested links are unlinked, never followed.
+
+The ZIP is generated directly on the close-delimited response stream without a temporary archive or
+file-size limit. Compressed media and archives (including Blend files) are stored, other files deflated.
+File contents are copied in bounded chunks; ZIP central-directory metadata grows with member count.
+An unreadable or vanished file is reported in `MISSING.txt`; if it becomes unreadable after streaming
+has started, its partial member is reported there. Downloads are not snapshots of a live workspace.

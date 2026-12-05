@@ -43,6 +43,7 @@ services:
       TZ: ${TZ:-UTC}
     volumes:
       - home:/sandbox-home:ro
+      - tasks:/tasks                         # read for downloads, written only when a session is deleted
       - workers:/workers:ro                   # the homes of the tasks' containers
       - ./records:/var/lib/sandbox-monitor    # the copies: journal/, exec/, usage/, agents/, videos/ (MP4s)
       - ./sessions:/var/lib/sandbox-sessions  # one folder per MCP session: sessions/<uuid4>/

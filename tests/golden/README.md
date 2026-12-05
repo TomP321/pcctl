@@ -23,7 +23,7 @@ uses Docker, opens a socket, or runs a desktop. Clocks and the session key are f
 temporary paths and inode numbers are normalized, and the launcher's Python version in
 the HTTP Server header is omitted. The tests compare the packaged programs against
 these captures, including exact request JSON, response bodies and headers, and the
-contents of the copied records.
+contents of the copied records. Workspace ZIP responses capture the HTTP headers and archive member names and uncompressed sizes rather than the archive bytes.
 
 ## pcctl core contracts (Stage 3A)
 

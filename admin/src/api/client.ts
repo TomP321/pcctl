@@ -12,6 +12,7 @@ import type {
     SessionReplay,
     SessionMetadata,
     SessionCompletion,
+    WorkspaceRoot,
 } from "./types"
 
 const storageKey = "sandbox_key"
@@ -69,6 +70,13 @@ export function encodedPath(path: string) {
 export function sessionPath(id: string, path = "") {
     return `/monitor/sessions/${encodeURIComponent(id)}/${encodedPath(path)}`
 }
+export function workspacePath(id: string, root: string) {
+    return `/monitor/workspace/${encodeURIComponent(id)}/${encodeURIComponent(root)}`
+}
+export function zipPath(id: string, root?: string, path = "") {
+    const base = `/monitor/zip/${encodeURIComponent(id)}`
+    return root ? base + "/" + encodeURIComponent(root) + (path ? "/" + encodedPath(path) : "") : base
+}
 export function recordingPath(path: string) {
     return "/monitor/recordings/" + encodedPath(path)
 }
@@ -88,6 +96,7 @@ export const api = {
     replay: (id: string) => json<SessionReplay>("/monitor/replay/" + encodeURIComponent(id)),
     sessionMetadata: (id: string) => json<SessionMetadata>(sessionPath(id, "session.json")),
     sessionCompletion: (id: string) => optional(json<SessionCompletion>(sessionPath(id, "monitor.json"))),
+    workspace: (id: string) => json<WorkspaceRoot[]>(sessionPath(id, "workspace")),
     listing: (path: string) => json<Listing>(path),
     recordings: () => json<Recording[]>("/monitor/recordings"),
     agents: (since: string, by: string) =>

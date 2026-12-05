@@ -19,6 +19,9 @@ from .session_delete import DeleteError, delete_session
 from .session_usage import list_usage, session_usage
 from .tokens import agent_summary, agents_text
 from .usage import usage_summary, usage_text
+from .workspace import send_workspace
+from .workspace import target as workspace_target
+from .workspace_http import workspace_request
 
 
 def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
@@ -190,23 +193,21 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                         }
                     )
                 return self.answer(200, sorted(items, key=lambda i: i["started"] or "", reverse=True))
+            if path.startswith(("/monitor/workspace/", "/monitor/zip/")) or (
+                path.startswith("/monitor/sessions/") and path.count("/") == 4 and path.endswith("/workspace")
+            ):
+                return workspace_request(monitor, self, path)
             if path.startswith("/monitor/sessions/"):
-                relative = Path(path.removeprefix("/monitor/sessions/"))
-                session_root = Path(monitor.config.sessions).resolve()
                 try:
-                    session_target = (session_root / relative).resolve()
-                    parts = session_target.relative_to(session_root).parts
-                except (ValueError, OSError, RuntimeError):
+                    session_target = workspace_target(
+                        Path(monitor.config.sessions), path.removeprefix("/monitor/sessions/")
+                    )
+                    parts = session_target.relative_to(monitor.config.sessions).parts
+                    if not parts or parts[0] in monitor.deleted:
+                        raise ValueError("no such session")
+                except ValueError:
                     return self.refuse(404, "no such session or file")
-                if (
-                    not parts
-                    or ".." in relative.parts
-                    or relative.parts[0] in monitor.deleted
-                    or parts[0] in monitor.deleted
-                    or not session_target.exists()
-                ):
-                    return self.refuse(404, "no such session or file")
-                return self.send_file(str(session_target))
+                return send_workspace(self, session_target, record=True)
             if path.rstrip("/") == "/monitor/recordings":
                 root, items = os.path.join(monitor.config.store, "videos"), []  # noqa: PTH118 - preserve the original root spelling
                 for folder, unused_dirs, names in os.walk(root):

@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler
 from types import ModuleType
-from typing import Protocol, cast
+from typing import BinaryIO, Protocol, cast
 
 from .common import Document
 
@@ -49,6 +49,10 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
     def send_file(self, target: str) -> None:
         """Send the requested file."""
+        raise NotImplementedError
+
+    def send_open_file(self, path: str, stream: BinaryIO, headers: Mapping[str, str] | None = None) -> None:
+        """Send an already opened regular file."""
         raise NotImplementedError
 
 

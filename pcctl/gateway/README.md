@@ -32,7 +32,7 @@ share an anonymous session by key and peer. At most 64 sessions are retained, ex
 - `POST /mcp` is JSON-RPC, `DELETE /mcp` closes a session, `GET /healthz` checks the daemon without auth.
   Malformed parameter objects or tool names/arguments return a JSON-RPC invalid-params error.
 - `GET/HEAD/PUT /files/home/...` and `/files/root/...` retain the existing path and range rules; successful
-  uploads are atomically renamed and journaled. `/s/<session>/files/...` relays to the session container.
+  uploads are atomically renamed and journaled. The monitor reuses the regular-file response and range logic with an already opened descriptor. `/s/<session>/files/...` relays to the session container.
 - Daemon calls are serialized per session. Desktop view dispatch is serialized separately; long remote
   calls do not hold the view lock. A vanished session container is recreated and the call retried once.
 - Remote shell output is capped at 30,000 characters and retains both ends; background output goes to

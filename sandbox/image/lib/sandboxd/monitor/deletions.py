@@ -1,12 +1,12 @@
 """Persistent session deletion intents and safe record removal."""
 
 import json
-import stat
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from ..common import atomic_json
 from .configuration import MACHINE_ID, TASK_ID, Config
+from .workspace_paths import directory, open_path, totals
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,18 +75,17 @@ def deletion_paths(config: Config, sid: str, tasks: tuple[str, ...]) -> list[Pat
     return [
         checked_folder(Path(config.sessions), sid),
         *(checked_folder(Path(config.workers_store), task) for task in (*tasks, "s-" + sid)),
+        *(checked_folder(config.tasks, task) for task in tasks),
     ]
 
 
 def record_bytes(path: Path) -> int:
     """Count only regular files, without following symlinks."""
     try:
-        mode = path.lstat()
+        with open_path(path) as fd:
+            return totals(fd)[0] if directory(fd) else 0
     except FileNotFoundError:
         return 0
-    if stat.S_ISDIR(mode.st_mode):
-        return sum(record_bytes(child) for child in path.iterdir())
-    return mode.st_size if stat.S_ISREG(mode.st_mode) else 0
 
 
 def completed(record: Deletion) -> Deletion:

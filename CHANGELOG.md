@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Session workspace browsing and streamed file, folder and whole-session ZIP downloads in the admin; deletion also removes exclusive task folders.
 - Authorized deletion of inactive sessions individually or in bulk from the admin, with persistent deletion records and audit events.
 - Synchronized session replay in the admin, with a screen video timeline, seekable filtered audit events and a read-only replay endpoint.
 - Browser admin at `/admin/` using the sandbox API key, with session records, journal,

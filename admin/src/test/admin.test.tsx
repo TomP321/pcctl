@@ -322,3 +322,85 @@ describe("session deletion", () => {
         ])
     })
 })
+
+describe("session files", () => {
+    function detail(empty = false) {
+        const task = "t-20261130-100000-aaaa"
+        const base = "/monitor/workspace/fixture/" + task
+        const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+            const path = String(input)
+            if (path === "/monitor/status") return response({ can_delete: false })
+            if (path.startsWith("/monitor/usage/session/")) return response(usage)
+            if (path === "/monitor/sessions/fixture/workspace")
+                return response(
+                    empty
+                        ? []
+                        : [
+                              { name: task, kind: "task", path: "/tasks/" + task, size: 1024, files: 2 },
+                              { name: "session", kind: "session", path: "/workers/session/work", size: 12, files: 1 },
+                          ],
+                )
+            if (path === base) return response({ path, entries: [{ name: "out files", dir: true, size: null }] })
+            if (path === base + "/out%20files")
+                return response({ path, entries: [{ name: "image #1.png", dir: false, size: 1024 }] })
+            if (path === "/monitor/workspace/fixture/session")
+                return response({ path, entries: [{ name: "script.py", dir: false, size: 12 }] })
+            return response({ path, entries: [] })
+        })
+        vi.stubGlobal("fetch", fetch)
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        render(
+            <QueryClientProvider client={client}>
+                <MemoryRouter initialEntries={["/sessions/fixture"]}>
+                    <Routes>
+                        <Route path="/sessions/:id" element={<SessionDetail />} />
+                    </Routes>
+                </MemoryRouter>
+            </QueryClientProvider>,
+        )
+        return { task, base }
+    }
+
+    it("opens Files after Output and downloads with ordinary links", async () => {
+        const { task, base } = detail()
+        const tabs = screen.getAllByRole("tab")
+        expect(tabs[tabs.findIndex((tab) => tab.textContent === "Output") + 1]).toHaveTextContent("Files")
+        const header = screen.getByRole("link", { name: "Download session (.zip)" })
+        expect(header).toHaveAttribute("href", "/monitor/zip/fixture")
+        expect(header).toHaveAttribute("download", "session-fixture.zip")
+        fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 })
+        expect(await screen.findByText(task)).toBeVisible()
+        expect(screen.getByText("Session container")).toBeVisible()
+        expect(screen.getByText("1.0 KB · 2 files")).toBeVisible()
+        expect(screen.getByText("12 B · 1 file")).toBeVisible()
+        const rootLinks = screen.getAllByRole("link", { name: "Download .zip" })
+        expect(rootLinks.map((link) => link.getAttribute("href"))).toEqual([
+            "/monitor/zip/fixture/" + task,
+            "/monitor/zip/fixture/session",
+        ])
+        const folder = await screen.findByRole("button", { name: "out files" })
+        expect(screen.getByRole("link", { name: "Download out files .zip" })).toHaveAttribute(
+            "href",
+            "/monitor/zip/fixture/" + task + "/out%20files",
+        )
+        fireEvent.click(folder)
+        const file = await screen.findByRole("link", { name: "Download image #1.png" })
+        expect(file).toHaveAttribute("href", base + "/out%20files/image%20%231.png")
+        expect(file).toHaveAttribute("download", "image #1.png")
+        fireEvent.click(screen.getByRole("button", { name: "image #1.png" }))
+        expect(screen.getByRole("img", { name: "image #1.png" })).toHaveAttribute(
+            "src",
+            base + "/out%20files/image%20%231.png",
+        )
+        expect(await screen.findByRole("link", { name: "Download script.py" })).toHaveAttribute(
+            "href",
+            "/monitor/workspace/fixture/session/script.py",
+        )
+    })
+
+    it("shows an empty state when there are no workspace roots", async () => {
+        detail(true)
+        fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 })
+        expect(await screen.findByText("No workspace files for this session.")).toBeVisible()
+    })
+})

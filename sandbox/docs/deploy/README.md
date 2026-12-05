@@ -79,6 +79,9 @@ settings (`SANDBOX_DOMAIN`, `STAGING`, `USE_LOCAL_CA`) are renamed in place, and
 are transferred to the configured IDs when mismatched. The old Compose file is saved as `compose.yaml.before-proxy`.
 For existing deployments using the generated proxy build context, start and upgrade update differing
 files and the proxy build block, saving originals with the suffix `.before-host-user`.
+The monitor's session file downloads need `tasks:/tasks` in its Compose service volumes; the home and
+worker home mounts stay read-only. For an existing deployment created before this mount was added,
+add it to the monitor service in `compose.yaml` before starting the upgraded image.
 The original certificate files are preserved; if their old folder was named for the Compose project
 rather than the host, the proxy needs to issue a certificate in the new host-named folder.
 

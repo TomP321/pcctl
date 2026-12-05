@@ -1,6 +1,7 @@
 """Persistent record types and readers."""
 
 import json
+import os
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -12,6 +13,7 @@ from .configuration import (
 )
 from .context import Monitor
 from .deletions import deleted_machines
+from .workspace_paths import directory, open_path
 
 
 def all_stores(state: Monitor) -> list[str]:
@@ -75,9 +77,9 @@ def referenced_tasks(folder: Path, *, strict: bool = False) -> list[str]:
     """Find task IDs from task calls, not arbitrary message or listing text."""
     try:
         transcript = folder / "log/transcript.jsonl"
-        if transcript.resolve() != folder.resolve() / "log/transcript.jsonl":
-            raise ValueError("unsafe transcript path")
-        with transcript.open(encoding="utf-8", errors="replace") as stream:
+        with open_path(transcript) as fd, os.fdopen(os.dup(fd), encoding="utf-8", errors="replace") as stream:
+            if directory(fd):
+                raise ValueError("unsafe transcript path")
             result: list[str] = []
             for entry in documents(stream):
                 if entry.get("tool") != "task" and entry.get("name") != "task":
@@ -109,17 +111,15 @@ def referenced_tasks(folder: Path, *, strict: bool = False) -> list[str]:
         return []
 
 
-def session_tasks(state: Monitor, d: str) -> list[str]:
+def session_tasks(state: Monitor, d: str, *, include_workspace: bool = False) -> list[str]:
     """Find existing, non-deleted task stores for a session."""
     if Path(d).name in state.deleted:
         return []
     excluded = deleted_machines(state.deleted)
-    return [
-        t
-        for t in referenced_tasks(Path(d))
-        if t not in excluded
-        if (Path(state.config.workers_store) / t).is_dir() or (Path(state.config.workers_src) / t).is_dir()
-    ]
+    roots = [Path(state.config.workers_store), Path(state.config.workers_src)]
+    if include_workspace:
+        roots.append(state.config.tasks)
+    return [t for t in referenced_tasks(Path(d)) if t not in excluded if any((root / t).is_dir() for root in roots)]
 
 
 def session_active(state: Monitor, folder: Path, meta: SessionRecord) -> bool:

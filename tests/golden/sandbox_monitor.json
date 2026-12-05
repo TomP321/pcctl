@@ -93,11 +93,29 @@
     "delete_bad_id": "HTTP/1.1 400 Bad Request\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 27\r\nCache-Control: no-store\r\n\r\n{\"error\": \"bad session id\"}",
     "delete_other_path": "HTTP/1.1 405 Method Not Allowed\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 37\r\nCache-Control: no-store\r\nAllow: GET, HEAD\r\n\r\n{\"error\": \"the monitor is read-only\"}",
     "delete_active": "HTTP/1.1 409 Conflict\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 34\r\nCache-Control: no-store\r\n\r\n{\"error\": \"the session is active\"}",
-    "deleted": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 103\r\nCache-Control: no-store\r\n\r\n{\"deleted\": \"1b4e28ba-2fa1-41d2-883f-0016d3cca427\", \"tasks\": [\"t-20261130-100000-aaaa\"], \"bytes\": 4965}",
+    "deleted": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 103\r\nCache-Control: no-store\r\n\r\n{\"deleted\": \"1b4e28ba-2fa1-41d2-883f-0016d3cca427\", \"tasks\": [\"t-20261130-100000-aaaa\"], \"bytes\": 4980}",
     "delete_again": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 28\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session\"}",
     "deleted_usage": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 28\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session\"}",
     "deleted_replay": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 28\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session\"}",
     "deleted_file": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 36\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session or file\"}",
-    "deleted_list": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 2\r\nCache-Control: no-store\r\n\r\n[]"
+    "deleted_list": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 2\r\nCache-Control: no-store\r\n\r\n[]",
+    "workspace_roots": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 126\r\nCache-Control: no-store\r\n\r\n[{\"name\": \"t-20261130-100000-aaaa\", \"kind\": \"task\", \"path\": \"<fixture>/tasks/t-20261130-100000-aaaa\", \"size\": 15, \"files\": 1}]",
+    "workspace_listing": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 117\r\nCache-Control: no-store\r\n\r\n{\"path\": \"<fixture>/tasks/t-20261130-100000-aaaa/out\", \"entries\": [{\"name\": \"result.txt\", \"dir\": false, \"size\": 15}]}",
+    "workspace_range": "HTTP/1.1 206 Partial Content\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: text/plain\r\nContent-Length: 7\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox; default-src 'none'\r\nContent-Range: bytes 0-6/15\r\n\r\nfixture",
+    "workspace_zip": {
+      "headers": "HTTP/1.1 200 OK\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"out.zip\"; filename*=UTF-8''out.zip\r\nCache-Control: no-store\r\nConnection: close",
+      "members": [
+        [
+          "out/",
+          0
+        ],
+        [
+          "out/result.txt",
+          15
+        ]
+      ]
+    },
+    "deleted_workspace": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 36\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session or file\"}",
+    "deleted_zip": "HTTP/1.1 404 Not Found\r\nServer: sandbox-monitor \r\nDate: Mon, 30 Nov 2026 12:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 36\r\nCache-Control: no-store\r\n\r\n{\"error\": \"no such session or file\"}"
   }
 }

@@ -745,11 +745,13 @@ def fixture_home(root):
     # A malformed line was already present in the old home.
     with (home / ".local/state/sandbox/usage.jsonl").open("a") as f:
         f.write("not-json\n")
+    put(root / "tasks" / FIXTURE_TASK / "out" / "result.txt", "fixture result\n")
     (root / "store").mkdir()
     return {
         "SANDBOX_MONITOR_SOURCE": str(home),
         "SANDBOX_MONITOR_STORE": str(root / "store"),
         "SANDBOX_MONITOR_WORKERS": str(workers),
+        "SANDBOX_MONITOR_TASKS": str(root / "tasks"),
         "SANDBOX_MONITOR_SESSIONS": str(root / "sessions"),
         "SANDBOX_DESKTOP": "0",
         "SANDBOX_PRICES": str(Path(ROOT) / "sandbox/image/share/prices.json"),
@@ -758,7 +760,7 @@ def fixture_home(root):
     }
 
 
-def monitor_http(root, handler, path, method="GET", key=True, headers=None):
+def monitor_raw(handler, path, method="GET", key=True, headers=None):
     import email.message
     import io
 
@@ -774,10 +776,22 @@ def monitor_http(root, handler, path, method="GET", key=True, headers=None):
         h.headers["Authorization"] = "Bearer fixture-key-00000000001"
     for k, v in (headers or {}).items():
         h.headers[k] = v
-    h.wfile = io.BytesIO()
+
+    class Output(io.BytesIO):
+        def tell(self):
+            raise OSError("not seekable")
+
+        def seek(self, *args):
+            raise OSError("not seekable")
+
+    h.wfile = Output()
     h.rfile = io.BytesIO()
     getattr(h, "do_" + method)()
-    raw = h.wfile.getvalue().decode("utf-8")
+    return h.wfile.getvalue()
+
+
+def monitor_http(root, handler, path, method="GET", key=True, headers=None):
+    raw = monitor_raw(handler, path, method, key, headers).decode("utf-8")
     head, sep, body = raw.partition("\r\n\r\n")
     if str(root) in body:
         # Validate the real Content-Length before normalizing the temporary path
@@ -856,6 +870,21 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
         "/monitor/sessions/" + FIXTURE_SID + "/terminal/" + FIXTURE_TASK + ".txt", headers={"Range": "bytes=0-6"}
     )
 
+    import io
+    import zipfile
+
+    workspace = "/monitor/workspace/" + FIXTURE_SID + "/" + FIXTURE_TASK
+    answers["workspace_roots"] = http("/monitor/sessions/" + FIXTURE_SID + "/workspace")
+    answers["workspace_listing"] = http(workspace + "/out")
+    answers["workspace_range"] = http(workspace + "/out/result.txt", headers={"Range": "bytes=0-6"})
+    zip_response = monitor_raw(handler, "/monitor/zip/" + FIXTURE_SID + "/" + FIXTURE_TASK + "/out")
+    zip_headers, zip_body = zip_response.split(b"\r\n\r\n", 1)
+    with zipfile.ZipFile(io.BytesIO(zip_body)) as archive:
+        answers["workspace_zip"] = {
+            "headers": zip_headers.decode(),
+            "members": [[member.filename, member.file_size] for member in archive.infolist()],
+        }
+
     files = {}
     directories = []
     for folder in (root / "store", root / "sessions"):
@@ -898,6 +927,8 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
     answers["deleted_replay"] = http("/monitor/replay/" + FIXTURE_SID, headers=admin)
     answers["deleted_file"] = http(delete_path + "/session.json", headers=admin)
     answers["deleted_list"] = http("/monitor/sessions", headers=admin)
+    answers["deleted_workspace"] = http(delete_path + "/workspace", headers=admin)
+    answers["deleted_zip"] = http("/monitor/zip/" + FIXTURE_SID, headers=admin)
     return {"files": files, "directories": directories, "http": answers}
 
 
@@ -1193,7 +1224,7 @@ class SessionDeletionTest(unittest.TestCase):
         self.assertEqual(answer["deleted"], FIXTURE_SID)
         self.assertEqual(answer["tasks"], [FIXTURE_TASK])
         self.assertGreater(answer["bytes"], 12)
-        for folder in (self.folder, self.task, self.own):
+        for folder in (self.folder, self.task, self.own, self.root / "tasks" / FIXTURE_TASK):
             self.assertFalse(folder.exists())
         self.assertTrue(self.source.exists())
         self.assertTrue(self.other.exists())
@@ -1212,7 +1243,7 @@ class SessionDeletionTest(unittest.TestCase):
         restarted = Monitor(Config.from_env(self.env))
         poll_workers(Workers(restarted), 1)
         poll_sessions(Sessions(restarted))
-        for folder in (self.folder, self.task, self.own):
+        for folder in (self.folder, self.task, self.own, self.root / "tasks" / FIXTURE_TASK):
             self.assertFalse(folder.exists())
         self.assertIn(FIXTURE_SID, restarted.deleted)
 
@@ -1253,9 +1284,37 @@ class SessionDeletionTest(unittest.TestCase):
         shutil.copytree(self.folder, other_session, symlinks=True)
         self.assertEqual(self.request()[1]["tasks"], [])
         self.assertTrue(self.task.exists())
+        self.assertTrue((self.root / "tasks" / FIXTURE_TASK).exists())
         self.assertTrue(other_session.exists())
         self.assertTrue((self.other / "record").exists())
         self.assertTrue(Path(self.monitor.config.store).exists())
+
+    def test_task_folders_are_removed_without_touching_worker_homes(self):
+        workspace = self.root / "tasks" / FIXTURE_TASK
+        own_home = self.root / "workers" / ("s-" + FIXTURE_SID)
+        own_home.mkdir()
+        (own_home / ".login").write_text("private")
+        (workspace / "external").symlink_to(own_home, target_is_directory=True)
+        os.mkfifo(workspace / "fifo")
+        size = sum(path.stat().st_size for path in workspace.rglob("*") if path.is_file() and not path.is_symlink())
+        from sandboxd.monitor.deletions import deletion_paths, record_bytes
+
+        mirrored = sum(
+            record_bytes(path) for path in deletion_paths(self.monitor.config, FIXTURE_SID, ()) + [self.task]
+        )
+        status, answer = self.request()
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["bytes"], mirrored + size)
+        self.assertFalse(workspace.exists())
+        self.assertEqual((own_home / ".login").read_text(), "private")
+
+    def test_symlinked_task_root_is_refused(self):
+        workspace = self.root / "tasks" / FIXTURE_TASK
+        shutil.rmtree(workspace)
+        workspace.symlink_to(self.other, target_is_directory=True)
+        self.assertEqual(self.request()[0], 400)
+        self.assertTrue(self.other.exists())
+        self.assertTrue(self.folder.exists())
 
     def test_partial_failure_is_hidden_and_retried_after_restart(self):
         from unittest.mock import patch
@@ -1307,3 +1366,156 @@ class SessionDeletionTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(answer["tasks"], [FIXTURE_TASK])
         self.assertTrue(self.other.exists())
+
+
+class WorkspaceTest(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from pcctl import gateway
+        from sandboxd.monitor.http import make_handler
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.monitor = Monitor(Config.from_env(fixture_home(self.root)))
+        self.record = self.root / "sessions" / FIXTURE_SID
+        shutil.copytree(self.root / "home/.local/state/pcctl/sessions" / FIXTURE_SID, self.record)
+        self.task = self.root / "tasks" / FIXTURE_TASK
+        self.home = self.root / "workers" / ("s-" + FIXTURE_SID)
+        self.work = self.home / "work"
+        self.work.mkdir(parents=True)
+        (self.home / ".login").write_text("private fixture")
+        (self.work / "script.py").write_text("print(1)\n")
+        (self.task / "out" / "image.png").write_bytes(b"fixture image")
+        (self.task / "out" / "model.blend").write_bytes(b"fixture model")
+        (self.task / "out" / "empty").mkdir()
+        self.handler = make_handler(self.monitor, gateway.Gateway({"fixture-key-00000000001": "viewer"}))
+        self.workspace = "/monitor/workspace/" + FIXTURE_SID
+        self.zip = "/monitor/zip/" + FIXTURE_SID
+
+    def request(self, path, **kwargs):
+        raw = monitor_raw(self.handler, path, **kwargs)
+        headers, body = raw.split(b"\r\n\r\n", 1)
+        return int(headers.split()[1]), headers.decode(), body
+
+    def archive(self, path):
+        import io
+        import zipfile
+
+        status, headers, body = self.request(path)
+        self.assertEqual(status, 200)
+        self.assertIn("Content-Type: application/zip", headers)
+        self.assertIn("Connection: close", headers)
+        self.assertNotIn("Content-Length:", headers)
+        return zipfile.ZipFile(io.BytesIO(body))
+
+    def test_roots_listing_and_range(self):
+        status, headers, body = self.request("/monitor/sessions/" + FIXTURE_SID + "/workspace")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            json.loads(body),
+            [
+                {"name": FIXTURE_TASK, "kind": "task", "path": str(self.task), "size": 41, "files": 3},
+                {"name": "session", "kind": "session", "path": str(self.work), "size": 9, "files": 1},
+            ],
+        )
+        status, headers, body = self.request(self.workspace + "/session")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["entries"], [{"name": "script.py", "dir": False, "size": 9}])
+        url = self.workspace + "/" + FIXTURE_TASK + "/out/result.txt"
+        status, headers, body = self.request(url, headers={"Range": "bytes=0-6"})
+        self.assertEqual((status, body), (206, b"fixture"))
+        self.assertIn("Content-Range: bytes 0-6/15", headers)
+        self.assertIn("Content-Type: text/plain", headers)
+        self.assertEqual(self.request(url, method="HEAD")[2], b"")
+        self.assertEqual(self.request(url, key=False)[0], 401)
+        self.assertEqual(self.request(self.zip, key=False)[0], 401)
+        self.assertEqual(self.request(self.workspace + "/unknown")[0], 404)
+
+    def test_archives_and_missing_files(self):
+        import zipfile
+        from unittest.mock import patch
+        from contextlib import contextmanager
+        from sandboxd.monitor.workspace_paths import open_child
+
+        @contextmanager
+        def unavailable(parent, name):
+            if name == "missing.txt":
+                raise PermissionError("fixture")
+            with open_child(parent, name) as fd:
+                yield fd
+
+        (self.task / "out" / "missing.txt").write_text("unreadable")
+        (self.task / "out" / "notes #1.txt").write_text("notes")
+        with patch("sandboxd.monitor.workspace_zip.open_child", side_effect=unavailable):
+            with self.archive(self.zip) as archive:
+                self.assertEqual(archive.read("workspace/session/script.py"), b"print(1)\n")
+                self.assertIn("record/session.json", archive.namelist())
+                base = "workspace/" + FIXTURE_TASK + "/out/"
+                self.assertIn(base + "empty/", archive.namelist())
+                self.assertEqual(archive.getinfo(base + "image.png").compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(archive.getinfo(base + "model.blend").compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(archive.getinfo(base + "result.txt").compress_type, zipfile.ZIP_DEFLATED)
+                self.assertEqual(archive.read(base + "notes #1.txt"), b"notes")
+                self.assertEqual(archive.read("MISSING.txt").decode(), base + "missing.txt\n")
+                self.assertNotIn(base + "missing.txt", archive.namelist())
+                self.assertEqual(archive.namelist()[-1], "MISSING.txt")
+                self.assertIsNone(archive.testzip())
+        with self.archive(self.zip + "/" + FIXTURE_TASK + "/out") as archive:
+            self.assertIn("out/result.txt", archive.namelist())
+        with self.archive(self.zip + "/record/log") as archive:
+            self.assertIn("log/transcript.jsonl", archive.namelist())
+        self.assertEqual(self.request(self.zip + "/" + FIXTURE_TASK + "/out/result.txt")[0], 404)
+        status, headers, body = self.request(self.zip, method="HEAD")
+        self.assertEqual((status, body), (200, b""))
+        self.assertIn('filename="session-' + FIXTURE_SID[:8] + '.zip"', headers)
+
+    def test_unsafe_entries_are_not_downloaded(self):
+        from urllib.parse import quote
+
+        (self.work / "link.txt").symlink_to(self.home / ".login")
+        (self.work / "linked-folder").symlink_to(self.home, target_is_directory=True)
+        os.mkfifo(self.work / "fifo")
+        os.link(self.home / ".login", self.work / "hardlink")
+        (self.work / "note:odd.txt").write_text("odd")
+        (self.record / "external").symlink_to(self.home / ".login")
+        status, headers, body = self.request(self.workspace + "/session")
+        self.assertEqual(status, 200)
+        self.assertEqual({entry["name"] for entry in json.loads(body)["entries"]}, {"script.py", "note:odd.txt"})
+        for name in ("link.txt", "linked-folder", "fifo", "hardlink", "%2e%2e", "%00", "%2Fscript.py"):
+            self.assertEqual(self.request(self.workspace + "/session/" + name)[0], 404)
+        self.assertEqual(self.request("/monitor/sessions/" + FIXTURE_SID + "/external")[0], 404)
+        self.assertEqual(self.request(self.workspace + "/session/" + quote("note:odd.txt"))[2], b"odd")
+        with self.archive(self.zip) as archive:
+            names = archive.namelist()
+            self.assertIn("workspace/session/script.py", names)
+            self.assertFalse(
+                any(
+                    name.endswith(("/link.txt", "/hardlink", "/linked-folder/", "/fifo", "/external", "/note:odd.txt"))
+                    for name in names
+                )
+            )
+            self.assertIn(b"note:odd.txt", archive.read("MISSING.txt"))
+        self.assertEqual(self.request(self.zip + "/session/linked-folder")[0], 404)
+
+    def test_workspace_only_task_and_empty_roots(self):
+        shutil.rmtree(self.root / "workers" / FIXTURE_TASK)
+        shutil.rmtree(self.home)
+        path = "/monitor/sessions/" + FIXTURE_SID + "/workspace"
+        self.assertEqual([root["name"] for root in json.loads(self.request(path)[2])], [FIXTURE_TASK])
+        shutil.rmtree(self.task)
+        self.assertEqual(json.loads(self.request(path)[2]), [])
+        with self.archive(self.zip) as archive:
+            self.assertIn("record/session.json", archive.namelist())
+            self.assertFalse(any(name.startswith("workspace/") for name in archive.namelist()))
+
+    def test_session_mirror_ignores_links_and_special_files(self):
+        source = self.root / "home/.local/state/pcctl/sessions" / FIXTURE_SID
+        (source / "linked").symlink_to(self.home / ".login")
+        os.mkfifo(source / "fifo")
+        poll_sessions(Sessions(self.monitor))
+        self.assertFalse((self.record / "linked").exists())
+        self.assertFalse((self.record / "fifo").exists())
+        with self.archive(self.zip) as archive:
+            self.assertNotIn("record/linked", archive.namelist())
+            self.assertNotIn("record/fifo", archive.namelist())
