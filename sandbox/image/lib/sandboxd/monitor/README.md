@@ -20,6 +20,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `limits`: subscription limit readings and summaries.
 - `tokens`: token aggregation and estimated API costs.
 - `usage`: resource usage aggregation and text reports.
+- `session_usage`: shared session/task report intervals and JSON usage summaries.
 - `sessions`: mirror session directories and complete them.
 - `session_media`: terminal recordings and screen video assembly.
 - `service`: startup, mirror loop and HTTP server.
@@ -51,6 +52,8 @@ External paths retain their spelling for the historical literal prefix checks in
   after a restart. Follow rotations and report unexpected truncation or removal.
 - Model transcripts are read incrementally from Claude projects and Codex sessions; `agents/.state.json`
   saves positions. Deduplicate Claude content blocks for the same request and repeated Codex counters.
+  Token records optionally contain `effort`: Codex uses the rollout turn context or `.codex/config.toml` `model_reasoning_effort`, Claude Code uses request
+  effort when present or the worker home’s `.claude/settings.json` `effortLevel`. Older records omit it.
   Token estimates use model prices; limit summaries use the last reading before the period as baseline,
   or the latest used percentage if a window reset.
 - Mirror every second; poll agents every tenth iteration, sessions every fifth and video every third.
@@ -62,10 +65,15 @@ External paths retain their spelling for the historical literal prefix checks in
 - Session folders retain the gateway metadata and transcript, copied screenshots and logs. Completion waits
   for active calls and the session/task container to finish. Use the exact session span for requests and
   limit observations; subscription windows include usage by other tasks on the same account.
+  Both usage formats use the same task/session windows and token pricing. `log/usage.json` is written atomically
+  at completion and provides cached duration, cost and distinct run identities for session listings; the
+  source mirror does not replace this generated file.
+  The session usage endpoint also computes reports for active sessions. A task or transcript run uses its
+  latest recorded model and effort if those change; price estimates include every request.
   Create terminal casts, text, and HTML playback, and assemble screen video from continuous segments.
   Pending video is retried until available, with a limit of about one hour. Headless sessions have terminal records.
 - HTTP endpoints and formats remain those of the existing monitor API: status, log, exec, events, usage,
-  limits, agents, recordings and sessions. Sort journal operations by start time, not append time; a long
+  limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>`. Sort journal operations by start time, not append time; a long
   operation is written when it ends. The HTTP handler is built on the real gateway base at runtime;
   the typed handler describes its overrides without inheriting stub implementations at runtime. Unlike the
   launcher token API, it reuses the gateway digest-key loading/reload, file/range responses and errors.

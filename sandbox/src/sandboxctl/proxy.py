@@ -21,6 +21,7 @@ PROXY_FILES = (
     "nginx.conf.template",
     "routes/sandbox.conf",
     "routes/monitor.conf",
+    "routes/admin.conf",
     "logrotate",
 )
 
@@ -39,10 +40,35 @@ def proxy_contents(name: str) -> str:
     return contents % {"proxy_image": PROXY_IMAGE} if name == "Dockerfile" else contents
 
 
+def refresh_admin(d: Path) -> bool:
+    """Synchronize the packaged static bundle without retaining stale assets."""
+    target = d / "docker/nginx/admin"
+    bundle = resources.files("sandboxctl.templates").joinpath("nginx").joinpath("admin")
+    if not bundle.joinpath("index.html").is_file():
+        raise CliError("missing admin bundle: run make admin")
+    files: dict[str, bytes] = {}
+    for entry in bundle.iterdir():
+        if entry.is_file():
+            files[entry.name] = entry.read_bytes()
+        elif entry.name == "assets":
+            files.update({"assets/" + asset.name: asset.read_bytes() for asset in entry.iterdir() if asset.is_file()})
+    existing = {str(path.relative_to(target)): path.read_bytes() for path in target.rglob("*") if path.is_file()}
+    if files == existing:
+        return False
+    if target.exists():
+        shutil.rmtree(target)
+    for name, contents in files.items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+    return True
+
+
 def write_proxy(d: Path, identity: HostIdentity) -> None:
     """Write the build context and create the proxy log directories."""
     for name in PROXY_FILES:
         write_file(d / "docker" / "nginx" / name, proxy_contents(name))
+    refresh_admin(d)
     create_proxy_logs(d, identity)
 
 
@@ -72,7 +98,7 @@ def migrate_host_user(d: Path, contents: str, service: re.Match[str], replacemen
     current = PROXY_BUILD.search(service.group())
     if build is None or current is None:
         raise CliError("missing proxy build block")
-    changed = False
+    changed = refresh_admin(d)
     for name in PROXY_FILES:
         changed = replace_with_backup(d / "docker/nginx" / name, proxy_contents(name)) or changed
     updated = (

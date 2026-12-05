@@ -21,6 +21,7 @@ from .models import VideoState
 from .records import session_tasks, stored_lines, worker_state
 from .session_media import terminal
 from .session_media import video as make_video
+from .session_usage import session_usage, windows
 from .tokens import agent_summary
 from .usage import usage_summary, usage_text
 
@@ -48,7 +49,7 @@ def poll_sessions(state: Sessions) -> None:
                 exist_ok=True, parents=True
             )
             for n in names:
-                if n.endswith(".tmp"):
+                if n.endswith(".tmp") or (n == "usage.json" and Path(folder).name == "log"):
                     continue
                 p = str(Path(folder) / n)
                 try:
@@ -89,7 +90,11 @@ def poll_sessions(state: Sessions) -> None:
                 done = json.load(f)
         except (OSError, ValueError):
             done = {}
-        if done.get("for_last") == last and done.get("video") in ("done", "none"):
+        if (
+            done.get("for_last") == last
+            and done.get("video") in ("done", "none")
+            and (Path(d) / "log/usage.json").is_file()
+        ):
             continue
         if done.get("for_last") == last and time.time() - done.get("made", 0) < 60:
             continue
@@ -162,10 +167,13 @@ def complete_session(
         with (Path(d) / "log" / "exec.log").open("w", encoding="utf-8") as f:
             f.write(text)
         parts = []
-        for t, st in stores.items():
+        report_windows = windows(state.monitor, meta, sid, last, tids)
+        for window in report_windows:
+            if window.task is None:
+                continue
+            t, st = window.task, window.store
             ws = worker_state(state.monitor, t)
-            t0 = min(ws.starts or [start])
-            t1 = ws.removed or last
+            t0, t1 = window.started, window.ended
             u = usage_summary(state.monitor, t0 - 5, t1 + 5, 60, [st])
             u["limits"] = limits_summary(state.monitor, t0, t1, [state.monitor.config.store, st], only_tasks={t})
             rows, lim = agent_summary(state.monitor, t0, t1, by="model", stores=[st])
@@ -174,7 +182,11 @@ def complete_session(
                 f"=== Task {t}: its own container {ws.container or ''}, "
                 f"{fmt(t0)} -> {fmt(t1)} ===\n" + usage_text(state.monitor, u, t0, t1)
             )
-        if desktop:
+        for window in report_windows:
+            if window.task is not None:
+                continue
+            start, last = window.started, window.ended
+            here = [window.store]
             u = usage_summary(state.monitor, start - 5, last + 5, 60, here)
             u["limits"] = limits_summary(state.monitor, start, last, here)
             rows, lim = agent_summary(state.monitor, start, last, by="model", stores=here)
@@ -187,6 +199,8 @@ def complete_session(
             parts.append((title if stores or own_store else "") + usage_text(state.monitor, u, start, last))
         with (Path(d) / "log" / "usage.txt").open("w", encoding="utf-8") as f:
             f.write("\n".join(parts))
+    if done.get("for_last") != last or not (Path(d) / "log/usage.json").exists():
+        atomic_json(Path(d) / "log/usage.json", session_usage(state.monitor, Path(d), last))
     results = []
     if desktop:
         results.append(

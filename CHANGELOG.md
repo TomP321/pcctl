@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- Read-only browser admin at `/admin/` using the sandbox API key, with session records, journal,
+  commands, files, media and usage. The monitor adds session usage JSON, cached duration, cost and run
+  identities to the session listing, and optional reasoning effort in token records.
 - `benchmark/`: the ten jobs of `sandboxctl test` done by the default models (Claude Code with Opus 5.5,
   Codex with GPT-6.2 Sol): time, cost at API prices, a blind quality review, each job as a sped-up GIF, and the
   ten task texts. The README has an architecture map of the sandbox.

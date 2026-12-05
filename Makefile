@@ -40,3 +40,10 @@ sandboxctl:
 # Build and audit the four images locally (see sandbox/docs/build).
 images:
 	sandbox/sandboxctl build -t agent-sandbox:cpu --flavor all
+
+.PHONY: admin
+admin:
+	[ -d admin/node_modules ] || (cd admin && npm ci --no-audit --no-fund)
+	cd admin && npm run check && npm run build
+	rm -rf sandbox/src/sandboxctl/templates/nginx/admin
+	cp -R admin/dist sandbox/src/sandboxctl/templates/nginx/admin

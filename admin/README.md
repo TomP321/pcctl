@@ -1,0 +1,50 @@
+# Sandbox admin
+
+A read-only React interface to the sandbox monitor. Open `https://<host>[:port]/admin/` and use the sandbox's
+API key. No data is embedded in the public static bundle. The key is held in tab-local session storage and
+a secure session cookie scoped to `/monitor/` for media and downloads.
+
+## Development
+
+Use Node 22 or newer and the locked dependencies:
+
+```sh
+npm ci
+SANDBOX_URL=https://localhost:8443 npm run dev
+```
+
+Open the Vite address under `/admin/`. The development proxy forwards `/monitor/` to the given sandbox
+with certificate verification disabled for local test certificates; production uses the sandbox's HTTPS proxy.
+
+## Structure and conventions
+
+- `src/main.tsx`: router, query cache, tooltip and notification providers.
+- `src/app/`: session-key guard, navigation, theme and status.
+- `src/api/`: the typed monitor client and wire types. All requests go through this module.
+- `src/features/`: session list, session detail, login, journal, commands, recordings and usage.
+- `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.
+- `src/components/ui/`: shadcn/ui primitives, radix-nova style.
+- `src/lib/`: formatting and pure helpers.
+- `src/test/`: fixtures and browser-free tests with stubbed fetch.
+
+Keep code in the owning feature, use strict types (no `any`) and named exports except tool configuration.
+Use Tailwind classes with the shadcn theme variables for color; do not add arbitrary palettes or external
+fonts/scripts. Recorded Markdown is rendered without raw HTML or external resources.
+
+## Scripts
+
+| Script                   | Purpose                           |
+| ------------------------ | --------------------------------- |
+| `dev`                    | Vite dev server                   |
+| `build`                  | TypeScript and production bundle  |
+| `preview`                | Preview the production bundle     |
+| `typecheck`              | TypeScript project build check    |
+| `lint`                   | oxlint                            |
+| `format`, `format:check` | Prettier with Tailwind sorting    |
+| `test`                   | Vitest, one run                   |
+| `check`                  | Types, lint, formatting and tests |
+
+From the repository root, `make admin` installs locked dependencies if needed, checks and builds the
+application, and replaces `sandbox/src/sandboxctl/templates/nginx/admin/` with the production bundle.
+The bundle is tracked and included in the sandboxctl zipapp; deployment init, start and upgrade install it
+under `docker/nginx/admin/` for the proxy image. Generated assets are replaced, not backed up.

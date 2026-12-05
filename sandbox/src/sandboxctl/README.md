@@ -82,7 +82,9 @@ When no settings file and no hostname/local option exist, init writes only the c
   The proxy is stopped before any mismatched certificate, local CA or log trees are recursively transferred
   to the configured IDs. Migration backs up Compose, replaces just the legacy proxy service, renames legacy
   settings, and removes the old configuration. Existing generated build contexts and proxy build blocks are
-  refreshed when different, preserving originals as `.before-host-user`. The new service builds its image from `docker/nginx`; the server
+  refreshed when different, preserving originals as `.before-host-user`. Static admin assets under
+  `docker/nginx/admin/` are refreshed from the packaged bundle without backups; the admin URL is printed
+  alongside the MCP address. The new service builds its image from `docker/nginx`; the server
   template expands `SERVER_NAME` on every container start, keeping nginx variables literal.
   The `letsencrypt` and `local_ca` volumes retain their names. Nginx and certificate logs are host mounts,
   with weekly nginx log rotation and a state file in the proxy user’s home.

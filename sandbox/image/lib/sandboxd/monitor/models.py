@@ -29,6 +29,7 @@ class TokenRecord:
     file: str
     reasoning: int | None = None
     limits: Document | None = None
+    effort: str | None = None
 
     def document(self) -> Document:
         """Convert the value to its wire document."""
@@ -48,6 +49,7 @@ class TokenRecord:
         doc["file"] = self.file
         if self.limits:
             doc["limits"] = self.limits
+        doc["effort"] = self.effort
         return doc
 
 

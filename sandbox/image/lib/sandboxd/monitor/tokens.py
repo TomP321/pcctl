@@ -58,12 +58,14 @@ def agent_summary(
 ) -> tuple[list[Document], Document]:
     """Summarize requests and tokens by model or session."""
     prices = load_prices(state)
-    groups: dict[tuple[object, object, object], Document] = {}
+    groups: dict[tuple[object, ...], Document] = {}
     limits: Document = {}
     for r in stored_lines(state, "agents", since, stores):
         if (since and r["t"] < since) or (until and r["t"] > until):
             continue
-        key = (r.get("agent"), r.get("session") if by == "session" else None, r.get("model"))
+        key: tuple[object, ...] = (r.get("agent"), r.get("session") if by == "session" else None, r.get("model"))
+        if by == "run":
+            key = (r.get("agent"), r.get("session") or r.get("file"), r.get("model"), r.get("effort"))
         g = groups.setdefault(
             key,
             {
@@ -81,6 +83,8 @@ def agent_summary(
                 "last": r["t"],
             },
         )
+        if by == "run":
+            g["effort"] = key[3]
         g["requests"] += 1
         for k in ("input", "cache_read", "output"):
             g[k] += r.get(k, 0)
@@ -96,7 +100,7 @@ def agent_summary(
     rows = sorted(groups.values(), key=lambda g: g["first"])
     for g in rows:
         g["tokens"] = g["input"] + g["cache_read"] + g["cache_write"] + g["output"]
-        g["cost_usd"] = round(g["cost_usd"], 4) if g["priced"] else None
+        g["cost_usd"] = (g["cost_usd"] if by == "run" else round(g["cost_usd"], 4)) if g["priced"] else None
     return rows, limits
 
 

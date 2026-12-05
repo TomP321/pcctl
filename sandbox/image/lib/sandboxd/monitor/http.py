@@ -12,6 +12,7 @@ from ..pcctl_api import GatewayHandler
 from .context import Monitor
 from .limits import limit_readings, limits_summary, limits_text
 from .records import stored_lines
+from .session_usage import list_usage, session_usage
 from .tokens import agent_summary, agents_text
 from .usage import usage_summary, usage_text
 
@@ -129,6 +130,16 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                 if as_json:
                     return self.answer(200, {"rows": rows, "limits": limits})
                 return self.text("\n".join(agents_text(rows, limits, by=by)) + "\n")
+            if path.startswith("/monitor/usage/session/"):
+                sid = path.removeprefix("/monitor/usage/session/")
+                if not sid or sid in (".", "..") or "/" in sid:
+                    return self.refuse(404, "no such session")
+                try:
+                    return self.answer(200, session_usage(monitor, Path(monitor.config.sessions) / sid))
+                except FileNotFoundError:
+                    return self.refuse(404, "no such session")
+                except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                    return self.refuse(500, "cannot read session usage")
             if path.rstrip("/") == "/monitor/sessions":
                 items = []
                 for sid in [entry.name for entry in Path(monitor.config.sessions).iterdir()]:
@@ -139,6 +150,7 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                         continue
                     items.append(
                         {
+                            **list_usage(Path(monitor.config.sessions) / sid),
                             "id": sid,
                             "client": (m.get("client") or {}).get("name"),
                             "key": m.get("key"),

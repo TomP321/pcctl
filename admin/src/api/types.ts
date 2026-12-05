@@ -1,0 +1,113 @@
+export interface RunIdentity {
+    harness: "claude-code" | "codex"
+    model: string | null
+    effort: string | null
+}
+export interface Session {
+    id: string
+    client: string | null
+    key: string | null
+    started: string | null
+    last: string | null
+    calls: number
+    video: boolean
+    duration_s?: number | null
+    cost_usd?: number | null
+    runs?: RunIdentity[]
+}
+export interface Tokens {
+    input: number
+    cache_read: number
+    cache_write: number
+    output: number
+}
+export interface Total {
+    duration_s: number
+    requests: number
+    tokens: Tokens
+    cost_usd: number | null
+}
+export interface Run extends RunIdentity, Total {
+    task: string | null
+    started: string
+    ended: string
+}
+export interface SessionUsage {
+    session: string
+    client: string | null
+    key: string | null
+    started: string
+    last: string
+    duration_s: number
+    calls: Record<string, number>
+    runs: Run[]
+    total: Total
+}
+export interface Entry {
+    name: string
+    dir: boolean
+    size: number | null
+}
+export interface Listing {
+    path: string
+    entries: Entry[]
+}
+export interface Recording {
+    path: string
+    bytes: number
+    modified: string
+}
+export interface Status {
+    started: number
+    now: number
+    videos: number
+    sources: Record<string, { lines_copied: number; last_line: number | null }>
+    recording: { alive: boolean | null; last_frame: number | null; headless?: boolean; note?: string }
+    store: { path: string; free_gb: number }
+    agents?: { records: number; files: number }
+    task_containers?: { known: number; followed: string[] }
+}
+export interface AgentRow extends Tokens {
+    agent: "claude" | "codex"
+    session: string | null
+    model: string | null
+    requests: number
+    cost_usd: number | null
+    priced: boolean
+    first: number
+    last: number
+    tokens: number
+}
+export interface AgentsUsage {
+    rows: AgentRow[]
+    limits: Record<string, { at: number } & Record<string, unknown>>
+}
+export interface LimitWindow {
+    start: number | null
+    start_resets: number | null
+    first_in_period?: number
+    used_pct: number
+    resets_at: number | null
+    at: number
+    period_used: number | null
+}
+export interface Limits {
+    summary: Record<string, Record<string, LimitWindow>>
+    readings: ({ t: number; agent: string } & Record<string, unknown>)[]
+}
+export interface JournalEntry {
+    t: number
+    op: string
+    agent?: string
+    key?: string
+    d?: unknown
+    [field: string]: unknown
+}
+export interface ExecEntry {
+    t: number
+    pid: number
+    ppid: number
+    uid: number
+    cwd: string
+    cmd: string
+}

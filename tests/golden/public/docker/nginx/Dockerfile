@@ -19,4 +19,5 @@ RUN chown root:root /etc/logrotate.d/nginx && chmod 644 /etc/logrotate.d/nginx &
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} nginx.conf /etc/nginx/nginx.conf
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} nginx.conf.template /etc/nginx/templates/nginx.conf.template
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} routes/ /etc/nginx/routes-enabled/
+COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} admin/ /usr/share/nginx/admin/
 USER ${SANDBOX_USER}:${SANDBOX_GROUP}

@@ -1,5 +1,10 @@
 # Deploying
 
+The proxy serves the read-only admin at `https://<host>[:port]/admin/`. Sign in with the sandbox API key;
+the secure session cookie is accepted only on `/monitor/`, never on MCP or the gateway file routes.
+The static bundle comes with sandboxctl and is refreshed on init, start and upgrade. The admin uses a strict
+content security policy; recorded HTML opens in a sandboxed browser origin, separate from the admin key.
+
 [Quick start](../../README.md) · [guides](../README.md)
 
 ```

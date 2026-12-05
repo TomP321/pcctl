@@ -53,6 +53,8 @@ Agents get the same features as the MCP server `pc`. `pcctl --help` lists everyt
 
 ## The sandbox
 
+Review the sandbox’s read-only audit record in its browser [admin](admin/README.md) at `/admin/`, using its API key.
+
 The same as a Docker machine for agents, with its own commands ([sandbox/](sandbox/README.md)):
 
 ```
@@ -131,6 +133,7 @@ Details: [the services](sandbox/docs/README.md#what-it-is), [containers](sandbox
 
 | | |
 |---|---|
+| Read-only browser admin | [admin/](admin/README.md) |
 | The sandbox's architecture: services, one container per session and per task | [above](#architecture) |
 | The desktop's architecture: daemon, Mutter, PipeWire, extension | [docs](docs/README.md#how-it-works), [`pcctl/daemon/README.md`](pcctl/daemon/README.md), [`pcctl/desktop/README.md`](pcctl/desktop/README.md) |
 | The agents' monitor | [docs](docs/README.md#the-agents-monitor) |

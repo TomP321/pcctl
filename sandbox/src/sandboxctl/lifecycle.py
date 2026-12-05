@@ -139,7 +139,8 @@ def cmd_start(configuration: Configuration, args: DirectoryOptions) -> int:
         return 1
     out(
         f"Reach it at {base_url(read_env(deployment))}/mcp   (key: sandboxctl key {shlex.quote(args.dir)} list --show;   "
-        f"check it: sandboxctl test {shlex.quote(args.dir)})"
+        f"check it: sandboxctl test {shlex.quote(args.dir)})\n"
+        f"Read-only admin: {base_url(read_env(deployment))}/admin/"
     )
     return 0
 

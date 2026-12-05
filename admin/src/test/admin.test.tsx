@@ -1,0 +1,150 @@
+import { describe, it, expect, vi } from "vitest"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { MemoryRouter } from "react-router"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { api, ApiError, saveKey, clearKey, authEvent } from "@/api/client"
+import { Login } from "@/features/login/Login"
+import { SessionsTable } from "@/features/sessions/Sessions"
+import { OverviewPanel } from "@/features/session/Overview"
+import { FilePreview } from "@/components/FilePreview"
+import { fileKind } from "@/lib/file-kind"
+import { duration, money, bytes, count } from "@/lib/format"
+import type { Session, SessionUsage } from "@/api/types"
+const response = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+function mockFetch(...responses: Response[]) {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    responses.forEach((r) => fetch.mockResolvedValueOnce(r))
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+}
+const tokens = { input: 100, cache_read: 20, cache_write: 0, output: 50 }
+const total = { duration_s: 252, requests: 4, tokens, cost_usd: 0.39 }
+const usage: SessionUsage = {
+    session: "fixture",
+    client: "client",
+    key: "admin",
+    started: "2026-01-01T00:00:00Z",
+    last: "2026-01-01T00:04:12Z",
+    duration_s: 252,
+    calls: { task: 2 },
+    runs: [
+        {
+            task: "t-fixture",
+            harness: "codex",
+            model: "gpt-test",
+            effort: "high",
+            started: "2026-01-01T00:00:00Z",
+            ended: "2026-01-01T00:04:12Z",
+            ...total,
+        },
+    ],
+    total,
+}
+const session: Session = {
+    id: "fixture",
+    client: "client",
+    key: "admin",
+    started: usage.started,
+    last: usage.last,
+    calls: 2,
+    video: false,
+    duration_s: 252,
+    cost_usd: 0.39,
+    runs: usage.runs,
+}
+function overview() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+        <QueryClientProvider client={client}>
+            <OverviewPanel id="fixture" />
+        </QueryClientProvider>,
+    )
+}
+describe("API client", () => {
+    it("sends bearer header and handles errors", async () => {
+        saveKey("fixture-key")
+        const fetch = mockFetch(
+            response([]),
+            response({ error: "unavailable" }, 503),
+            new Response("plain", { status: 400 }),
+        )
+        await api.sessions()
+        expect(fetch).toHaveBeenCalledWith(
+            "/monitor/sessions",
+            expect.objectContaining({ headers: { Authorization: "Bearer fixture-key" } }),
+        )
+        await expect(api.sessions()).rejects.toEqual(new ApiError(503, "unavailable"))
+        await expect(api.sessions()).rejects.toThrow("plain")
+    })
+    it("clears credentials on 401", async () => {
+        saveKey("fixture-key")
+        mockFetch(response({ error: "wrong key" }, 401))
+        const listener = vi.fn()
+        window.addEventListener(authEvent, listener, { once: true })
+        await expect(api.sessions()).rejects.toThrow("wrong key")
+        expect(sessionStorage.getItem("sandbox_key")).toBeNull()
+        expect(listener).toHaveBeenCalledOnce()
+    })
+})
+describe("login", () => {
+    it("stores a verified key and cookie", async () => {
+        mockFetch(response({}))
+        const setter = vi.spyOn(document, "cookie", "set")
+        const success = vi.fn()
+        render(<Login onLogin={success} />)
+        fireEvent.change(screen.getByLabelText("API key"), { target: { value: "fixture-key" } })
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+        await waitFor(() => expect(success).toHaveBeenCalledOnce())
+        expect(sessionStorage.getItem("sandbox_key")).toBe("fixture-key")
+        expect(setter).toHaveBeenCalledWith("sandbox_key=fixture-key; Path=/monitor/; Secure; SameSite=Strict")
+        clearKey()
+        setter.mockRestore()
+    })
+    it("shows rejected key", async () => {
+        mockFetch(response({ error: "wrong key" }, 401))
+        render(<Login onLogin={vi.fn()} />)
+        fireEvent.change(screen.getByLabelText("API key"), { target: { value: "bad" } })
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+        expect(await screen.findByText("wrong key")).toBeVisible()
+        expect(sessionStorage.getItem("sandbox_key")).toBeNull()
+    })
+})
+it("renders and filters sessions", () => {
+    render(
+        <MemoryRouter>
+            <SessionsTable sessions={[session]} />
+        </MemoryRouter>,
+    )
+    expect(screen.getByText("client")).toBeVisible()
+    expect(screen.getByText("codex · gpt-test · high")).toBeVisible()
+    fireEvent.change(screen.getByLabelText("Filter sessions"), { target: { value: "not present" } })
+    expect(screen.getByText("No matching sessions.")).toBeVisible()
+})
+it("renders report and handles old monitor", async () => {
+    mockFetch(response(usage))
+    const result = overview()
+    expect(await screen.findByText("gpt-test")).toBeVisible()
+    for (const label of ["codex", "high", "4 min 12 s", "$0.39"]) expect(screen.getByText(label)).toBeVisible()
+    result.unmount()
+    mockFetch(response({ error: "not found" }, 404), new Response("Old usage report"))
+    overview()
+    expect(await screen.findByText("Old usage report")).toBeVisible()
+})
+it("chooses file viewers", () => {
+    const result = render(<FilePreview url="/monitor/image.png" name="image.png" size={12} />)
+    expect(screen.getByRole("img")).toHaveAttribute("src", "/monitor/image.png")
+    result.rerender(<FilePreview url="/monitor/video.mp4" name="video.mp4" size={12} />)
+    expect(result.container.querySelector("video")).toHaveAttribute("preload", "metadata")
+    result.rerender(<FilePreview url="/monitor/file.pdf" name="file.pdf" size={12} />)
+    expect(screen.getByRole("link")).toHaveAttribute("target", "_blank")
+    expect(fileKind("README.md", 999)).toBe("markdown")
+    expect(fileKind("README.md", 1000001)).toBe("download")
+})
+it("formats values", () => {
+    expect(duration(252)).toBe("4 min 12 s")
+    expect(money(0.39)).toBe("$0.39")
+    expect(money(null)).toBe("—")
+    expect(bytes(1024)).toBe("1.0 KB")
+    expect(count(1200000)).toBe("1.2 M")
+})

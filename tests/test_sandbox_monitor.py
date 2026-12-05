@@ -217,7 +217,7 @@ class UsageTest(unittest.TestCase):
             ".codex/sessions/2026/11/30/rollout-x.jsonl",
             [
                 {"type": "session_meta", "payload": {"id": "c1"}},
-                {"type": "turn_context", "payload": {"model": "gpt-test"}},
+                {"type": "turn_context", "payload": {"model": "gpt-test", "effort": "high"}},
                 tc(1100, 1000, 800, 100),
                 tc(1100, 1000, 800, 100),
                 tc(3300, 3000, 2500, 300),
@@ -232,6 +232,23 @@ class UsageTest(unittest.TestCase):
         )
         self.assertIsNone(r["cost_usd"])  # no price for that model
         self.assertEqual(limits["codex"]["primary"]["used_pct"], 12.0)
+        self.assertEqual(agent_summary(self.m, None, None, by="run")[0][0]["effort"], "high")
+
+    def test_claude_effort_prefers_request_over_settings(self):
+        from pathlib import Path
+        from sandboxd.monitor.agent_usage import claude_line
+
+        settings = Path(self.src) / ".claude/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"effortLevel":"high"}')
+        state = AgentUsage(self.m)
+        msg = {"type": "assistant", "message": {"model": "claude-test", "usage": {}}}
+        self.assertEqual(claude_line(state, msg, {}, "test").effort, "high")
+        msg["message"]["effort"] = "low"
+        self.assertEqual(claude_line(state, msg, {}, "test").effort, "low")
+        settings.unlink()
+        del msg["message"]["effort"]
+        self.assertIsNone(claude_line(state, msg, {}, "test").effort)
 
     def test_usage_summary_of_samples(self):
         t0 = 1796040000.0
@@ -311,6 +328,52 @@ class SessionsTest(unittest.TestCase):
         os.unlink(os.path.join(d, "messages", "transcript.md"))  # removed in the sandbox: the copy stays
         poll_sessions(Sessions(self.m))
         self.assertTrue(os.path.exists(os.path.join(out, "messages", "transcript.md")))
+
+    def test_json_usage_of_two_tasks_and_old_records(self):
+        from pathlib import Path
+        from dataclasses import replace
+        from sandboxd.monitor.session_usage import session_usage, list_usage
+        from sandboxd.monitor.models import AgentKind, TokenRecord
+
+        sid = "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
+        t = 1796040000.0
+        workers = Path(self.tmp) / "workers"
+        self.m.config = replace(self.m.config, workers_src=str(workers))
+        folder = Path(self.src) / ".local/state/pcctl/sessions" / sid
+        (folder / "log").mkdir(parents=True)
+        (folder / "session.json").write_text(
+            json.dumps({"id": sid, "started": t, "last": t + 30, "tools": {"task": 2}})
+        )
+        tids = ["t-20261130-120000-aaaa", "t-20261130-120000-bbbb"]
+        (folder / "log/transcript.jsonl").write_text(
+            "".join(json.dumps({"tool": "task", "result": tid}) + "\n" for tid in tids)
+        )
+        (workers / ".launcher").mkdir(parents=True)
+        for tid, agent, effort in zip(tids, (AgentKind.CLAUDE, AgentKind.CODEX), (None, "high")):
+            (workers / ".launcher" / (tid + ".json")).write_text(json.dumps({"starts": [t], "removed": t + 60}))
+            records = Path(self.m.config.workers_store) / tid / "agents"
+            records.mkdir(parents=True)
+            record = TokenRecord(
+                t + 10, agent, "fixture", "unknown-model", 100, 20, 3, 4, 5, "fixture", effort=effort
+            ).document()
+            if effort is None:
+                self.assertIsNone(record.pop("effort"))
+                self.assertIsNone(TokenRecord(**record).effort)
+            (records / "agents-20261130.jsonl").write_text(json.dumps(record) + "\n")
+        poll_sessions(Sessions(self.m))
+        dest = Path(self.m.config.sessions) / sid
+        usage = session_usage(self.m, dest)
+        self.assertEqual(usage, json.loads((dest / "log/usage.json").read_text()))
+        self.assertEqual(usage["duration_s"], 60)
+        self.assertEqual(usage["calls"], {"task": 2})
+        self.assertEqual(
+            [(r["task"], r["harness"], r["effort"]) for r in usage["runs"]],
+            [(tids[0], "claude-code", None), (tids[1], "codex", "high")],
+        )
+        self.assertEqual(usage["total"]["tokens"], {"input": 200, "cache_read": 40, "cache_write": 14, "output": 10})
+        self.assertEqual(usage["total"]["requests"], 2)
+        self.assertIsNone(usage["total"]["cost_usd"])
+        self.assertEqual(list_usage(dest)["runs"][1]["effort"], "high")
 
     def test_tokens_of_the_next_session_are_not_counted(self):
         sid = "3b4e28ba-2fa1-41d2-883f-0016d3cca427"
@@ -765,6 +828,8 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
         "/monitor/usage/agents",
         "/monitor/usage/agents?by=model&format=json",
         "/monitor/sessions",
+        "/monitor/usage/session/" + FIXTURE_SID,
+        "/monitor/usage/session/missing",
         "/monitor/sessions/" + FIXTURE_SID,
         "/monitor/sessions/" + FIXTURE_SID + "/terminal/" + FIXTURE_TASK + ".txt",
         "/monitor/recordings",

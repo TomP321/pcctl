@@ -11,6 +11,7 @@ from pathlib import Path
 from .accounts import AGENTS, apply_accounts, choose_login
 from .common import CliError, ask, interactive, out, write_file
 from .configuration import Configuration, host_identity
+from .connect import base_url
 from .deployment import (
     KEY_RE,
     ApiKey,
@@ -239,6 +240,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         f"3. Start: cd {shlex.quote(str(d))} && docker compose up -d"
         + (f", then `sandboxctl login {shlex.quote(args.dir)}` for the subscription logins" if pending else "")
     )
+    out(f"MCP: {base_url(env_now)}/mcp\nRead-only admin: {base_url(env_now)}/admin/")
     if created:
         out(
             f"\nAPI key 'admin' (shown once more with `sandboxctl key {shlex.quote(args.dir)} list --show`):\n  {created}"

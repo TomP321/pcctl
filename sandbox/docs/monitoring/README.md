@@ -10,7 +10,7 @@ Always on, whether or not anybody asks:
 | program starts | every program started in a container, with its command line |
 | screen video | the virtual monitor, continuously (MP4, 5-minute segments); headless: each task as a terminal recording |
 | resource use | CPU, memory, disk, network, GPU every 5 s |
-| agents' tokens | per request: tokens, model, estimated cost; the subscription's 5-hour and weekly limits |
+| agents' tokens | per request: tokens, model, reasoning effort, estimated cost; the subscription's 5-hour and weekly limits |
 
 Agents are root in their container and could alter what is written there. So the `monitor` container mounts the
 homes read-only and copies everything to `records/` on the host within seconds. Its copy only grows: a deleted
@@ -23,10 +23,20 @@ GET /monitor/exec?since=30m&grep=curl
 GET /monitor/usage?since=2h             resources and tokens      /monitor/usage/agents?since=1d   per session
 GET /monitor/limits?since=1d            the subscription windows
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
-GET /monitor/sessions/                  the session folders
+GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
+GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
 ```
 
 Same address and API key as the sandbox. `&format=json` where it makes sense.
+
+Open `https://<host>[:port]/admin/` to review this record in a read-only browser interface. The API key is
+kept in tab-local session storage; the secure session cookie is accepted only for `/monitor/` so media and
+downloads work without putting the key in a URL. The admin falls back to the text usage report on older images.
+
+Session usage JSON uses the launcher task windows and model request records, with UTC timestamps.
+Costs are estimated at API prices and are unknown when a model has no price. Codex effort comes from
+the rollout's `turn_context` or the configured `model_reasoning_effort`; Claude Code uses an explicit request effort or the configured
+`~/.claude/settings.json` effort level, otherwise unknown.
 
 ## One folder per session
 
@@ -40,7 +50,7 @@ Same address and API key as the sandbox. `&format=json` where it makes sense.
 | `screenshot/` | every picture returned |
 | `video/` | the screen during the session and during each of its tasks |
 | `terminal/` | each task as a terminal recording (`.cast`, `.txt`, `.html`) |
-| `log/` | `transcript.jsonl`, `journal.log`, `exec.log`, `usage.txt` |
+| `log/` | `transcript.jsonl`, `journal.log`, `exec.log`, `usage.txt`, `usage.json` |
 
 The monitor completes a folder two minutes after the session goes quiet.
 

@@ -428,8 +428,9 @@ class TestDeployment(unittest.TestCase):
                     capture_output=True,
                 )
                 golden = ROOT / "tests/golden" / case
+                self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
                 for expected in golden.rglob("*"):
-                    if expected.is_file():
+                    if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
                         self.assertEqual(
                             (target / expected.relative_to(golden)).read_bytes(),
                             expected.read_bytes(),
@@ -483,8 +484,9 @@ class TestZipapp(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             golden = ROOT / "tests/golden/public"
+            self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
             for expected in golden.rglob("*"):
-                if expected.is_file():
+                if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
                     self.assertEqual((target / expected.relative_to(golden)).read_bytes(), expected.read_bytes())
 
     def test_checkout_required(self):
@@ -1012,6 +1014,8 @@ class ProxyEnvTest(unittest.TestCase):
             "routes/monitor.conf": "old monitor route\n",
         }
         for name in proxy.PROXY_FILES:
+            if name == "routes/admin.conf":
+                continue
             path = context / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(originals.get(name, proxy.proxy_contents(name)))
@@ -1045,6 +1049,9 @@ class ProxyEnvTest(unittest.TestCase):
             self.assertEqual(call.call_count, 2)
             self.assertTrue(all("stat" in c.args for c in call.call_args_list))
             out.assert_called_once()
+        self.assertTrue((context / "admin/index.html").is_file())
+        self.assertIn("$cookie_sandbox_key", (context / "nginx.conf").read_text())
+        self.assertIn("Content-Security-Policy", (context / "routes/admin.conf").read_text())
         self.assertEqual(compose.read_text(), proxy.template("compose.yaml"))
         self.assertEqual((self.d / "compose.yaml.before-host-user").read_text(), original)
         for name in proxy.PROXY_FILES:

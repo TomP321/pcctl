@@ -1,0 +1,113 @@
+import { useQueries, useQuery } from "@tanstack/react-query"
+import { Link, useParams } from "react-router"
+import { api, optional, plain, sessionPath } from "@/api/client"
+import { Heading } from "@/app/heading"
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { QueryState, EmptyState } from "@/components/states"
+import { CodeBlock } from "@/components/CodeBlock"
+import { Markdown } from "@/components/Markdown"
+import { FileList } from "@/components/FileList"
+import { OverviewPanel, Summary } from "./Overview"
+import { useSessionUsage } from "./use-session-usage"
+import { Screenshots, Videos, Terminal } from "./Media"
+
+const tabs = [
+    { label: "Conversation", folder: "messages", file: "transcript.md" },
+    { label: "Commands", folder: "log", file: "exec.log" },
+    { label: "Journal", folder: "log", file: "journal.log" },
+    { label: "Input", folder: "input" },
+    { label: "Output", folder: "output" },
+    { label: "Screenshots", folder: "screenshot" },
+    { label: "Video", folder: "video" },
+    { label: "Terminal", folder: "terminal" },
+]
+const directories = [...new Set(tabs.map((tab) => tab.folder))]
+function RecordedText({ url, conversation }: { url: string; conversation: boolean }) {
+    const query = useQuery({ queryKey: ["text", url], queryFn: () => optional(plain(url)), refetchInterval: 10000 })
+    return (
+        <QueryState query={query}>
+            {(text) =>
+                text ? (
+                    conversation ? (
+                        <Markdown text={text} base={url} />
+                    ) : (
+                        <CodeBlock text={text} filter />
+                    )
+                ) : (
+                    <EmptyState />
+                )
+            }
+        </QueryState>
+    )
+}
+export function SessionDetail() {
+    const { id = "" } = useParams()
+    const usage = useSessionUsage(id)
+    const listings = useQueries({
+        queries: directories.map((folder) => ({
+            queryKey: ["listing", sessionPath(id, folder)],
+            queryFn: () => optional(api.listing(sessionPath(id, folder))),
+            refetchInterval: 10000,
+        })),
+    })
+    const panels = tabs.map((tab) => {
+        const query = listings[directories.indexOf(tab.folder)]
+        const entries = query.data?.entries ?? []
+        const present = tab.file
+            ? entries.some((e) => e.name === tab.file && !!e.size)
+            : tab.folder === "video"
+              ? entries.some((e) => e.name.endsWith(".mp4"))
+              : entries.length > 0
+        return { ...tab, query, disabled: !query.isPending && !query.error && !present }
+    })
+    return (
+        <>
+            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to="/">
+                ← Sessions
+            </Link>
+            <Heading
+                title="Session detail"
+                description={
+                    usage.data?.usage
+                        ? [usage.data.usage.client, usage.data.usage.key, id].filter(Boolean).join(" · ")
+                        : id
+                }
+            />
+            {usage.data?.usage && <Summary usage={usage.data.usage} />}
+            <Tabs defaultValue="Overview">
+                <TabsList className="h-auto flex-wrap justify-start">
+                    <TabsTrigger value="Overview">Overview</TabsTrigger>
+                    {panels.map((panel) => (
+                        <TabsTrigger key={panel.label} value={panel.label} disabled={panel.disabled}>
+                            {panel.label}
+                        </TabsTrigger>
+                    ))}
+                </TabsList>
+                <TabsContent value="Overview" className="pt-4">
+                    <OverviewPanel id={id} />
+                </TabsContent>
+                {panels.map(({ label, folder, file, query }) => (
+                    <TabsContent key={label} value={label} className="pt-4">
+                        <QueryState query={query}>
+                            {(listing) => {
+                                const entries = listing?.entries ?? [],
+                                    url = sessionPath(id, folder)
+                                if (file)
+                                    return (
+                                        <RecordedText
+                                            url={sessionPath(id, folder + "/" + file)}
+                                            conversation={label === "Conversation"}
+                                        />
+                                    )
+                                if (label === "Screenshots") return <Screenshots entries={entries} url={url} />
+                                if (label === "Video") return <Videos entries={entries} url={url} />
+                                if (label === "Terminal") return <Terminal entries={entries} url={url} />
+                                return <FileList entries={entries} url={url} />
+                            }}
+                        </QueryState>
+                    </TabsContent>
+                ))}
+            </Tabs>
+        </>
+    )
+}

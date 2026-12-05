@@ -67,6 +67,29 @@ def when(stamp: object, default: float) -> float:
         return default
 
 
+def effort_value(value: object) -> str | None:
+    """Return an explicitly recorded effort level."""
+    return value if isinstance(value, str) and value else None
+
+
+def claude_effort(state: AgentUsage, entry: Document, message: Document) -> str | None:
+    """Prefer request effort over the worker's configured setting."""
+    for source in (message, entry):
+        for name in ("effort", "effortLevel", "reasoning_effort"):
+            if effort := effort_value(source.get(name)):
+                return effort
+        output_config = source.get("output_config")
+        if isinstance(output_config, dict) and (effort := effort_value(output_config.get("effort"))):
+            return effort
+    try:
+        settings = json.loads((state.home / ".claude/settings.json").read_text(encoding="utf-8"))
+        if isinstance(settings, dict):
+            return effort_value(settings.get("effortLevel"))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def claude_line(state: AgentUsage, e: Document, st: Document, rel: str) -> TokenRecord | None:
     """Extract a token record from a Claude transcript line."""
     msg = e.get("message") if isinstance(e, dict) else None
@@ -96,7 +119,19 @@ def claude_line(state: AgentUsage, e: Document, st: Document, rel: str) -> Token
         cache_write_1h=w1h,
         output=int(u.get("output_tokens") or 0),
         file=rel,
+        effort=claude_effort(state, e, msg),
     )
+
+
+def codex_effort(state: AgentUsage) -> str | None:
+    """Read the configured Codex effort when the rollout omits it."""
+    import tomllib
+
+    try:
+        with (state.home / ".codex/config.toml").open("rb") as stream:
+            return effort_value(tomllib.load(stream).get("model_reasoning_effort"))
+    except (OSError, ValueError):
+        return None
 
 
 def codex_line(state: AgentUsage, e: Document, st: Document, rel: str) -> TokenRecord | None:
@@ -106,8 +141,10 @@ def codex_line(state: AgentUsage, e: Document, st: Document, rel: str) -> TokenR
     if kind == "session_meta":
         st["session"] = p.get("id") or p.get("session_id")
         return None
-    if kind == "turn_context" and p.get("model"):
-        st["model"] = p["model"]
+    if kind == "turn_context":
+        if p.get("model"):
+            st["model"] = p["model"]
+        st["effort"] = effort_value(p.get("effort") or p.get("reasoning_effort")) or codex_effort(state)
         return None
     if p.get("type") != "token_count" or not isinstance(p.get("info"), dict):
         return None
@@ -150,6 +187,7 @@ def codex_line(state: AgentUsage, e: Document, st: Document, rel: str) -> TokenR
         reasoning=d["reasoning_output_tokens"],
         file=rel,
         limits=limits,
+        effort=st.get("effort") or codex_effort(state),
     )
 
 
