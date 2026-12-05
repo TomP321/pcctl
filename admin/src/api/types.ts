@@ -190,6 +190,9 @@ export interface TopSession {
 }
 export interface StatsReport {
     since: string | null
+    until: string | null
+    key: string[] | null
+    keys: { name: string; sessions: number }[]
     sessions: number
     sessions_without_usage: number
     total: Omit<Total, "cost_usd"> & {
@@ -201,4 +204,31 @@ export interface StatsReport {
     harnesses: (StatsGroup & { harness: string })[]
     days: DayStats[]
     top_sessions: { by_cost: TopSession[]; by_duration: TopSession[] }
+}
+
+export const keyTypes = {
+    mcp: { label: "Sandbox (MCP)", description: "Opens the sandbox to an MCP client: tools, files, monitor." },
+    api: { label: "API", description: "Calls the backend's /api/v1 endpoints only; no access to the sandbox." },
+} as const
+export type KeyType = keyof typeof keyTypes
+export interface ApiKey {
+    id: number
+    name: string
+    type: KeyType
+    enabled: boolean
+    allowed_ips: string[]
+    created: number
+    last_used: number | null
+    preview: string
+}
+export interface CreatedKey {
+    key: ApiKey
+    value: string
+}
+export interface AdminUser {
+    id: number
+    username: string
+    enabled: boolean
+    created: number
+    last_login: number | null
 }

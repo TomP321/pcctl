@@ -1,7 +1,16 @@
-"""Program credentials and their permissions."""
+"""Program credentials and their type."""
 
-from sqlalchemy import JSON, BigInteger, Column
+from enum import StrEnum
+
+from sqlalchemy import JSON, BigInteger, Column, Enum
 from sqlmodel import Field, SQLModel
+
+
+class KeyType(StrEnum):
+    """What a key opens."""
+
+    mcp = "mcp"
+    api = "api"
 
 
 class ApiKey(SQLModel, table=True):
@@ -14,7 +23,10 @@ class ApiKey(SQLModel, table=True):
     value: str = Field(unique=True)
     enabled: bool = True
     allowed_ips: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    scopes: list[str] = Field(default_factory=lambda: ["mcp"], sa_column=Column(JSON, nullable=False))
+    type: KeyType = Field(
+        default=KeyType.mcp,
+        sa_column=Column(Enum(KeyType, native_enum=False, validate_strings=True, length=16), nullable=False),
+    )
     created: int = Field(sa_type=BigInteger)
     last_used: int | None = Field(default=None, sa_type=BigInteger)
 

@@ -3,7 +3,8 @@
 ## Unreleased
 
 Added
-- FastAPI and PostgreSQL administration services with Argon2 users, revocable sessions, scoped program keys, IP restrictions, SQLAdmin security views and administrative audit.
+- FastAPI and PostgreSQL administration services with Argon2 users, revocable sessions, program keys typed `mcp` or `api`, IP restrictions and administrative audit; users and keys are managed in the admin's Settings and by `manage` commands.
+- Stats filters: date presets, a custom From–To range and the API key; `/monitor/stats` accepts `until` and `key` and lists the keys of the period.
 - Deployment owner password recovery and versioned API session listing; init, start and upgrade install the service contexts and secrets.
 - Admin Stats page with completed-session cost, model and duration statistics, daily costs and rankings; URL-persisted session sorting by start, duration, cost and calls.
 - Session workspace browsing and streamed file, folder and whole-session ZIP downloads in the admin; deletion also removes exclusive task folders.

@@ -1,4 +1,4 @@
-"""API key authorization by scope and client network."""
+"""API key authorization by key type and client network."""
 
 import time
 from collections.abc import Callable
@@ -11,7 +11,7 @@ from sqlalchemy import or_, update
 from sqlmodel import col, select
 
 from ..context import client_ip, context
-from ..models.api_key import ApiKey
+from ..models.api_key import ApiKey, KeyType
 
 
 def allowed(ip: str, networks: list[str]) -> bool:
@@ -22,8 +22,15 @@ def allowed(ip: str, networks: list[str]) -> bool:
         return False
 
 
-def require_key(scope: str) -> Callable[..., ApiKey]:
-    """Create an authorization dependency for a scope."""
+def require_key(kind: KeyType) -> Callable[..., ApiKey]:
+    """Create an authorization dependency for a key type.
+
+    Args:
+        kind: The type of key the endpoint accepts.
+
+    Returns:
+        A FastAPI dependency returning the authorized key.
+    """
 
     def check_key(
         request: Request,
@@ -36,7 +43,7 @@ def require_key(scope: str) -> Callable[..., ApiKey]:
             key = session.exec(select(ApiKey).where(ApiKey.value == value)).first()
             if key is None or not key.enabled:
                 raise HTTPException(401, "Invalid API key")
-            if scope not in key.scopes or not allowed(client_ip(request), key.allowed_ips):
+            if key.type != kind or not allowed(client_ip(request), key.allowed_ips):
                 raise HTTPException(403, "API key not permitted")
             now = int(time.time())
             if key.last_used is None or now - key.last_used >= 60:

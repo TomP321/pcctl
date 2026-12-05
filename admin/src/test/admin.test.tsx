@@ -425,7 +425,9 @@ it("shows users and keys for a signed-in administrator", async () => {
             </MemoryRouter>
         </QueryClientProvider>,
     )
-    expect(screen.getByRole("link", { name: "Users & keys" })).toHaveAttribute("href", "/api/admin/")
+    expect(screen.getByRole("link", { name: "API keys" })).toHaveAttribute("href", "/settings/keys")
+    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/settings/users")
+    expect(screen.queryByText("Users & keys")).toBeNull()
     expect(screen.getByText("admin")).toBeVisible()
 })
 

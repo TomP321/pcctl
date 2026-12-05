@@ -14,7 +14,7 @@ from sqlmodel import Session, select
 
 from .audit import record
 from .configuration import Settings
-from .models.api_key import ApiKey
+from .models.api_key import ApiKey, KeyType
 from .models.audit import Initialization
 from .models.user import User
 from .security.passwords import hash_password
@@ -32,10 +32,9 @@ def validate_key(key: ApiKey) -> None:
     """Validate values before publishing them as configuration."""
     if not NAME.fullmatch(key.name) or not KEY.fullmatch(key.value):
         raise ValueError("Invalid key name or value")
-    if not isinstance(key.scopes, list) or not key.scopes or set(key.scopes) - {"api", "mcp"}:
-        raise ValueError("Scopes must be api or mcp")
+    key.type = KeyType(key.type)
     if not isinstance(key.allowed_ips, list) or any(not isinstance(ip, str) for ip in key.allowed_ips):
-        raise ValueError("Allowed IPs must be a JSON list of networks")
+        raise ValueError("Allowed IPs must be a list of addresses or networks")
     key.allowed_ips = sorted({str(ip_network(ip, strict=False)) for ip in key.allowed_ips})
 
 
@@ -70,7 +69,7 @@ def sync_keys(config: Settings, session: Session) -> bool:
 def publish_keys(config: Settings, session: Session) -> bool:
     """Render and replace the three consumer files under the publication lock."""
     keys = sorted(
-        (key for key in session.exec(select(ApiKey)).all() if key.enabled and "mcp" in key.scopes),
+        (key for key in session.exec(select(ApiKey)).all() if key.enabled and key.type == KeyType.mcp),
         key=lambda key: key.name,
     )
     for key in keys:

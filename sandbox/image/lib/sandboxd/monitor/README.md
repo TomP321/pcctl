@@ -104,9 +104,13 @@ External paths retain their spelling for the historical literal prefix checks in
   The active check uses busy calls and task/session container removal state; deletion also checks the source
   metadata to catch activity not yet mirrored. `GET /monitor/status` returns the caller’s `can_delete` flag,
   and session listings include `active`. `DELETE /monitor/sessions/<id>` returns the ID, task IDs and bytes;
-  other paths still reject DELETE. The proxy only accepts cookie credentials for GET and HEAD.
-- `GET /monitor/stats?since=<when>` reports completed usage snapshots, using the normal period parser
-  and filtering by session start. Without a period, `since` is null and all dates are included.
+  other paths still reject DELETE.
+- `GET /monitor/stats?since=<when>&until=<when>&key=<name>` reports completed usage snapshots, using the
+  normal period parser and filtering by session start (`until` exclusive). `key` (repeatable or
+  comma-separated) keeps the sessions opened with those API key names: the `key` of `log/usage.json`, or of
+  `session.json` for sessions without a report, `unknown` when neither says. The answer echoes `since`,
+  `until` and `key`, and lists in `keys` every key name of the period with its session count, counted before
+  the key filter. Without a period, `since` is null and all dates are included.
   A generated `log/usage.json` is the completion snapshot; a session can be completed again if it
   resumes. If newer session metadata shows resumed activity, its stale report is excluded until completion. Older sessions with a completion marker (`monitor.json`) or explicit end but without a usable
   usage cache count only in `sessions_without_usage`. No usage is recomputed. Parsed snapshots and

@@ -1,4 +1,4 @@
-"""Construct the FastAPI service and administration views."""
+"""Construct the FastAPI service."""
 
 import asyncio
 import logging
@@ -9,13 +9,13 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
-from sqladmin import Admin
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .configuration import Settings, settings
 from .context import Context
 from .database import database
+from .errors import AdminError
 from .security.passwords import hash_password
 
 
@@ -27,11 +27,7 @@ def protect_cache(app: ASGIApp) -> ASGIApp:
 
         async def send_response(message: Message) -> None:
             """Mark authenticated response headers as non-cacheable."""
-            if (
-                message["type"] == "http.response.start"
-                and scope["type"] == "http"
-                and not scope.get("path", "").startswith("/api/admin/statics/")
-            ):
+            if message["type"] == "http.response.start" and scope["type"] == "http":
                 headers = MutableHeaders(scope=message)
                 if "no-store" not in headers.get("cache-control", ""):
                     headers["Cache-Control"] = "no-store"
@@ -59,17 +55,28 @@ async def reconcile(state: Context) -> None:
             logging.getLogger("sandboxapi").warning("Key publication failed: %s", type(error).__name__)
 
 
+async def refused(request: Request, error: Exception) -> JSONResponse:
+    """Answer a refused administrative change with its status.
+
+    Args:
+        request: The incoming request.
+        error: The AdminError raised by the operation.
+
+    Returns:
+        The JSON error answer, shaped like FastAPI's own.
+    """
+    return JSONResponse({"detail": str(error)}, status_code=error.status if isinstance(error, AdminError) else 500)
+
+
 def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     """Build a service with injectable database and monitor settings."""
     from .models import load_models
 
     load_models()
-    from .admin_auth import AdminAuth
     from .keys_sync import initialize
     from .monitor_proxy import router as monitor_router
-    from .routers import auth, health, v1
+    from .routers import admin, auth, health, v1
     from .security.sessions import current_user
-    from .views import ApiKeyAdmin, AuditAdmin, UserAdmin
 
     db = database(config)
     state = Context(config, db, hash_password("invalid-password"))
@@ -93,7 +100,8 @@ def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = No
     application = FastAPI(title="Sandbox API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.state.context = state
     application.add_middleware(protect_cache)
-    for routes in (auth.router(), health.router(), monitor_router()):
+    application.add_exception_handler(AdminError, refused)
+    for routes in (auth.router(), health.router(), monitor_router(), admin.router()):
         application.include_router(routes, prefix="/api")
     application.include_router(v1.router(), prefix="/api")
 
@@ -109,15 +117,6 @@ def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = No
         current_user(request)
         return get_swagger_ui_html(openapi_url="/api/openapi.json", title="Sandbox API")
 
-    admin = Admin(
-        application,
-        db.engine,
-        base_url="/api/admin",
-        authentication_backend=AdminAuth(config.secret, https_only=True, same_site="strict"),
-    )
-    admin.admin.state.context = state
-    for view in (UserAdmin, ApiKeyAdmin, AuditAdmin):
-        admin.add_view(view)
     return application
 
 

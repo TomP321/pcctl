@@ -112,7 +112,13 @@ const model: ModelStats = {
     cost_unknown_runs: 1,
 }
 const stats: StatsReport = {
-    since: "30d",
+    since: "2026-11-06",
+    until: "2026-12-06",
+    key: null,
+    keys: [
+        { name: "admin", sessions: 3 },
+        { name: "ci", sessions: 1 },
+    ],
     sessions: 4,
     sessions_without_usage: 2,
     total: {
@@ -146,13 +152,14 @@ const stats: StatsReport = {
     },
 }
 
-function statsView(report: StatsReport) {
+function statsView(report: StatsReport, path = "/stats") {
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(report)))
     vi.stubGlobal("fetch", fetch)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
         <QueryClientProvider client={client}>
-            <MemoryRouter>
+            <MemoryRouter initialEntries={[path]}>
+                <LocationProbe />
                 <Stats />
             </MemoryRouter>
         </QueryClientProvider>,
@@ -162,7 +169,7 @@ function statsView(report: StatsReport) {
 
 describe("Stats", () => {
     it("renders KPIs, model rankings, formatted averages, chart and links; changes period", async () => {
-        const fetch = statsView(stats)
+        statsView(stats)
         expect(await screen.findByText("Average cost per session")).toBeVisible()
         for (const [label, value] of [
             ["Sessions", "4"],
@@ -191,13 +198,30 @@ describe("Stats", () => {
             "/sessions/session-cost",
             "/sessions/session-long",
         ])
-        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats?since=30d", expect.anything())
-        fireEvent.change(screen.getByLabelText("Period"), { target: { value: "7d" } })
+    })
+    it("filters by preset, custom range and API key, keeping them in the address", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] })
+        vi.setSystemTime(new Date(2026, 11, 5, 15, 0))
+        const fetch = statsView(stats, "/stats?key=ci")
         expect(await screen.findByText("Average cost per session")).toBeVisible()
-        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats?since=7d", expect.anything())
-        fireEvent.change(screen.getByLabelText("Period"), { target: { value: "" } })
-        expect(await screen.findByText("Average cost per session")).toBeVisible()
-        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats", expect.anything())
+        const last = () => String(fetch.mock.calls.at(-1)![0])
+        expect(last()).toBe("/api/monitor/stats?since=2026-11-06&until=2026-12-06&key=ci")
+        expect(screen.getByLabelText("API key")).toHaveValue("ci")
+        expect(screen.getByRole("option", { name: "admin (3)" })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole("button", { name: "7 days" }))
+        await vi.waitFor(() => expect(last()).toBe("/api/monitor/stats?since=2026-11-29&until=2026-12-06&key=ci"))
+        expect(screen.getByLabelText("Query")).toHaveTextContent("?key=ci&range=7d")
+        fireEvent.change(screen.getByLabelText("API key"), { target: { value: "" } })
+        await vi.waitFor(() => expect(last()).toBe("/api/monitor/stats?since=2026-11-29&until=2026-12-06"))
+        fireEvent.click(screen.getByRole("button", { name: "Last month" }))
+        await vi.waitFor(() => expect(last()).toBe("/api/monitor/stats?since=2026-11-01&until=2026-12-01"))
+        fireEvent.click(screen.getByRole("button", { name: "Custom" }))
+        fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-11-10" } })
+        await vi.waitFor(() => expect(last()).toBe("/api/monitor/stats?since=2026-11-10&until=2026-12-01"))
+        expect(screen.getByLabelText("Query")).toHaveTextContent("?from=2026-11-10&to=2026-11-30")
+        fireEvent.click(screen.getByRole("button", { name: "All time" }))
+        await vi.waitFor(() => expect(last()).toBe("/api/monitor/stats?"))
+        vi.useRealTimers()
     })
     it("renders the empty period state", async () => {
         statsView({

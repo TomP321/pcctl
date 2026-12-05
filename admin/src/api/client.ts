@@ -14,6 +14,10 @@ import type {
     SessionMetadata,
     SessionCompletion,
     WorkspaceRoot,
+    ApiKey,
+    CreatedKey,
+    AdminUser,
+    KeyType,
 } from "./types"
 
 export const authEvent = "sandbox-auth"
@@ -67,6 +71,10 @@ async function request(path: string, method = "GET", payload?: object, notify = 
 export async function json<T>(path: string): Promise<T> {
     return (await request(path)).json() as Promise<T>
 }
+async function send<T>(path: string, method: string, payload?: object): Promise<T> {
+    const response = await request(path, method, payload)
+    return (response.status === 204 ? undefined : await response.json()) as T
+}
 export async function plain(path: string) {
     return (await request(path)).text()
 }
@@ -91,8 +99,7 @@ export function childPath(parent: string, entry: Entry) {
 }
 export const api = {
     status: () => json<Status>("/api/monitor/status"),
-    stats: (since: string) =>
-        json<StatsReport>(since ? "/api/monitor/stats?" + new URLSearchParams({ since }) : "/api/monitor/stats"),
+    stats: (query: URLSearchParams) => json<StatsReport>("/api/monitor/stats?" + query.toString()),
     sessions: () => json<Session[]>("/api/monitor/sessions"),
     deleteSession: async (id: string) =>
         (await request("/api/monitor/sessions/" + encodeURIComponent(id), "DELETE")).json() as Promise<{
@@ -118,6 +125,19 @@ export const api = {
             ? ((await response.json()) as (JournalEntry | ExecEntry)[])
             : response.text()
     },
+}
+export const admin = {
+    keys: () => json<ApiKey[]>("/api/admin/keys"),
+    createKey: (body: { name: string; type: KeyType; allowed_ips: string[] }) =>
+        send<CreatedKey>("/api/admin/keys", "POST", body),
+    changeKey: (id: number, body: Partial<Pick<ApiKey, "name" | "type" | "enabled" | "allowed_ips">>) =>
+        send<ApiKey>(`/api/admin/keys/${id}`, "PATCH", body),
+    revokeKey: (id: number) => send<void>(`/api/admin/keys/${id}`, "DELETE"),
+    users: () => json<AdminUser[]>("/api/admin/users"),
+    createUser: (body: { username: string; password: string }) => send<AdminUser>("/api/admin/users", "POST", body),
+    changeUser: (id: number, body: { enabled?: boolean; password?: string }) =>
+        send<AdminUser>(`/api/admin/users/${id}`, "PATCH", body),
+    deleteUser: (id: number) => send<void>(`/api/admin/users/${id}`, "DELETE"),
 }
 export async function optional<T>(work: Promise<T>): Promise<T | null> {
     try {

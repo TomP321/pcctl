@@ -27,6 +27,6 @@ def cmd_admin(configuration: Configuration, args: AdminOptions) -> int:
         result = subprocess.run(command, cwd=d, input=value + "\n", text=True, capture_output=True)
         if result.returncode:
             raise CliError("admin password reset failed; ensure the api service is running")
-        write_file(password, value + "\n", 0o600)
+        write_file(password, value + "\n", 0o644)
     out(password.read_text().strip())
     return 0

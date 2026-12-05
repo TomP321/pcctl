@@ -45,6 +45,18 @@ class Statistics:
     days: dict[str, Aggregate] = field(default_factory=dict)
     top: list[RankedSession] = field(default_factory=list)
     sessions_without_usage: int = 0
+    keys: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class Period:
+    """The filters of a stats request: start and end times, key names."""
+
+    start: float | None
+    end: float | None
+    keys: frozenset[str]
+    since: str | None
+    until: str | None
 
 
 def cached_usage(state: Monitor, folder: Path) -> SessionUsage | None:
@@ -78,10 +90,18 @@ def cached_start(state: Monitor, folder: Path, mtime: int) -> CachedStart:
         doc = json.loads(path.read_text(encoding="utf-8"))
         started = number(doc["started"])
         last = number(doc.get("ended") or doc.get("last") or started)
-        cached = CachedStart(mtime, started, last, ended=bool(doc.get("ended")), busy=bool(doc.get("busy")))
+        key = doc.get("key")
+        cached = CachedStart(
+            mtime,
+            started,
+            last,
+            ended=bool(doc.get("ended")),
+            busy=bool(doc.get("busy")),
+            key=key if isinstance(key, str) else None,
+        )
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as error:
         say(f"stats: cannot read {path}: {error}")
-        cached = CachedStart(mtime, None, None, ended=False, busy=False)
+        cached = CachedStart(mtime, None, None, ended=False, busy=False, key=None)
     state.stats_starts[folder] = cached
     return cached
 
@@ -165,8 +185,16 @@ def ranked_document(session: RankedSession) -> Document:
     return {**asdict(session), "cost_usd": round(session.cost_usd, 4), "models": list(session.models)}
 
 
-def stats_document(stats: Statistics, since: str | None) -> Document:
-    """Serialize the selected period in display order."""
+def stats_document(stats: Statistics, period: Period) -> Document:
+    """Serialize the selected period in display order.
+
+    Args:
+        stats: The aggregates of the selected sessions.
+        period: The filters as the caller wrote them.
+
+    Returns:
+        The JSON answer of /monitor/stats.
+    """
     total = stats.total
     models = [
         {
@@ -186,7 +214,10 @@ def stats_document(stats: Statistics, since: str | None) -> Document:
     ]
     harnesses = [{"harness": harness, **group_values(aggregate)} for harness, aggregate in stats.harnesses.items()]
     return {
-        "since": since,
+        "since": period.since,
+        "until": period.until,
+        "key": sorted(period.keys) or None,
+        "keys": [{"name": name, "sessions": count} for name, count in sorted(stats.keys.items())],
         "sessions": len(total.sessions),
         "sessions_without_usage": stats.sessions_without_usage,
         "total": {
@@ -220,8 +251,31 @@ def stats_document(stats: Statistics, since: str | None) -> Document:
     }
 
 
-def session_stats(state: Monitor, since: float | None, period: str | None) -> Document:
-    """Summarize completed, non-deleted session reports by start time."""
+def session_key(state: Monitor, folder: Path, usage: SessionUsage | None) -> str:
+    """Name the API key a session was opened with.
+
+    Args:
+        state: The monitor state, with the session metadata cache.
+        folder: The session folder.
+        usage: Its cached usage report, or None.
+
+    Returns:
+        The key name, or "unknown" when the record does not say.
+    """
+    cached = state.stats_starts.get(folder)
+    return (usage.key if usage is not None else None) or (cached.key if cached is not None else None) or "unknown"
+
+
+def session_stats(state: Monitor, period: Period) -> Document:
+    """Summarize completed, non-deleted session reports by start time.
+
+    Args:
+        state: The monitor state.
+        period: The time range and the key names to include.
+
+    Returns:
+        The JSON answer of /monitor/stats.
+    """
     stats = Statistics()
     with state.stats_lock:
         seen = set()
@@ -235,7 +289,13 @@ def session_stats(state: Monitor, since: float | None, period: str | None) -> Do
             seen.add(folder)
             usage = cached_usage(state, folder)
             start = completed_start(state, folder, usage)
-            if start is None or (since is not None and start < since) or folder.name in state.deleted:
+            if start is None or folder.name in state.deleted:
+                continue
+            if (period.start is not None and start < period.start) or (period.end is not None and start >= period.end):
+                continue
+            key = session_key(state, folder, usage)
+            stats.keys[key] = stats.keys.get(key, 0) + 1
+            if period.keys and key not in period.keys:
                 continue
             if usage is None:
                 stats.sessions_without_usage += 1

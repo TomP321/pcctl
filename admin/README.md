@@ -3,8 +3,18 @@
 A React interface to review the sandbox monitor's records and delete inactive sessions.
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
-HttpOnly session cookie. The sidebar displays the signed-in user, Sign out and a Users & keys
-link to SQLAdmin at `/api/admin/`.
+HttpOnly session cookie. The sidebar displays the signed-in user, Sign out, and a Settings group with
+**API keys** and **Users**.
+
+## API keys and users
+
+**API keys** lists the keys with their type, a prefix of the value, the allowed IPs and when they were last
+used. **New key** asks for a name, the type chosen from the enum (**Sandbox (MCP)**: the sandbox's MCP tools,
+files and monitor; **API**: the backend's `/api/v1` endpoints only) and optional IPs or networks; the full
+value is shown once, with a Copy button. Each key can be disabled, enabled, edited (name, type, IPs) or
+revoked; programs lose access within seconds. **Users** creates users (password of 12 or more characters,
+typed twice), changes passwords, disables and deletes them; the signed-in user cannot disable or delete
+themselves. Both pages call `/api/admin/` with the session cookie and the CSRF header.
 
 ## Sessions and statistics
 
@@ -12,7 +22,11 @@ Click the Started, Duration, Cost or Calls column header to sort the Sessions ta
 to reverse it. Sessions without a value stay at the end. The `sort` and `dir` URL parameters preserve
 the order on reload and back navigation, independently of the filter and checkbox selection.
 
-Stats shows completed sessions with cached usage reports over 7 days, 30 days (default) or all time.
+Stats shows completed sessions with cached usage reports. The period is chosen with Today, 7 days,
+30 days (default), This month, Last month, All time, or Custom with From and To dates (inclusive, in the
+browser's calendar; the monitor groups days in its own time zone). The API key filter lists the keys that
+opened sessions in that period, with their count. Period and key stay in the address (`range`, or `from`
+and `to`, and `key`).
 It includes totals and averages, sortable model statistics, a daily cost chart (in the monitor's time
 zone), and links to the ten most expensive and ten longest sessions. Older completed sessions without
 a usable report are counted separately and do not enter any totals or averages. Average session

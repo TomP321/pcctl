@@ -21,10 +21,10 @@ public issue for it. You get an answer within a week.
 Administrative users have Argon2 password hashes. The API signs expiring browser identifiers
 with a file-mounted secret; server-side sessions are revoked at logout, password changes and
 user disable. Cookies are HttpOnly, Secure and SameSite=Strict. Monitor deletion and JSON logout
-require an explicit CSRF header; SQLAdmin form mutations check the browser origin. Failed logins
+and every change under `/api/admin/` require an explicit CSRF header. Failed logins
 are delayed and temporarily locked per username. The API and database are not published directly.
 
-Program keys are separate from browser sessions and scoped to MCP or the versioned API. Optional
+Program keys are separate from browser sessions and typed: `mcp` (the sandbox) or `api` (the versioned API). Optional
 network restrictions are evaluated at nginx ingress and by the API using the proxy-resolved client
 address. The gateway and monitor receive only the digest projection. The database and nginx
 map contain usable program keys and must remain private to deployment administrators. Admin

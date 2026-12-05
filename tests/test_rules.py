@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOTS = (
     ROOT / "sandbox/src",
     ROOT / "sandbox/image/lib",
+    ROOT / "sandbox/api",
     ROOT,
 )
 FILES = (
@@ -20,6 +21,7 @@ FILES = (
     ROOT / "bin/pcctl",
     *(ROOT / "sandbox/src/sandboxctl").rglob("*.py"),
     *(ROOT / "sandbox/image/lib/sandboxd").rglob("*.py"),
+    *(ROOT / "sandbox/api/sandboxapi").rglob("*.py"),
     *(p for p in (ROOT / "sandbox/image/bin").glob("sandbox-*") if p.name != "sandbox-run"),
     ROOT / "sandbox/sandboxctl",
 )

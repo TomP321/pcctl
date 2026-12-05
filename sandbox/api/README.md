@@ -6,22 +6,24 @@ the existing nginx and gateway consumers. The service runs in its own container;
 
 ## Modules
 
-- `app.py`: application factory, routers, SQLAdmin mount, no-store response middleware and lifespan, including key-file reconciliation.
+- `app.py`: application factory, routers, the `AdminError` answer, no-store response middleware and lifespan, including key-file reconciliation.
 - `configuration.py`: frozen settings read at process startup; passwords and signing keys from files.
 - `database.py`: synchronous and asynchronous SQLAlchemy engines and session factories.
 - `context.py`: application state and proxy-resolved request IP.
 - `models/`: SQLModel metadata, user/session/failure tables, key table and audit table.
-- `security/`: Argon2 passwords, signed session identifiers and scoped API-key dependency.
+- `security/`: Argon2 passwords, signed session identifiers, the admin dependency and the API-key dependency by key type.
 - `routers/auth.py`: browser JSON login, logout and current identity.
 - `routers/health.py`: database readiness.
-- `routers/v1/sessions.py`: scoped read-only session listing; add another module with a router() function for each resource; the v1 package registers it.
-- `views.py`: SQLAdmin security views, with one-time key disclosure and password-only form input.
-- `admin_auth.py`: SQLAdmin login, identity and same-origin form checks.
+- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`), signed-in users only.
+- `routers/v1/sessions.py`: read-only session listing for `api` keys; add another module with a router() function for each resource; the v1 package registers it.
+- `credentials.py`: create, change, revoke API keys; the internal key and name rules.
+- `accounts.py`: create, enable, disable, delete users and set passwords; the last-enabled-user and self rules.
+- `errors.py`: `AdminError`, a refused change with its HTTP status, raised by the two modules above.
 - `audit.py`: append events within the accompanying transaction.
 - `keys_sync.py`: first bootstrap and atomic consumer projections.
 - `monitor_proxy.py`: cookie authentication, CSRF and streamed monitor requests.
-- `manage.py`: deployment-owner password and key commands.
-- `migrations/`: Alembic initial schema and migration environment.
+- `manage.py`: the owner's commands for users and keys (below), on the same functions as the admin.
+- `migrations/`: Alembic environment; revisions `initial` and `key_type` (the scopes list becomes the `type` enum).
 
 ## Settings and storage
 
@@ -42,10 +44,10 @@ join both networks; the sandbox and launcher remain on the existing inside netwo
 | `postgres-data` | Persistent database volume |
 
 The original gateway file holds digests, not usable credentials. Bootstrap reconstructs the old gateway records from their corresponding
-clear-text legacy file and nginx map written by sandboxctl, verifies digest matches, registers those keys with scope `mcp`, creates the protected
+clear-text legacy file and nginx map written by sandboxctl, verifies digest matches, registers those keys with type `mcp`, creates the protected
 `admin-ui` internal key and hashes the admin password. An initialization row prevents revoked keys from
-being imported again. No clear-text user password is stored in the database. SQLAdmin never renders
-password hashes or full existing keys. The generated key is disclosed in that creation response only.
+being imported again. No clear-text user password is stored in the database. The admin endpoints never
+return password hashes or full existing keys. A new key's value is in its creation response only.
 
 After a database commit, key publication reads the current database snapshot under a filesystem lock
 shared with management commands. Files are rendered in deterministic order, compared by content and
@@ -58,20 +60,45 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
 ## Endpoints and authorization
 
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`: browser identity.
-- `/api/admin/`: SQLAdmin Security views (users, keys, read-only audit).
+- `GET|POST /api/admin/keys`, `PATCH|DELETE /api/admin/keys/{id}`: list (value shown as a prefix only), create
+  (`{name, type, allowed_ips}`; the value returned once), change (`name`, `type`, `enabled`, `allowed_ips`), revoke.
+  The internal `admin-ui` key is not listed and answers 403.
+- `GET|POST /api/admin/users`, `PATCH|DELETE /api/admin/users/{id}`: list, create (password of 12 or more
+  characters), enable, disable, set the password, delete. Nobody disables or deletes themselves, and one enabled
+  user always remains (409).
+- `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
 - `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
   `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.
-- `GET /api/v1/sessions`: program key with `api` scope.
+- `GET /api/v1/sessions`: a key of type `api`.
 - `/api/docs`, `/api/openapi.json`: signed-in browser only.
 - `/api/health`: database readiness.
 
 Browser sessions use a Secure, HttpOnly, SameSite=Strict cookie, expiring after twelve hours, containing
 a signed random identifier. The database checks expiration and enabled user on each request; logout,
 password change and disabling a user revoke session rows. Login failures are serialized, delayed and
-lock the username for one minute after ten failures. SQLAdmin form changes require the same browser
-origin. Program keys support bearer and X-API-Key headers, `mcp` and `api` scopes and IP/CIDR lists.
+lock the username for one minute after ten failures. Every change under `/api/admin/` needs the header
+`X-Requested-With: sandbox-admin` (CSRF). Program keys support bearer and X-API-Key headers, a type (`mcp` for
+the sandbox, `api` for `/api/v1`) and IP/CIDR lists.
 The API updates last-used timestamps at most once per minute. The internal key is not editable or
-revocable in the views or management CLI.
+revocable from the admin or the management commands.
+
+## Management commands
+
+Run inside the api container: `docker compose exec api docker-entrypoint.sh manage ...`. Without
+`--password-stdin` a password is generated and printed once. `sandboxctl key DIR ...` and
+`sandboxctl admin DIR password` call these when the api runs.
+
+```
+manage user add NAME [--password-stdin]      create an enabled user
+manage user list
+manage user password NAME [--password-stdin]  set a password; the user's logins end
+manage user enable|disable|remove NAME
+manage key add NAME [--type mcp|api] [--ip ADDRESS_OR_NETWORK ...] [--value VALUE]
+manage key add NAME --rotate                  a new value for an existing key
+manage key list [--show]
+manage key enable|disable|revoke NAME
+manage password                               the password of the user admin, from standard input
+```
 
 Administrative events store the UTC epoch time, actor, action, target and originating IP, not credentials.
 The service is built from this directory copied by sandboxctl; no dependencies are added to sandboxctl

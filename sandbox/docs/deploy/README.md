@@ -1,8 +1,8 @@
 # Deploying
 
 The proxy serves the browser admin at `https://<host>[:port]/admin/`. Sign in as `admin` with the
-initial password printed by init. The **Users & keys** link opens the SQLAdmin views at `/api/admin/`,
-where administrators create users, manage program keys and inspect administrative audit events.
+initial password printed by init. **Settings → API keys** and **Settings → Users** in the sidebar create,
+disable and revoke program keys and users; the same operations exist as management commands.
 Program keys are not browser login credentials. The admin uses a signed, revocable session cookie;
 monitor downloads and media go through `/api/monitor/`. Recorded HTML opens in an isolated browser
 origin. The static bundle and API build context are refreshed on init, start and upgrade.
@@ -126,20 +126,24 @@ sandboxctl admin DIR password --reset
 sandboxctl key DIR add laptop [--rotate]
 sandboxctl key DIR list [--show]
 sandboxctl key DIR revoke laptop
+docker compose exec api docker-entrypoint.sh manage user add NAME
+docker compose exec api docker-entrypoint.sh manage key add NAME --type api --ip 203.0.113.7
 ```
 
-Run init and start as the configured deployment account (matching its UID/GID), or as root, so
-the containers can read the mode-600 secret files without weakening permissions. PostgreSQL 18 uses SCRAM-SHA-256 and is never published outside the Compose network. The API runs
+The `manage` commands are listed in the [api's README](../../api/README.md#management-commands).
+
+The secret files mounted into the api and postgres are mode 644 inside `secrets/` (mode 700), so the
+containers' account reads them while other host users cannot reach them. PostgreSQL 18 uses SCRAM-SHA-256 and is never published outside the Compose network. The API runs
 Alembic migrations before serving requests. The owner can reset the recovery administrator using the
 management role while the API runs. The password file records the initial or last CLI-reset password;
 a password changed in the views is not copied back into that file.
 
 Keys are accepted as `Authorization: Bearer <key>` or `X-API-Key: <key>`. The database is authoritative
-after the first API startup, which imports the legacy keys. Keys with `mcp` scope are published to nginx
+after the first API startup, which imports the legacy keys. Each key has a type: `mcp` keys are published to nginx
 and the gateway digest file. The proxy enforces optional IP or CIDR lists and reloads changes within
-seconds. Disabled and revoked keys are removed; `api` scope authorizes versioned API endpoints such as
-`GET /api/v1/sessions`. The admin UI's internal key cannot be modified. View-created keys are displayed
-in full only at creation. The owner CLI retains `list --show` for program setup.
+seconds. Disabled and revoked keys are removed; `api` keys open only the versioned API endpoints such as
+`GET /api/v1/sessions`. The admin UI's internal key cannot be modified. Keys created in the admin are
+displayed in full only at creation. The owner CLI retains `list --show` for program setup.
 
 When the service is running, sandboxctl key operations use the management role. Without a running API,
 the legacy file operations remain available, but after database bootstrap the database wins when the

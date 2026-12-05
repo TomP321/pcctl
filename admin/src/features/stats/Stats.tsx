@@ -1,12 +1,13 @@
-import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "react-router"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { Link, useSearchParams } from "react-router"
 import { api } from "@/api/client"
 import type { DayStats, StatsReport, TopSession } from "@/api/types"
 import { Heading } from "@/app/heading"
 import { EmptyState, QueryState } from "@/components/states"
 import { count, date, duration, money, tokenSum } from "@/lib/format"
+import { Filters } from "./Filters"
 import { Models } from "./Models"
+import { readPeriod, statsQuery, writePeriod } from "./period"
 
 function CostChart({ days }: { days: DayStats[] }) {
     const max = Math.max(0, ...days.map((day) => day.cost_usd))
@@ -140,23 +141,33 @@ function StatsContent({ stats }: { stats: StatsReport }) {
 }
 
 export function Stats() {
-    const [since, setSince] = useState("30d")
-    const query = useQuery({ queryKey: ["stats", since], queryFn: () => api.stats(since), refetchInterval: 10000 })
+    const [search, setSearch] = useSearchParams()
+    const period = readPeriod(search)
+    const keyName = search.get("key") ?? ""
+    const query = statsQuery(period, keyName ? [keyName] : [])
+    const stats = useQuery({
+        queryKey: ["stats", query.toString()],
+        queryFn: () => api.stats(query),
+        placeholderData: keepPreviousData,
+        refetchInterval: 10000,
+    })
+    function setKey(value: string) {
+        const next = new URLSearchParams(search)
+        if (value) next.set("key", value)
+        else next.delete("key")
+        setSearch(next, { replace: true })
+    }
     return (
         <>
-            <Heading title="Stats" description="Completed sessions, model usage and estimated API costs.">
-                <select
-                    className="rounded-md border bg-background p-2 text-sm"
-                    aria-label="Period"
-                    value={since}
-                    onChange={(event) => setSince(event.target.value)}
-                >
-                    <option value="7d">7 days</option>
-                    <option value="30d">30 days</option>
-                    <option value="">All time</option>
-                </select>
-            </Heading>
-            <QueryState query={query}>{(stats) => <StatsContent stats={stats} />}</QueryState>
+            <Heading title="Stats" description="Completed sessions, model usage and estimated API costs." />
+            <Filters
+                period={period}
+                onPeriod={(value) => setSearch(writePeriod(search, value), { replace: true })}
+                keyName={keyName}
+                keys={stats.data?.keys ?? []}
+                onKey={setKey}
+            />
+            <QueryState query={stats}>{(report) => <StatsContent stats={report} />}</QueryState>
         </>
     )
 }

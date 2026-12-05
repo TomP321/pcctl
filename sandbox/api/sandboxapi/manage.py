@@ -1,96 +1,151 @@
 """Management commands for deployment administrators."""
 
 import argparse
+import secrets
 import sys
-import time
 
-from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
-from sqlmodel import col, delete, select
+from sqlmodel import Session, col, select
 
-from .audit import record
-from .configuration import settings
+from .accounts import create_user, delete_user, find_user, set_enabled, set_password
+from .configuration import Settings, settings
+from .credentials import INTERNAL, KeyChanges, change_key, create_key, find_key, revoke_key, set_value
 from .database import database
-from .keys_sync import new_key, sync_keys, validate_key
-from .models.api_key import ApiKey
-from .models.user import LoginAttempt, LoginSession, User
-from .security.passwords import hash_password
+from .errors import AdminError
+from .models.api_key import ApiKey, KeyType
+from .models.user import User
+
+ACTOR = "manage"
+
+
+def parser() -> argparse.ArgumentParser:
+    """Describe the commands.
+
+    Returns:
+        The argument parser of every command.
+    """
+    commands = argparse.ArgumentParser(prog="manage", description="Manage the users and API keys of the sandbox.")
+    groups = commands.add_subparsers(dest="group", required=True)
+    groups.add_parser("password", help="set the password of the user admin, read from standard input")
+    users = groups.add_parser("user", help="manage the users of the admin")
+    users.add_argument("action", choices=["add", "list", "password", "enable", "disable", "remove"])
+    users.add_argument("name", nargs="?")
+    users.add_argument("--password-stdin", action="store_true", help="read the password instead of generating one")
+    keys = groups.add_parser("key", help="manage the API keys")
+    keys.add_argument("action", choices=["add", "list", "enable", "disable", "remove", "revoke", "sync"])
+    keys.add_argument("name", nargs="?")
+    keys.add_argument("--type", choices=[kind.value for kind in KeyType], default=KeyType.mcp.value)
+    keys.add_argument("--ip", action="append", default=[], help="an allowed address or network; repeatable")
+    keys.add_argument("--value", help="the key's value instead of a generated one")
+    keys.add_argument("--rotate", action="store_true", help="give an existing key a new value")
+    keys.add_argument("--show", action="store_true", help="list the full values")
+    return commands
+
+
+def new_password(*, read: bool) -> str:
+    """Read a password from standard input, or generate one and print it.
+
+    Args:
+        read: Whether to read it.
+
+    Returns:
+        The password.
+    """
+    if read:
+        return sys.stdin.read().strip()
+    password = secrets.token_urlsafe(18)
+    print(f"Password: {password}")
+    return password
+
+
+def user_command(session: Session, args: argparse.Namespace) -> None:
+    """Run a user command.
+
+    Args:
+        session: The open database session.
+        args: The parsed command line.
+    """
+    if args.action == "list":
+        for user in session.exec(select(User).order_by(col(User.username))).all():
+            print(f"{user.username:24} " + ("enabled" if user.enabled else "disabled"))
+        return
+    if not args.name:
+        raise AdminError(422, f"user {args.action} needs a user name")
+    if args.action == "add":
+        create_user(session, args.name, new_password(read=args.password_stdin), ACTOR, "")
+        print(f"User {args.name} created.")
+        return
+    user = find_user(session, username=args.name)
+    if args.action == "password":
+        set_password(session, user, new_password(read=args.password_stdin), None, ACTOR, "")
+    elif args.action in {"enable", "disable"}:
+        set_enabled(session, user, enabled=args.action == "enable", caller=None, actor=ACTOR, ip="")
+    else:
+        delete_user(session, user, None, ACTOR, "")
+    print(f"User {args.name}: {args.action} done.")
+
+
+def key_command(config: Settings, session: Session, args: argparse.Namespace) -> None:
+    """Run a key command.
+
+    Args:
+        config: The service settings.
+        session: The open database session.
+        args: The parsed command line.
+    """
+    if args.action == "list":
+        for key in session.exec(select(ApiKey).order_by(col(ApiKey.name))).all():
+            if key.name != INTERNAL:
+                value = key.value if args.show else key.value[:8] + "…" + key.value[-4:]
+                print(f"{key.name:24} {key.type:4} {value}" + ("" if key.enabled else " (disabled)"))
+        return
+    name = args.name or "admin"
+    if args.action in {"add", "sync"}:
+        existing = session.exec(select(ApiKey).where(ApiKey.name == name)).first()
+        if existing is None:
+            key = create_key(config, session, name, KeyType(args.type), args.ip, ACTOR, "", args.value)
+        elif args.rotate or args.action == "sync":
+            key = set_value(config, session, find_key(session, name=name), args.value, ACTOR, "")
+        else:
+            raise AdminError(409, f"A key named {name} exists: use --rotate for a new value")
+        print(f"API key '{name}' ({key.type}):\n  {key.value}")
+        return
+    key = find_key(session, name=name)
+    if args.action in {"enable", "disable"}:
+        change_key(config, session, key, KeyChanges(enabled=args.action == "enable"), ACTOR, "")
+        print(f"API key '{name}' {args.action}d.")
+    else:
+        revoke_key(config, session, key, ACTOR, "")
+        print(f"API key '{name}' revoked.")
 
 
 def main() -> int:
-    """Execute an administrative command."""
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("password")
-    keys = commands.add_parser("key")
-    keys.add_argument("action", choices=["add", "remove", "revoke", "list", "sync"])
-    keys.add_argument("name", nargs="?")
-    keys.add_argument("--value")
-    keys.add_argument("--rotate", action="store_true")
-    keys.add_argument("--show", action="store_true")
-    args = parser.parse_args()
+    """Run one management command.
+
+    Returns:
+        The exit status: 0 on success, 1 on a refused or failed command.
+    """
+    args = parser().parse_args()
     config = settings()
     db = database(config)
     try:
         with db.session() as session:
-            if args.command == "password":
-                user = session.exec(select(User).where(User.username == "admin")).one()
-                password = sys.stdin.read().strip()
-                if not password or len(password) > 1024:
-                    raise ValueError("Invalid password length")
-                user.password_hash = hash_password(password)
-                user.enabled = True
-                attempt = session.get(LoginAttempt, "admin")
-                if attempt:
-                    session.delete(attempt)
-                session.execute(delete(LoginSession).where(col(LoginSession.user_id) == user.id))
-                record(session, "manage", "user.changed", "admin", "")
-                session.commit()
-                return 0
-            if args.action == "list":
-                for key in session.exec(select(ApiKey).order_by(ApiKey.name)).all():
-                    if key.name != "admin-ui":
-                        value = key.value if args.show else key.value[:8] + "…" + key.value[-4:]
-                        print(f"{key.name:24} {value}" + ("" if key.enabled else " (disabled)"))
-                return 0
-            name = args.name or "admin"
-            if name.lower() == "admin-ui":
-                raise ValueError("Protected key")
-            existing = session.exec(select(ApiKey).where(func.lower(col(ApiKey.name)) == name.lower())).first()
-            if args.action in {"add", "sync"}:
-                if existing and not args.rotate and args.action != "sync":
-                    raise ValueError("Key already exists")
-                key = existing or ApiKey(name=name, value="", created=int(time.time()))
-                previous_enabled = key.enabled
-                key.value = args.value or new_key()
-                key.enabled = True
-                validate_key(key)
-                session.add(key)
-                record(
-                    session,
-                    "manage",
-                    "key.created" if not existing else ("key.changed" if previous_enabled else "key.enabled"),
-                    name,
-                    "",
-                )
-                session.commit()
-                session.refresh(key)
-                sync_keys(config, session)
-                print(f"API key '{name}':\n  {key.value}")
+            if args.group == "password":
+                admin = find_user(session, username="admin")
+                set_password(session, admin, sys.stdin.read().strip(), None, ACTOR, "")
+                set_enabled(session, admin, enabled=True, caller=None, actor=ACTOR, ip="")
+            elif args.group == "user":
+                user_command(session, args)
             else:
-                if not existing:
-                    raise ValueError("Unknown key")
-                session.delete(existing)
-                record(session, "manage", "key.revoked", name, "")
-                session.commit()
-                sync_keys(config, session)
-                print(f"API key '{name}' revoked.")
-    except ValueError as error:
+                key_command(config, session, args)
+    except AdminError as error:
         print(f"sandboxapi: {error}", file=sys.stderr)
         return 1
     except (SQLAlchemyError, OSError) as error:
         print(f"sandboxapi: administrative operation failed ({type(error).__name__})", file=sys.stderr)
         return 1
+    finally:
+        db.engine.dispose()
     return 0
 
 

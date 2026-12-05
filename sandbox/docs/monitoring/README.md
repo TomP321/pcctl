@@ -25,7 +25,7 @@ GET /monitor/limits?since=1d            the subscription windows
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
-GET /monitor/stats?since=30d            completed-session statistics by model, harness and day, and rankings
+GET /monitor/stats?since=30d&until=2026-12-01&key=laptop   completed-session statistics by model, harness and day, rankings, the keys of the period
 GET /monitor/replay/<id>                 session video maps and time-ordered journal, program starts and client calls
 GET /monitor/sessions/<id>/workspace     workspace roots, sizes and file counts
 GET /monitor/workspace/<id>/<root>/<path> folder listing or file (byte ranges supported)

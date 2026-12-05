@@ -17,7 +17,7 @@ from .records import session_active, stored_lines
 from .replay import replay
 from .session_delete import DeleteError, delete_session
 from .session_usage import list_usage, session_usage
-from .stats import session_stats
+from .stats import Period, session_stats
 from .tokens import agent_summary, agents_text
 from .usage import usage_summary, usage_text
 from .workspace import send_workspace
@@ -147,7 +147,11 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                     return self.answer(200, {"rows": rows, "limits": limits})
                 return self.text("\n".join(agents_text(rows, limits, by=by)) + "\n")
             if path.rstrip("/") == "/monitor/stats":
-                return self.answer(200, session_stats(monitor, since, q.get("since")))
+                keys = frozenset(
+                    name for value in parse_qs(url.query).get("key", []) for name in value.split(",") if name
+                )
+                period = Period(since, until, keys, q.get("since"), q.get("until"))
+                return self.answer(200, session_stats(monitor, period))
             if path.startswith("/monitor/usage/session/"):
                 sid = path.removeprefix("/monitor/usage/session/")
                 if not sid or sid in (".", "..") or "/" in sid:

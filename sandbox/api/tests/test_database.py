@@ -12,7 +12,7 @@ from sandboxapi.app import create_app
 from sandboxapi.configuration import Settings
 from sandboxapi.context import Context
 from sandboxapi.keys_sync import initialize, sync_keys
-from sandboxapi.models.api_key import ApiKey
+from sandboxapi.models.api_key import ApiKey, KeyType
 from sandboxapi.models.audit import Audit
 from sandboxapi.models.user import User
 from sandboxapi.security.passwords import hash_password, verify_password
@@ -44,7 +44,7 @@ class DatabaseTest(unittest.TestCase):
                 self.assertFalse(sync_keys(config, session))
                 self.assertEqual(config.gateway_keys.stat().st_mtime_ns, before)
                 key = session.exec(select(ApiKey).where(ApiKey.name == "legacy")).one()
-                key.scopes = ["api"]
+                key.type = KeyType.api
                 session.commit()
                 self.assertTrue(sync_keys(config, session))
                 self.assertNotIn("legacy", config.gateway_keys.read_text())
@@ -61,18 +61,18 @@ class DatabaseTest(unittest.TestCase):
             self.assertIsNone(authenticate(state, "admin", "fixture-password", "127.0.0.1"))
             db.engine.dispose()
 
-    def test_direct_request_dependencies_and_views(self) -> None:
-        """Exercise view mutations and monitor forwarding without a TestClient portal."""
+    def test_direct_request_dependencies_and_operations(self) -> None:
+        """Exercise the key and user operations and monitor forwarding without a TestClient portal."""
         import asyncio
 
         from fastapi import HTTPException, Request
         from fastapi.security import HTTPAuthorizationCredentials
-        from sqladmin import Secret
 
+        from sandboxapi.accounts import create_user
+        from sandboxapi.credentials import KeyChanges, change_key, create_key, find_key, revoke_key
         from sandboxapi.monitor_proxy import proxy
         from sandboxapi.security.api_keys import require_key
         from sandboxapi.security.sessions import COOKIE, authenticate, current_user, logout
-        from sandboxapi.views import ApiKeyAdmin, UserAdmin
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -98,40 +98,42 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual(current_user(request).username, "admin")
 
             async def exercise() -> None:
-                view = ApiKeyAdmin()
-                form_class = await view.scaffold_form()
-                self.assertIn("[]", str(form_class().allowed_ips()))
-                self.assertIn("mcp", str(form_class().scopes()))
-                key = await view.insert_model(
-                    request, {"name": "client", "enabled": True, "allowed_ips": ["127.0.0.1"], "scopes": ["api", "mcp"]}
-                )
-                self.assertEqual(Secret.get(request)["value"], key.value)
-                check = require_key("api")
+                with state.db.session() as session:
+                    key = create_key(config, session, "client", KeyType.api, ["127.0.0.1"], "admin", "")
+                check = require_key(KeyType.api)
                 self.assertEqual(check(request, key.value, None).name, "client")
                 self.assertEqual(
                     check(request, None, HTTPAuthorizationCredentials(scheme="Bearer", credentials=key.value)).name,
                     "client",
                 )
-                await view.update_model(
-                    request,
-                    str(key.id),
-                    {"name": "client", "enabled": True, "allowed_ips": ["192.0.2.0/24"], "scopes": ["api"]},
-                )
+                with state.db.session() as session:
+                    key = change_key(
+                        config,
+                        session,
+                        find_key(session, key.id),
+                        KeyChanges(allowed_ips=["192.0.2.0/24"]),
+                        "admin",
+                        "",
+                    )
                 with self.assertRaises(HTTPException) as denied:
                     check(request, key.value, None)
                 self.assertEqual(denied.exception.status_code, 403)
-                await view.update_model(
-                    request, str(key.id), {"name": "client", "enabled": False, "allowed_ips": [], "scopes": ["api"]}
-                )
+                with state.db.session() as session:
+                    key = change_key(
+                        config,
+                        session,
+                        find_key(session, key.id),
+                        KeyChanges(enabled=False, allowed_ips=[]),
+                        "admin",
+                        "",
+                    )
                 with self.assertRaises(HTTPException) as denied:
                     check(request, key.value, None)
                 self.assertEqual(denied.exception.status_code, 401)
-                await view.delete_model(request, str(key.id))
-                user = await UserAdmin().insert_model(
-                    request, {"username": "viewer", "enabled": True, "password_hash": "test-password"}
-                )
-                self.assertTrue(verify_password("test-password", user.password_hash))
-                self.assertNotIn(user.password_hash, (await UserAdmin().get_form_data_for_edit(user)).values())
+                with state.db.session() as session:
+                    revoke_key(config, session, find_key(session, key.id), "admin", "")
+                    user = create_user(session, "viewer", "viewer-password", "admin", "")
+                self.assertTrue(verify_password("viewer-password", user.password_hash))
 
                 class VideoStream(httpx.AsyncByteStream):
                     """A mock upstream body split across two chunks."""
@@ -174,19 +176,33 @@ class DatabaseTest(unittest.TestCase):
             state.db.engine.dispose()
 
     def test_migration_and_digest_import(self) -> None:
-        """Apply the initial Alembic revision and recover existing gateway digests."""
+        """Apply the Alembic revisions, turn scopes into a type, and recover existing gateway digests."""
         import hashlib
 
         from alembic.migration import MigrationContext
         from alembic.operations import Operations
-        from sqlalchemy import create_engine, inspect
+        from sqlalchemy import create_engine, inspect, text
 
-        from sandboxapi.migrations.versions import initial
+        from sandboxapi.migrations.versions import initial, key_type
 
         engine = create_engine("sqlite://")
         with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
             initial.upgrade()
+            for name, scopes in (("both", '["api", "mcp"]'), ("program", '["api"]')):
+                connection.execute(
+                    text(
+                        "INSERT INTO api_key (name, value, enabled, allowed_ips, scopes, created)"
+                        " VALUES (:name, :name, 1, '[]', :scopes, 0)"
+                    ),
+                    {"name": name, "scopes": scopes},
+                )
+            key_type.upgrade()
             self.assertEqual(set(inspect(connection).get_table_names()), set(SQLModel.metadata.tables))
+            rows = connection.execute(text("SELECT name, type FROM api_key ORDER BY name")).all()
+            self.assertEqual([tuple(row) for row in rows], [("both", "mcp"), ("program", "api")])
+            key_type.downgrade()
+            rows = connection.execute(text("SELECT name, scopes FROM api_key ORDER BY name")).all()
+            self.assertEqual([tuple(row) for row in rows], [("both", '["mcp"]'), ("program", '["api"]')])
             initial.downgrade()
             self.assertFalse(inspect(connection).get_table_names())
         engine.dispose()

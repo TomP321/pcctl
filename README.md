@@ -76,15 +76,19 @@ cost, quality, and each job sped up): [benchmark/](benchmark/README.md).
 
 ## Architecture
 
-The sandbox, from a client's request to the containers that do the work. Thick border: the four services that
+The sandbox, from a client's request to the containers that do the work. Thick border: the six services that
 `deploy.sh` or `sandboxctl start` runs, always on.
 
 ```mermaid
 flowchart TD
     client["MCP client<br>Claude Code, Codex, Claude Desktop"]
+    browser["browser<br>the admin, user and password"]
     proxy["proxy<br>HTTPS, API key"]
     gateway["sandbox<br>MCP gateway"]
     launcher["launcher<br>talks to Docker"]
+    api["api<br>FastAPI: users, keys, admin"]
+    postgres[("postgres<br>users, keys, audit")]
+    keys[/"key files<br>gateway digests, nginx map"/]
 
     subgraph demand["Created on demand, removed when idle"]
         sessionA["session A<br>shell, files, desktop"]
@@ -96,7 +100,14 @@ flowchart TD
     disk[("records/, sessions/<br>on the host")]
 
     client -- "POST /mcp + API key" --> proxy
-    proxy --> gateway
+    browser -- "/admin, /api/ + session cookie" --> proxy
+    proxy -- "/mcp" --> gateway
+    proxy -- "/api/" --> api
+    api --> postgres
+    api -- "writes the enabled keys" --> keys
+    keys -. "read on change" .-> proxy
+    keys -. "read on change" .-> gateway
+    api -- "/api/monitor/" --> monitor
     gateway -- "asks for a container" --> launcher
     launcher -- "creates, removes" --> demand
     gateway -- "calls of each session" --> demand
@@ -104,12 +115,14 @@ flowchart TD
     monitor --> disk
 
     classDef service stroke-width:3px
-    class proxy,gateway,launcher,monitor service
+    class proxy,gateway,launcher,monitor,api,postgres service
 ```
 
 What happens:
 
-1. `deploy.sh` (or `sandboxctl start`) starts only the four services above; no session exists yet.
+1. `deploy.sh` (or `sandboxctl start`) starts only the six services above; no session exists yet. Each keeps its
+   data in a named volume (`home`, `tasks`, `workers`, `postgres-data`, `letsencrypt`, `local_ca`) or in a folder
+   of the deployment (`records/`, `sessions/`, `secrets/`, `log/`): never in an anonymous volume.
 2. A client calls `https://SERVER_NAME/mcp` with its API key. The proxy checks the key and passes the request to
    the gateway, which gives the client a session (`Mcp-Session-Id`). A client that sends no session id shares one
    with the other requests of the same key and address. `initialize` and `tools/list` need no container.
@@ -125,9 +138,14 @@ What happens:
 7. The monitor reads every container's home read-only and copies the journal, the programs started, usage,
    tokens and video to `records/`, and each session's transcript and files to `sessions/<id>/` on the host,
    where the agents cannot reach.
+8. The owner opens `https://SERVER_NAME/admin` and signs in with a username and password. The admin reads the
+   monitor through the api, and manages users and API keys there. Keys live in Postgres with a type, `mcp`
+   (the sandbox) or `api` (the api's `/api/v1` endpoints); the api writes the enabled `mcp` keys to the files the
+   proxy and the gateway read, so a key disabled in the admin stops working within seconds.
 
 Details: [the services](sandbox/docs/README.md#what-it-is), [containers](sandbox/docs/clients/README.md#one-container-per-session-and-per-task),
-[the record](sandbox/docs/monitoring/README.md), [gateway](pcctl/gateway/README.md), [launcher](sandbox/image/lib/sandboxd/launcher/README.md).
+[the record](sandbox/docs/monitoring/README.md), [gateway](pcctl/gateway/README.md), [launcher](sandbox/image/lib/sandboxd/launcher/README.md),
+[api](sandbox/api/README.md), [admin](admin/README.md).
 
 ## How it works
 

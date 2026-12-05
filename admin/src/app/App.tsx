@@ -10,6 +10,8 @@ import { Commands } from "@/features/commands/Commands"
 import { Recordings } from "@/features/recordings/Recordings"
 import { Stats } from "@/features/stats/Stats"
 import { Usage } from "@/features/usage/Usage"
+import { Keys } from "@/features/settings/Keys"
+import { Users } from "@/features/settings/Users"
 import { Layout } from "./Layout"
 import { EmptyState } from "@/components/states"
 export function App() {
@@ -61,6 +63,8 @@ export function App() {
                 <Route path="recordings" element={<Recordings />} />
                 <Route path="usage" element={<Usage />} />
                 <Route path="stats" element={<Stats />} />
+                <Route path="settings/keys" element={<Keys />} />
+                <Route path="settings/users" element={<Users identity={identity} />} />
                 <Route path="*" element={<EmptyState>Page not found.</EmptyState>} />
             </Route>
         </Routes>

@@ -46,6 +46,7 @@ class SessionUsage:
     start: float
     total: Usage
     runs: tuple[Run, ...]
+    key: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +66,7 @@ class CachedStart:
     last: float | None
     ended: bool
     busy: bool
+    key: str | None
 
 
 def number(value: object) -> float:
@@ -111,6 +113,11 @@ def read_usage(path: Path) -> SessionUsage:
         raise ValueError("invalid session runs")
     if not isinstance(started, str):
         raise ValueError("invalid session start")
+    key = doc.get("key")
     return SessionUsage(
-        started, iso_timestamp(started), usage_record(doc["total"]), tuple(map(run_record, doc["runs"]))
+        started,
+        iso_timestamp(started),
+        usage_record(doc["total"]),
+        tuple(map(run_record, doc["runs"])),
+        key if isinstance(key, str) else None,
     )

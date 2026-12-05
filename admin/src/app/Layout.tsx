@@ -11,11 +11,15 @@ import {
     Video,
     LogOut,
     ShieldCheck,
+    KeyRound,
+    Users,
 } from "lucide-react"
 import {
     Sidebar,
     SidebarContent,
     SidebarFooter,
+    SidebarGroup,
+    SidebarGroupLabel,
     SidebarHeader,
     SidebarInset,
     SidebarMenu,
@@ -35,6 +39,10 @@ const nav = [
     { path: "/recordings", label: "Recordings", icon: Video },
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
     { path: "/stats", label: "Stats", icon: ChartColumn },
+]
+const settings = [
+    { path: "/settings/keys", label: "API keys", icon: KeyRound },
+    { path: "/settings/users", label: "Users", icon: Users },
 ]
 export function Layout({ identity }: { identity: Identity }) {
     const { pathname } = useLocation()
@@ -65,15 +73,22 @@ export function Layout({ identity }: { identity: Identity }) {
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
                         ))}
-                        <SidebarMenuItem>
-                            <SidebarMenuButton asChild>
-                                <a href="/api/admin/">
-                                    <ShieldCheck />
-                                    Users &amp; keys
-                                </a>
-                            </SidebarMenuButton>
-                        </SidebarMenuItem>
                     </SidebarMenu>
+                    <SidebarGroup className="mt-auto px-0">
+                        <SidebarGroupLabel>Settings</SidebarGroupLabel>
+                        <SidebarMenu>
+                            {settings.map(({ path, label, icon: Icon }) => (
+                                <SidebarMenuItem key={path}>
+                                    <SidebarMenuButton asChild isActive={pathname === path}>
+                                        <Link to={path}>
+                                            <Icon />
+                                            {label}
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))}
+                        </SidebarMenu>
+                    </SidebarGroup>
                 </SidebarContent>
                 <SidebarFooter>
                     <span className="px-2 text-sm">{identity.username}</span>

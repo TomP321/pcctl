@@ -93,3 +93,18 @@ def csrf(request: Request) -> None:
     """Require a non-simple request header for browser changes."""
     if request.headers.get("X-Requested-With") != "sandbox-admin":
         raise HTTPException(403, "Missing CSRF header")
+
+
+def require_admin(request: Request) -> User:
+    """Require a logged user, and the CSRF header for changes.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        The logged user.
+    """
+    user = current_user(request)
+    if request.method not in {"GET", "HEAD"}:
+        csrf(request)
+    return user

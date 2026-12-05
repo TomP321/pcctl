@@ -1,4 +1,4 @@
-"""Exercise authentication, key publication, administration and streaming."""
+"""Exercise authentication, key publication, the admin endpoints and streaming."""
 
 import socket
 import tempfile
@@ -15,13 +15,12 @@ from sandboxapi.app import create_app
 from sandboxapi.configuration import Settings
 from sandboxapi.context import Context
 from sandboxapi.keys_sync import initialize, sync_keys
-from sandboxapi.models.api_key import ApiKey
+from sandboxapi.models.api_key import ApiKey, KeyType
 from sandboxapi.models.audit import Audit
 from sandboxapi.models.user import LoginSession, User
 from sandboxapi.security.passwords import hash_password, verify_password
 
 CSRF = {"X-Requested-With": "sandbox-admin"}
-ORIGIN = {"Origin": "https://testserver"}
 
 
 def local_sockets() -> bool:
@@ -134,7 +133,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/sessions", headers={"X-API-Key": legacy}).status_code, 403)
         with self.state.db.session() as session:
             key = session.exec(select(ApiKey).where(ApiKey.name == "legacy")).one()
-            key.scopes = ["api"]
+            key.type = KeyType.api
             session.commit()
         for headers in ({"X-API-Key": legacy}, {"Authorization": f"Bearer {legacy}"}):
             self.assertEqual(self.client.get("/api/v1/sessions", headers=headers).status_code, 200)
@@ -175,47 +174,81 @@ class ApiTest(unittest.TestCase):
             self.assertNotIn("legacy", self.config.gateway_keys.read_text())
             self.assertNotIn("legacy", self.config.nginx_keys.read_text())
             session.add(
-                ApiKey(name="api-only", value="sbx_api_12345678901234567890", scopes=["api"], created=int(time.time()))
+                ApiKey(
+                    name="api-only", value="sbx_api_12345678901234567890", type=KeyType.api, created=int(time.time())
+                )
             )
             session.commit()
             self.assertFalse(sync_keys(self.config, session))
 
-    def test_admin_views(self) -> None:
-        """Create keys and users through the actual admin forms."""
-        signed_in = self.client.post(
-            "/api/admin/login",
-            data={"username": "admin", "password": "fixture-password"},
-            headers=ORIGIN,
-            follow_redirects=False,
-        )
-        self.assertEqual(signed_in.status_code, 303)
-        self.assertEqual(self.client.get("/api/auth/me").json(), {"username": "admin"})
-        response = self.client.get("/api/admin/api-key/list")
-        self.assertEqual(response.status_code, 200, response.text)
-        response = self.client.post(
-            "/api/admin/api-key/create",
-            data={
-                "name": "client",
-                "enabled": "y",
-                "allowed_ips": '["192.0.2.0/24"]',
-                "scopes": '["mcp"]',
-                "save": "Save",
-            },
-            headers=ORIGIN,
-        )
-        self.assertEqual(response.status_code, 200, response.text)
+    def test_admin_keys(self) -> None:
+        """Create, change and revoke keys from the admin, with the type as an enum."""
+        self.assertEqual(self.client.get("/api/admin/keys").status_code, 401)
+        self.login()
+        listed = self.client.get("/api/admin/keys").json()
+        self.assertEqual([key["name"] for key in listed], ["legacy"])
+        self.assertEqual(listed[0]["type"], "mcp")
+        self.assertNotIn("value", listed[0])
+        body = {"name": "client", "type": "api", "allowed_ips": ["192.0.2.7"]}
+        self.assertEqual(self.client.post("/api/admin/keys", json=body).status_code, 403)
+        created = self.client.post("/api/admin/keys", json=body, headers=CSRF)
+        self.assertEqual(created.status_code, 201, created.text)
+        value = created.json()["value"]
+        key = created.json()["key"]
+        self.assertEqual((key["type"], key["allowed_ips"]), ("api", ["192.0.2.7/32"]))
+        self.assertNotIn(value, self.client.get("/api/admin/keys").text)
+        self.assertNotIn("client", self.config.gateway_keys.read_text())
+        for wrong, status in (
+            ({"name": "client", "type": "api"}, 409),
+            ({"name": "admin-ui"}, 403),
+            ({"name": "bad name"}, 422),
+            ({"name": "other", "type": "root"}, 422),
+            ({"name": "other", "allowed_ips": ["not-an-ip"]}, 422),
+        ):
+            self.assertEqual(self.client.post("/api/admin/keys", json=wrong, headers=CSRF).status_code, status, wrong)
+        changed = self.client.patch(f"/api/admin/keys/{key['id']}", json={"type": "mcp"}, headers=CSRF)
+        self.assertEqual(changed.json()["type"], "mcp")
+        self.assertIn("client:sha256:", self.config.gateway_keys.read_text())
+        self.client.patch(f"/api/admin/keys/{key['id']}", json={"enabled": False}, headers=CSRF)
+        self.assertNotIn("client", self.config.gateway_keys.read_text())
         with self.state.db.session() as session:
-            key = session.exec(select(ApiKey).where(ApiKey.name == "client")).one()
-            value = key.value
-        self.assertIn(value, response.text)
-        self.assertNotIn(value, self.client.get("/api/admin/api-key/list").text)
-        response = self.client.post(
-            "/api/admin/user/create",
-            data={"username": "viewer", "password_hash": "fixture-viewer", "enabled": "y", "save": "Save"},
-            headers=ORIGIN,
-            follow_redirects=False,
-        )
-        self.assertEqual(response.status_code, 302, response.text)
+            internal = session.exec(select(ApiKey).where(ApiKey.name == "admin-ui")).one()
+        for method in ("patch", "delete"):
+            response = self.client.request(method, f"/api/admin/keys/{internal.id}", json={}, headers=CSRF)
+            self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/admin/keys/{key['id']}", headers=CSRF).status_code, 204)
+        self.assertEqual(self.client.get("/api/admin/keys").json()[-1]["name"], "legacy")
+        actions = [row["action"] for row in self.client.get("/api/admin/audit").json()]
+        self.assertEqual(actions[:4], ["key.revoked", "key.disabled", "key.type.mcp", "key.created"])
+
+    def test_admin_users(self) -> None:
+        """Create users, change passwords and keep one enabled user."""
+        self.login()
+        me = self.client.get("/api/admin/users").json()[0]
+        weak = {"username": "viewer", "password": "short"}
+        self.assertEqual(self.client.post("/api/admin/users", json=weak, headers=CSRF).status_code, 422)
+        body = {"username": "viewer", "password": "viewer-password"}
+        created = self.client.post("/api/admin/users", json=body, headers=CSRF)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertNotIn("password", created.text)
+        self.assertEqual(self.client.post("/api/admin/users", json=body, headers=CSRF).status_code, 409)
+        viewer = created.json()["id"]
+        for change in ({"enabled": False}, {}):
+            path = f"/api/admin/users/{me['id']}"
+            response = (
+                self.client.patch(path, json=change, headers=CSRF) if change else self.client.delete(path, headers=CSRF)
+            )
+            self.assertEqual(response.status_code, 409)
+        other = TestClient(self.app, base_url="https://testserver")
+        self.enterContext(other)
+        other.post("/api/auth/login", json=body)
+        self.assertEqual(other.get("/api/auth/me").status_code, 200)
+        changed = self.client.patch(f"/api/admin/users/{viewer}", json={"password": "another-password"}, headers=CSRF)
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(other.get("/api/auth/me").status_code, 401)
+        own = self.client.patch(f"/api/admin/users/{me['id']}", json={"password": "admin-password-2"}, headers=CSRF)
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/admin/users/{viewer}", headers=CSRF).status_code, 204)
         with self.state.db.session() as session:
-            user = session.exec(select(User).where(User.username == "viewer")).one()
-            self.assertTrue(verify_password("fixture-viewer", user.password_hash))
+            self.assertEqual([user.username for user in session.exec(select(User))], ["admin"])

@@ -442,6 +442,26 @@ class TestDeployment(unittest.TestCase):
                         )
 
 
+class ComposeVolumesTest(unittest.TestCase):
+    def test_every_volume_has_a_name_or_a_deployment_path(self):
+        import re
+
+        compose = (ROOT / "sandbox/src/sandboxctl/templates/compose.yaml").read_text()
+        services, unused_separator, tail = compose.partition("\nvolumes:\n")
+        declared = set(re.findall(r"^  ([a-z_-]+):", tail.partition("\nnetworks:")[0], re.M))
+        mounts = re.findall(r"^      - ([^:#\s]+(?::[^#\s]+)?)", services, re.M)
+        sources = [mount.split(":")[0] for mount in mounts if ":/" in mount]
+        self.assertTrue(sources)
+        for mount in mounts:
+            # an entry without a source is an anonymous volume: its data has no name to find or back up
+            if mount.startswith("/") and ":" not in mount:
+                self.fail(f"anonymous volume {mount}")
+        for source in sources:
+            if not source.startswith(("./", "/", "${")):
+                self.assertIn(source, declared, f"volume {source} is not declared")
+        self.assertIn("postgres-data:/var/lib/postgresql\n", compose)
+
+
 class TestZipapp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
