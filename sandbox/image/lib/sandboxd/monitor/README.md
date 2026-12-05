@@ -70,6 +70,8 @@ External paths retain their spelling for the historical literal prefix checks in
   source mirror does not replace this generated file.
   The session usage endpoint also computes reports for active sessions. A task or transcript run uses its
   latest recorded model and effort if those change; price estimates include every request.
+  A run lasts from its container's start to its last model request, and a finished session up to its last
+  call or run: a task container that stays up after the answer does not count as work time.
   Create terminal casts, text, and HTML playback, and assemble screen video from continuous segments.
   Pending video is retried until available, with a limit of about one hour. Headless sessions have terminal records.
 - HTTP endpoints and formats remain those of the existing monitor API: status, log, exec, events, usage,

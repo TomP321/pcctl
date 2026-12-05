@@ -364,7 +364,9 @@ class SessionsTest(unittest.TestCase):
         dest = Path(self.m.config.sessions) / sid
         usage = session_usage(self.m, dest)
         self.assertEqual(usage, json.loads((dest / "log/usage.json").read_text()))
-        self.assertEqual(usage["duration_s"], 60)
+        # the containers stay up until t + 60, but the work ended with the last call
+        self.assertEqual(usage["duration_s"], 30)
+        self.assertEqual([r["duration_s"] for r in usage["runs"]], [10, 10])
         self.assertEqual(usage["calls"], {"task": 2})
         self.assertEqual(
             [(r["task"], r["harness"], r["effort"]) for r in usage["runs"]],

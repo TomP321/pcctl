@@ -14,7 +14,9 @@ SANDBOX_URL=https://localhost:8443 npm run dev
 ```
 
 Open the Vite address under `/admin/`. The development proxy forwards `/monitor/` to the given sandbox
-with certificate verification disabled for local test certificates; production uses the sandbox's HTTPS proxy.
+with certificate verification disabled for local test certificates, and sends the key from the cookie as
+`Authorization`, so images and videos also load from a sandbox older than the admin. Production uses the
+sandbox's HTTPS proxy.
 
 ## Structure and conventions
 

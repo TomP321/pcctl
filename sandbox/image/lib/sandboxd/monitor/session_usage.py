@@ -62,7 +62,8 @@ def run(window: UsageWindow, rows: list[Document]) -> Document:
     """Summarize one agent run using the existing token aggregation."""
     latest = max(rows, key=lambda row: row["last"])
     start = window.started if window.task else min(row["first"] for row in rows)
-    end = window.ended if window.task else max(row["last"] for row in rows)
+    # a task container stays up after the answer until it is removed: the run ends at its last request
+    end = max(row["last"] for row in rows)
     usage_rows = [{**row, "tokens": {key: row[key] for key in TOKEN_FIELDS}} for row in rows]
     return {
         "task": window.task,
@@ -117,10 +118,11 @@ def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Do
     sid = meta.id or folder.name
     tasks = session_tasks(state, str(folder))
     start = meta.started or meta.last or time.time()
+    active = bool(meta.busy or any(not worker_state(state, task).removed for task in tasks))
     if last is None:
         last = meta.ended or meta.last or start
         last = max([last, *(worker_state(state, task).removed or last for task in tasks)])
-        if not meta.ended and (meta.busy or any(not worker_state(state, task).removed for task in tasks)):
+        if not meta.ended and active:
             last = max(last, time.time())
     runs = []
     identities = task_identities(folder)
@@ -136,6 +138,10 @@ def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Do
             for row in rows:
                 groups.setdefault((row["agent"], row["session"]), []).append(row)
             runs.extend(run(window, group) for group in groups.values())
+    # the containers of finished tasks stay up a while: the session's work ends with its last call or run
+    if not active:
+        ends = [datetime.fromisoformat(row["ended"]).timestamp() for row in runs]
+        last = max([meta.ended or meta.last or start, *ends])
     return {
         "session": sid,
         "client": (meta_doc.get("client") or {}).get("name"),
