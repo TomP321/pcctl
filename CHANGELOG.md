@@ -8,6 +8,9 @@ Added
   ten task texts. The README has an architecture map of the sandbox.
 
 Changed
+- The host and proxy account now comes from the deployment’s `.env`: `SANDBOX_USER`, `SANDBOX_GROUP`,
+  `SANDBOX_UID`, and `SANDBOX_GID` (default agent:agent, 10001:10001); start and upgrade refresh the proxy
+  build context and Compose build block with backups, and migrate only mismatched owners.
 - The repository is now `TomP321/pcctl` (GitHub redirects the old address).
 
 Fixed

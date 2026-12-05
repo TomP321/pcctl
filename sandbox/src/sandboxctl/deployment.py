@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .common import CliError, edit_lines, write_file
+from .configuration import HostIdentity, host_identity
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24,}$")
 
@@ -38,6 +39,7 @@ class DeploymentSettings:
     http_port: int
     https_port: int
     gpu: bool
+    identity: HostIdentity
 
     def environment(self) -> dict[str, str]:
         """Render settings as environment variables."""
@@ -45,6 +47,7 @@ class DeploymentSettings:
         return {
             "SANDBOX_NAME": self.name,
             "SANDBOX_IMAGE": self.image,
+            **self.identity.environment(),
             "SERVER_NAME": self.domain,
             "SANDBOX_RESOLUTION": self.resolution,
             "TZ": self.timezone,
@@ -174,6 +177,7 @@ def read_env(state: Deployment) -> dict[str, str]:
         raise CliError(
             f"{state.path} is not a deployment (no .env): create it with `sandboxctl init {state.path} ...`"
         ) from None
+    host_identity(env)
     return env
 
 

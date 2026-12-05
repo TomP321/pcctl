@@ -21,9 +21,9 @@ add_chk() { CHK_NAME+=("$1"); CHK_STATUS+=("$2"); CHK_DETAIL+=("$3"); }
 
 usage() {
     cat >&2 <<EOF
-Usage: $0 [riskapp@VPS] [--dir DIR] [--no-test]
+Usage: $0 [USER@VPS] [--dir DIR] [--no-test]
 
-  riskapp@VPS    run it there from your computer (prepare the host with setup.sh as root first)
+  USER@VPS    run it there from your computer (prepare the host with setup.sh as root first)
   --dir DIR      where the sandbox goes (default ~/sandbox)
   --no-test      skip sandboxctl test --quick at the end
 
@@ -44,7 +44,7 @@ is_zipapp() {
 }
 
 refuse_root() {
-    fail "prepare the host with setup.sh as root, then deploy as riskapp"
+    fail "prepare the host with setup.sh as root, then deploy as the user created by setup.sh"
     exit 1
 }
 
@@ -52,27 +52,33 @@ refuse_root() {
 remote() {
     local target="$1"; shift
     [[ "${target%%@*}" != root ]] || refuse_root
-    local files=("$0")
+    local files=("$0") encoded=""
     is_zipapp "$HERE/sandboxctl" && files+=("$HERE/sandboxctl")
     scp -q "${files[@]}" "$target:"
+    if (( $# )); then printf -v encoded '%q ' "$@"; fi
     # shellcheck disable=SC2029
-    exec ssh -t "$target" "$(key_env) bash deploy.sh $(printf '%q ' "$@")"
+    exec ssh -t "$target" "$(key_env) bash deploy.sh $encoded"
 }
 
 requirements() {
     sec "Requirements"
-    if [[ "$(id -u)" == 10001 ]]; then
-        ok "user $(id -un) (UID 10001)"
-        add_chk "user" "PASS" "UID 10001"
+    local expected_uid=10001
+    if [[ -f "$DIR/.env" ]]; then
+        expected_uid="$(env_setting SANDBOX_UID)"
+        expected_uid="${expected_uid:-10001}"
+    fi
+    if [[ "$(id -u)" == "$expected_uid" ]]; then
+        ok "user $(id -un) (UID $expected_uid)"
+        add_chk "user" "PASS" "UID $expected_uid"
     else
-        wrn "files of the sandbox will belong to 10001, not to this user"
-        add_chk "user" "WARN" "UID $(id -u), expected 10001"
+        wrn "files of the sandbox will belong to $expected_uid, not to this user"
+        add_chk "user" "WARN" "UID $(id -u), expected $expected_uid"
     fi
     if docker info >/dev/null 2>&1; then
         ok "Docker $(docker version --format '{{.Server.Version}}')"
         add_chk "docker" "PASS" "reachable"
     else
-        fail "$(id -un) cannot use Docker: prepare the host with setup.sh as root, then deploy as riskapp"
+        fail "$(id -un) cannot use Docker: prepare the host with setup.sh as root, then deploy as the user created by setup.sh"
         add_chk "docker" "FAIL" "not reachable"
         return 1
     fi

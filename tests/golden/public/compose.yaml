@@ -22,7 +22,7 @@ services:
       - ./secrets/gateway:/etc/sandbox/keys:ro
       - ./secrets/launcher:/etc/sandbox/launcher:ro
     tmpfs:
-      - /run/user/10001:uid=10001,gid=10001,mode=0700
+      - /run/user/${SANDBOX_UID:-10001}:uid=${SANDBOX_UID:-10001},gid=${SANDBOX_GID:-10001},mode=0700
       - /tmp:mode=1777
     shm_size: 2gb                       # browsers and 3D applications use shared memory
     expose:
@@ -65,6 +65,8 @@ services:
     env_file:
       - ./secrets/accounts.env          # handed on to the tasks' containers
     environment:
+      SANDBOX_UID: ${SANDBOX_UID:-10001}
+      SANDBOX_GID: ${SANDBOX_GID:-10001}
       SANDBOX_PROJECT: ${SANDBOX_NAME:-sandbox}
       SANDBOX_IMAGE: ${SANDBOX_IMAGE}
       SANDBOX_RESOLUTION: ${SANDBOX_RESOLUTION:-1920x1080}
@@ -93,7 +95,13 @@ services:
     networks: [inside]
 
   proxy:
-    build: ./docker/nginx
+    build:
+      context: ./docker/nginx
+      args:
+        SANDBOX_USER: ${SANDBOX_USER:-agent}
+        SANDBOX_GROUP: ${SANDBOX_GROUP:-agent}
+        SANDBOX_UID: ${SANDBOX_UID:-10001}
+        SANDBOX_GID: ${SANDBOX_GID:-10001}
     image: ${SANDBOX_NAME:-sandbox}-nginx
     pull_policy: build                  # built here from docker/nginx, never pulled
     restart: unless-stopped

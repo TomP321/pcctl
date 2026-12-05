@@ -191,10 +191,21 @@ class LauncherTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tasks, tid))
         open(os.path.join(self.tasks, tid, "turn-1.prompt"), "w").write("hi")
 
+    def test_invalid_ids_fall_back_to_defaults(self):
+        with patch("sys.stderr") as stderr:
+            config = Config.from_env({"SANDBOX_UID": "0", "SANDBOX_GID": "65534"})
+        self.assertEqual((config.uid, config.gid), (10001, 10001))
+        messages = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertIn("SANDBOX_UID", messages)
+        self.assertIn("SANDBOX_GID", messages)
+
     def test_runtime_paths_follow_configured_uid_and_gid(self):
         from sandboxd.launcher.containers import create, ready
 
-        state = Launcher(replace(self.m.config, uid=12345, gid=12346))
+        self.assertEqual((Config.from_env({}).uid, Config.from_env({}).gid), (10001, 10001))
+        state = Launcher(
+            Config.from_env({"SANDBOX_UID": "12345", "SANDBOX_GID": "12346", "SANDBOX_PROJECT": self.m.config.project})
+        )
         tid = "t-20261201-002731-fd9b"
         create(state, tid)
         body = self.state["created"][-1]

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .accounts import AGENTS, apply_accounts, choose_login
 from .common import CliError, ask, interactive, out, write_file
-from .configuration import Configuration
+from .configuration import Configuration, host_identity
 from .deployment import (
     KEY_RE,
     ApiKey,
@@ -87,6 +87,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
             f"fill {d}/.env: SERVER_NAME and CERTBOT_EMAIL, or NGINX_USE_LOCAL_CA=1 with an IP or hostname without public DNS; run init again"
         )
     env = read_env(deployment) if (d / ".env").exists() else {}
+    identity = host_identity(env)
     merge_options(args, env)
     args.image = pick_image(args.image or PUBLIC_IMAGE, cuda=args.cuda, headless=args.headless)
     args.resolution = args.resolution or "1920x1080"
@@ -134,6 +135,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         http_port=args.http_port,
         https_port=args.https_port,
         gpu=args.gpu,
+        identity=identity,
     )
     overrides = {key: value for key, value in worker_limits(configuration).items() if not env.get(key)}
     if env.get("COMPOSE_FILE"):
@@ -151,7 +153,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
                 "Container Toolkit, then start the sandbox."
             )
         write_file(d / "compose.gpu.yaml", template("compose.gpu-cdi.yaml" if mode == "cdi" else "compose.gpu.yaml"))
-    write_proxy(d)
+    write_proxy(d, identity)
     accounts = d / "secrets" / "accounts.env"
     if not accounts.exists():
         write_file(accounts, template("accounts.env"), 0o600)
@@ -171,7 +173,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
     launcher_token(deployment)
     write_file(d / ".gitignore", "secrets/\nnginx/keys/\nlocal-ca*.pem\nrecords/\nsessions/\ntest-results/\nlog/\n")
     for sub in ("records", "sessions"):
-        output_directory(d / sub)
+        output_directory(d / sub, identity)
     pending = [
         p
         for p in (

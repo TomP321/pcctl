@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,15 @@ PASS_ENV = (
     "SANDBOX_WATCH_FORMAT",
     "TZ",
 )
+
+
+def agent_id(env: Mapping[str, str], key: str) -> int:
+    """Read an agent ID, falling back on invalid launcher settings."""
+    value = numeric(env, key, 10001, int)
+    if 1000 <= value <= 65533:
+        return value
+    print(f"configuration: {key} is invalid; using 10001", file=sys.stderr, flush=True)
+    return 10001
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,5 +126,7 @@ class Config:
             session_idle_s=session_idle_s,
             main_service=main_service,
             sessions_log=sessions_log,
+            uid=agent_id(env, "SANDBOX_UID"),
+            gid=agent_id(env, "SANDBOX_GID"),
             pass_env=tuple(f"{k}={env[k]}" for k in PASS_ENV if env.get(k) is not None),
         )

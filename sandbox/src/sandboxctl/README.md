@@ -11,7 +11,7 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 - `__init__`: release version, shared with the image tags.
 - `__main__`: exit status and broken pipe handling.
 - `cli`: parser, command help and command dispatch.
-- `configuration`: immutable snapshot of the invoking environment.
+- `configuration`: immutable snapshot of the invoking environment and validated deployment account settings.
 - `options`: typed argparse namespaces for each command.
 - `common`: output, command execution, prompts and file editing.
 - `manifest`: default and checkout build manifest.
@@ -43,6 +43,16 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 The build subprocess receives `DOCKER_BUILDKIT=1`. The environment is captured in `main`;
 engine availability and remote resources are checked only when the chosen command needs them.
 Deployment settings come from `.env` and defaults; explicit init options override them.
+
+| Deployment setting | Default | Meaning |
+| --- | --- | --- |
+| `SANDBOX_USER` | agent | Host and proxy user |
+| `SANDBOX_GROUP` | agent | Host and proxy group |
+| `SANDBOX_UID` | 10001 | Numeric image and host user ID |
+| `SANDBOX_GID` | 10001 | Numeric image and host group ID |
+
+Names match `^[a-z_][a-z0-9_-]{0,31}$`; IDs are integers from 1000 to 65533 and must match the image's
+agent IDs (custom images can set `AGENT_UID` and `AGENT_GID`).
 When no settings file and no hostname/local option exist, init writes only the commented `.env` template and exits 1; see the [deploy guide](../../docs/deploy/README.md).
 
 ## Formats and invariants
@@ -55,23 +65,24 @@ When no settings file and no hostname/local option exist, init writes only the c
 - The deployment contains `.env`, Compose YAML, nginx configuration and `secrets/accounts.env`. Key-value
   edits preserve comments and order, append new keys, and leave unrelated values in place.
 - Clear API keys are kept in `secrets/api_keys` (mode 0600) and the nginx authorization map; its bind-mounted directory and file have modes 0755 and 0644,
-  but the host parent `nginx/` is private (0700), allowing the proxy UID 10001 to read the mount
+  but the host parent `nginx/` is private (0700), allowing the configured proxy UID to read the mount
   even with a different host UID. The gateway
   receives digests. A launcher token is generated only if missing. `key sync` uses the environment key
   and rejects malformed names or values in the source key list before changing any of the files.
 - The deployment name is the Compose project name: duplicate names would share containers and volumes.
   Local deployments use loopback and a local CA; preferred ports are 443/80, falling back from 8443/8080.
-  Port probes tolerate unavailable IPv6 and unprivileged low ports. Monitor and proxy log directories are writable by UID 10001.
-  On a VPS, prepare the host as root with `setup.sh`, then deploy as `riskapp` (UID/GID 10001) so the host user
+  Port probes tolerate unavailable IPv6 and unprivileged low ports. Monitor and proxy log directories are writable by the configured UID.
+  On a VPS, run `bash setup.sh root@VPS` (optionally `--env .env`), then `bash deploy.sh agent@VPS` by default, so the host user
   owns the files written by the image user.
 - Before Compose starts, a root one-off container of the selected image checks the top-level UID/GID of
   home, tasks, workers and existing records, sessions and test-results directories. A second one-off container
-  recursively changes only mismatched trees to the image user (10001:10001 in the new image), without following
+  recursively changes only mismatched trees to the configured image IDs, without following
   symlinks. When the runtime identity changes, stop the old services and worker containers first, so they
-  cannot write more files with the previous UID. Update the old runtime tmpfs entry to match the image.
-  The old root proxy is stopped before the existing certificate and local CA volumes are recursively transferred
-  to UID/GID 10001. Migration backs up Compose, replaces just the proxy service, renames legacy settings,
-  and removes the old configuration. The new service builds its image from `docker/nginx`; the server
+  cannot write more files with the previous UID. Update the old runtime tmpfs and launcher environment to use the deployment settings.
+  The proxy is stopped before any mismatched certificate, local CA or log trees are recursively transferred
+  to the configured IDs. Migration backs up Compose, replaces just the legacy proxy service, renames legacy
+  settings, and removes the old configuration. Existing generated build contexts and proxy build blocks are
+  refreshed when different, preserving originals as `.before-host-user`. The new service builds its image from `docker/nginx`; the server
   template expands `SERVER_NAME` on every container start, keeping nginx variables literal.
   The `letsencrypt` and `local_ca` volumes retain their names. Nginx and certificate logs are host mounts,
   with weekly nginx log rotation and a state file in the proxy user’s home.

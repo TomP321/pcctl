@@ -51,29 +51,111 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("scp: root@fixture:setup.sh", result.stdout)
         self.assertIn("ssh: bash setup.sh --no-firewall", result.stdout)
         self.assertNotIn("deploy.sh", result.stdout)
+        result = self.run_script("setup.sh", "root@fixture")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ssh: bash setup.sh \n", result.stdout)
+
+    def test_setup_env_parsing_defaults_and_remote_copy(self):
+        body = (ROOT / "setup.sh").read_text().rsplit('\nmain "$@"', 1)[0]
+        env_file = self.bin / "account settings.env"
+        marker = self.bin / "executed"
+        env_file.write_text(
+            "# SANDBOX_USER=ignored\nSANDBOX_USER=worker # custom name\nSANDBOX_GROUP=workers\n"
+            f"SANDBOX_UID=12001\nOTHER=$(touch '{marker}')\nSANDBOX_GID=12002"
+        )
+        fixture = """
+check_system() { printf '%s:%s:%s:%s\n' "$USER_NAME" "$GROUP_NAME" "$USER_ID" "$GROUP_ID"; }
+check_account() { :; }
+packages() { :; }
+user_account() { :; }
+firewall() { :; }
+main "$@"
+"""
+        for args, owner in [((), "agent:agent:10001:10001"), (("--env", str(env_file)), "worker:workers:12001:12002")]:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    ["bash", "-c", body + "\n" + fixture, "setup.sh", *args],
+                    env=self.env,
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(owner, result.stdout)
+                self.assertIn(f"bash deploy.sh {owner.split(':')[0]}@VPS", result.stdout)
+                self.assertFalse(marker.exists())
+        result = self.run_script("setup.sh", "root@fixture", "--env", str(env_file), "--no-firewall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"scp: {env_file}", result.stdout)
+        self.assertIn("scp: root@fixture:setup.env", result.stdout)
+        self.assertIn("ssh: bash setup.sh --env setup.env --no-firewall", result.stdout)
+
+    def test_setup_rejects_invalid_account_settings_without_actions(self):
+        env_file = self.bin / "invalid.env"
+        for key, value in (
+            ("SANDBOX_USER", "Bad"),
+            ("SANDBOX_GROUP", "bad group"),
+            ("SANDBOX_UID", "0"),
+            ("SANDBOX_GID", "65534"),
+        ):
+            with self.subTest(key=key):
+                env_file.write_text(f"{key}={value}\n")
+                result = self.run_script("setup.sh", "root@fixture", "--env", str(env_file))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(key, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_deploy_checks_the_configured_uid(self):
+        body = (ROOT / "deploy.sh").read_text().rsplit('\nmain "$@"', 1)[0]
+        fixture = """
+DIR="$FIXTURE_DIR"
+docker() { return 1; }
+requirements || :
+printf '%s:%s\n' "${CHK_STATUS[0]}" "${CHK_DETAIL[0]}"
+"""
+        for settings, uid, expected in [
+            (None, "10001", "PASS:UID 10001"),
+            ("SANDBOX_UID=12001\n", "12001", "PASS:UID 12001"),
+            ("SANDBOX_UID=12001\n", "10001", "WARN:UID 10001, expected 12001"),
+        ]:
+            with self.subTest(settings=settings, uid=uid):
+                if settings is not None:
+                    (self.bin / ".env").write_text(settings)
+                result = subprocess.run(
+                    ["bash", "-c", body + "\n" + fixture],
+                    env=dict(self.env, TEST_UID=uid, FIXTURE_DIR=str(self.bin)),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
 
     def test_deploy_refuses_root_without_remote_or_local_setup(self):
         for args in ((), ("root@fixture",)):
             with self.subTest(args=args):
                 result = self.run_script("deploy.sh", *args)
                 self.assertEqual(result.returncode, 1)
-                self.assertIn("prepare the host with setup.sh as root, then deploy as riskapp", result.stderr)
+                self.assertIn(
+                    "prepare the host with setup.sh as root, then deploy as the user created by setup.sh", result.stderr
+                )
                 self.assertEqual(result.stdout, "")
 
     def test_deploy_remote_copies_no_setup_script(self):
-        result = self.run_script("deploy.sh", "riskapp@fixture", "--dir", "/home/riskapp/fixture")
+        result = self.run_script("deploy.sh", "agent@fixture", "--dir", "/home/agent/fixture")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("scp: " + str(ROOT / "deploy.sh"), result.stdout)
-        self.assertIn("ssh: riskapp@fixture", result.stdout)
+        self.assertIn("ssh: agent@fixture", result.stdout)
         self.assertNotIn("setup.sh", result.stdout)
+        result = self.run_script("deploy.sh", "agent@fixture")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("bash deploy.sh \n", result.stdout)
 
     def test_deploy_usage_and_removed_options(self):
         result = self.run_script("deploy.sh", "--help")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("[riskapp@VPS] [--dir DIR] [--no-test]", result.stderr)
+        self.assertIn("[USER@VPS] [--dir DIR] [--no-test]", result.stderr)
         for flags in (("--domain", "example.org"), ("--email", "a@example.org"), ("--headless",), ("--gpu",)):
             with self.subTest(flags=flags):
-                result = self.run_script("deploy.sh", "riskapp@fixture", *flags)
+                result = self.run_script("deploy.sh", "agent@fixture", *flags)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("unknown option", result.stderr)
                 self.assertNotIn("scp:", result.stdout)
@@ -138,9 +220,9 @@ main --dir "$FIXTURE_DIR" --no-test
         fake_accounts = """
 getent() {
     case "$1:$2" in
-        passwd:riskapp) [[ "$ACCOUNT" == riskapp ]] || return 2 ;;
+        passwd:agent) [[ "$ACCOUNT" == agent ]] || return 2 ;;
         passwd:10001) [[ "$ACCOUNT_UID" == 10001 ]] || return 2 ;;
-        group:riskapp) [[ "$GROUP" == riskapp ]] || return 2 ;;
+        group:agent) [[ "$GROUP" == agent ]] || return 2 ;;
         group:10001) [[ "$GROUP_GID" == 10001 ]] || return 2 ;;
         *) return 2 ;;
     esac
@@ -157,11 +239,11 @@ check_account
 echo validated
 """
         for account, uid, gid, group, group_gid, expected in (
-            ("riskapp", "10001", "10001", "riskapp", "10001", ""),
-            ("riskapp", "1000", "10001", "riskapp", "10001", "another UID or GID"),
-            ("riskapp", "10001", "1000", "riskapp", "10001", "another UID or GID"),
-            ("other", "10001", "1000", "riskapp", "10001", "UID 10001 belongs to other"),
-            ("other", "1000", "1000", "riskapp", "1000", "another GID"),
+            ("agent", "10001", "10001", "agent", "10001", ""),
+            ("agent", "1000", "10001", "agent", "10001", "another UID or GID"),
+            ("agent", "10001", "1000", "agent", "10001", "another UID or GID"),
+            ("other", "10001", "1000", "agent", "10001", "UID 10001 belongs to other"),
+            ("other", "1000", "1000", "agent", "1000", "another GID"),
             ("other", "1000", "1000", "other", "10001", "GID 10001 belongs to other"),
             ("other", "1000", "1000", "other", "1000", ""),
         ):

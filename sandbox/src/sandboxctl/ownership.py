@@ -9,12 +9,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .common import CliError, out
-from .configuration import Configuration
+from .configuration import Configuration, HostIdentity, host_identity
 from .deployment import deployment_from_dir, read_env
 from .engine import compose, discover_engine, engine_call, engine_capture
 
 HOST_FOLDERS = ("records", "sessions", "test-results")
 RUNTIME_TMPFS = re.compile(r"(?m)^([ \t]*- )/run/user/[0-9]+:uid=[0-9]+,gid=[0-9]+,mode=0700$")
+RUNTIME_ENTRY = "/run/user/${SANDBOX_UID:-10001}:uid=${SANDBOX_UID:-10001},gid=${SANDBOX_GID:-10001},mode=0700"
+LAUNCHER_SERVICE = re.compile(r"(?m)^  launcher:\n(?:[ \t]{4,}[^\n]*\n|\n(?=[ \t]{4,}))*")
+LAUNCHER_IDS = "      SANDBOX_UID: ${SANDBOX_UID:-10001}\n      SANDBOX_GID: ${SANDBOX_GID:-10001}\n"
 OWNER = re.compile(r"[0-9]+:[0-9]+")
 
 
@@ -75,9 +78,11 @@ def check_ownership(configuration: Configuration, d: Path) -> OwnershipPlan:
     owners = result.stdout.splitlines()
     if result.returncode != 0 or len(owners) != len(paths) + 1 or not all(OWNER.fullmatch(o) for o in owners):
         raise CliError(f"cannot check ownership in {d}: {result.stderr.strip() or 'unexpected owner report'}")
-    owner = owners[0]
+    owner = host_identity(env).owner
+    if owners[0] != owner:
+        raise CliError(f"SANDBOX_UID/SANDBOX_GID ({owner}) must match the image agent IDs ({owners[0]})")
     changed = tuple(path for path, current in zip(paths, owners[1:]) if current != owner)
-    return OwnershipPlan(owner, tuple(command), changed, updated_runtime(d, owner))
+    return OwnershipPlan(owner, tuple(command), changed, updated_runtime(d))
 
 
 def migrate_ownership(plan: OwnershipPlan, configuration: Configuration, d: Path) -> None:
@@ -104,12 +109,17 @@ def migrate_ownership(plan: OwnershipPlan, configuration: Configuration, d: Path
         (d / "compose.yaml").write_text(plan.runtime, encoding="utf-8")
 
 
-def updated_runtime(d: Path, owner: str) -> str | None:
-    """Match a generated Compose runtime tmpfs to the actual image user."""
-    uid, gid = owner.split(":")
+def updated_runtime(d: Path) -> str | None:
+    """Update generated runtime and launcher identity settings."""
     path = d / "compose.yaml"
     contents = path.read_text(encoding="utf-8")
-    updated = RUNTIME_TMPFS.sub(rf"\g<1>/run/user/{uid}:uid={uid},gid={gid},mode=0700", contents)
+    updated = RUNTIME_TMPFS.sub(rf"\g<1>{RUNTIME_ENTRY}", contents)
+    launcher = LAUNCHER_SERVICE.search(updated)
+    if launcher and "    environment:\n" in launcher.group():
+        section = launcher.group()
+        section = re.sub(r"(?m)^      SANDBOX_(?:UID|GID):[^\n]*\n", "", section)
+        section = section.replace("    environment:\n", "    environment:\n" + LAUNCHER_IDS, 1)
+        updated = updated[: launcher.start()] + section + updated[launcher.end() :]
     return updated if contents != updated else None
 
 
@@ -146,17 +156,26 @@ def remove_directory(configuration: Configuration, d: Path, image: str) -> None:
     shutil.rmtree(d)
 
 
-def output_directory(path: Path) -> None:
-    """Create a host output directory writable by UID 10001."""
+def output_directory(path: Path, identity: HostIdentity) -> None:
+    """Create a host output directory writable by the configured user."""
     path.mkdir(parents=True, exist_ok=True)
     if os.getuid() == 0:
-        os.chown(path, 10001, 10001)
-    elif os.getuid() != 10001:
+        os.chown(path, identity.uid, identity.gid)
+    elif os.getuid() != identity.uid:
         path.chmod(0o777)
 
 
-def migrate_proxy_ownership(configuration: Configuration, d: Path) -> None:
-    """Stop the old proxy and transfer its persistent certificate volumes."""
+def migrate_proxy_ownership(configuration: Configuration, d: Path, identity: HostIdentity) -> None:
+    """Transfer only proxy trees whose numeric owners differ."""
+    paths = ("/etc/letsencrypt", "/etc/local_ca", "/var/log/nginx", "/var/log/letsencrypt")
+    command = ("run", "--rm", "--no-deps", "-T", "--user", "root", "--entrypoint")
+    result = compose(configuration, d, *command, "stat", "proxy", "-c", "%u:%g", *paths)
+    owners = result.stdout.splitlines()
+    if result.returncode != 0 or len(owners) != len(paths) or not all(OWNER.fullmatch(o) for o in owners):
+        raise CliError(f"cannot check proxy ownership in {d}: {result.stderr.strip() or 'unexpected owner report'}")
+    changed = tuple(path for path, current in zip(paths, owners) if current != identity.owner)
+    if not changed:
+        return
     stopped = compose(configuration, d, "stop", "proxy")
     if stopped.returncode != 0:
         raise CliError(f"cannot stop the old proxy in {d}: {stopped.stderr.strip()}")
@@ -164,21 +183,14 @@ def migrate_proxy_ownership(configuration: Configuration, d: Path) -> None:
         compose(
             configuration,
             d,
-            "run",
-            "--rm",
-            "--no-deps",
-            "-T",
-            "--user",
-            "root",
-            "--entrypoint",
+            *command,
             "chown",
             "proxy",
             "-hR",
-            "10001:10001",
-            "/etc/letsencrypt",
-            "/etc/local_ca",
+            identity.owner,
+            *changed,
             interactive_io=True,
         )
         != 0
     ):
-        raise CliError(f"cannot change certificate volume ownership in {d}")
+        raise CliError(f"cannot change proxy file ownership in {d}")

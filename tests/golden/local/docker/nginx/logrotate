@@ -2,7 +2,7 @@
     weekly
     compress
     dateext
-    create 600 riskapp riskapp
+    create 600 @SANDBOX_USER@ @SANDBOX_GROUP@
     missingok
     notifempty
     rotate -1

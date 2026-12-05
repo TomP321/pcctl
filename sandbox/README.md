@@ -11,9 +11,11 @@ curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/setup.sh  
 curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/deploy.sh     # only for a VPS
 ```
 
-For a VPS, first run `bash setup.sh root@VPS` once to prepare the host, then deploy as `riskapp`.
-The host user and group `riskapp` and the image user and group `agent` share UID/GID 10001, so the host user
-can manage files written by the containers. Local desktop installations can continue to use their own user.
+For a VPS, run `bash setup.sh root@VPS` once (optionally `--env .env`), then `bash deploy.sh agent@VPS`.
+The deployment’s `.env` sets `SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`, `SANDBOX_UID=10001`,
+`SANDBOX_GID=10001` by default. The IDs match the image’s `agent` account, so the host user can manage
+files written by the containers. Custom IDs require an image built with those `AGENT_UID` and `AGENT_GID`.
+Local desktop installations can continue to use their own user.
 
 Create it, in the version for your machine ([details](docs/machines/README.md)):
 
@@ -22,7 +24,7 @@ Create it, in the version for your machine ([details](docs/machines/README.md)):
 | MacBook with Apple Silicon | `python3 sandboxctl init ~/sandbox --local` |
 | x86_64 | `python3 sandboxctl init ~/sandbox --local` |
 | x86_64 with an NVIDIA card (CUDA) | `python3 sandboxctl init ~/sandbox --local --cuda` |
-| VPS without a graphics card | `bash deploy.sh riskapp@VPS` (fill `~/sandbox/.env` after first run, then repeat; [deploy.sh](../scripts/deploy.sh)) |
+| VPS without a graphics card | `bash deploy.sh agent@VPS` (fill `~/sandbox/.env` after first run, then repeat; [deploy.sh](../scripts/deploy.sh)) |
 
 Add `--headless` to the local init commands, or select the headless `SANDBOX_IMAGE` in the VPS deployment’s `.env`, for the version without the desktop. Then:
 

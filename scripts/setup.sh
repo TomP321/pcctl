@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # The same id as the containers' agent user, so the sandbox's files belong to it.
-readonly USER_NAME=riskapp GROUP_NAME=riskapp USER_ID=10001 GROUP_ID=10001
+USER_NAME=agent GROUP_NAME=agent USER_ID=10001 GROUP_ID=10001
 
 if [[ -t 1 ]]; then
     R=$'\033[0m'; B=$'\033[1m'; RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; CYA=$'\033[36m'
@@ -18,10 +18,12 @@ fail() { printf "  %s✗%s %s\n" "$RED" "$R" "$1" >&2; }
 
 usage() {
     cat >&2 <<EOF
-Usage: $0 [root@VPS] [--no-firewall]
+Usage: $0 [root@VPS] [--env FILE] [--no-firewall]
 
 Run once as root on a Debian or Ubuntu VPS, or from your computer with root@VPS.
-Then deploy as riskapp (UID/GID 10001): scripts/deploy.sh.
+Then deploy as the user created here (default agent, UID/GID 10001): scripts/deploy.sh.
+
+  --env FILE      read the four SANDBOX account settings from FILE
 
   --no-firewall   leave the firewall alone (default: ufw lets in SSH, 80 and 443 only)
 EOF
@@ -84,7 +86,7 @@ user_account() {
     if id "$USER_NAME" >/dev/null 2>&1; then
         ok "exists"
     else
-        useradd --uid "$USER_ID" --gid "$GROUP_NAME" --create-home --home-dir /home/riskapp --shell /bin/bash "$USER_NAME"
+        useradd --uid "$USER_ID" --gid "$GROUP_NAME" --create-home --home-dir "/home/$USER_NAME" --shell /bin/bash "$USER_NAME"
         ok "created"
     fi
     # in the docker group before the first login: no newgrp
@@ -124,35 +126,83 @@ firewall() {
     inf "the provider's firewall must let 80 and 443 in as well"
 }
 
+read_identity() {
+    local file="$1" line key value
+    [[ -f "$file" && -r "$file" ]] || { fail "cannot read env file: $file"; exit 1; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:blank:]]*(SANDBOX_USER|SANDBOX_GROUP|SANDBOX_UID|SANDBOX_GID)[[:blank:]]*=[[:blank:]]*(.*)$ ]] || continue
+        key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+        if [[ "$value" =~ ^([^[:blank:]]*)[[:blank:]]*([[:blank:]]#.*)?$ ]]; then
+            value="${BASH_REMATCH[1]}"
+        fi
+        if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then value="${value:1:-1}"; fi
+        case "$key" in
+            SANDBOX_USER) USER_NAME="$value" ;;
+            SANDBOX_GROUP) GROUP_NAME="$value" ;;
+            SANDBOX_UID) USER_ID="$value" ;;
+            SANDBOX_GID) GROUP_ID="$value" ;;
+        esac
+    done < "$file"
+}
+
+validate_identity() {
+    local key value
+    for key in SANDBOX_USER SANDBOX_GROUP; do
+        if [[ "$key" == SANDBOX_USER ]]; then value="$USER_NAME"; else value="$GROUP_NAME"; fi
+        [[ "$value" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { fail "$key is not a valid account name"; exit 1; }
+    done
+    for key in SANDBOX_UID SANDBOX_GID; do
+        if [[ "$key" == SANDBOX_UID ]]; then value="$USER_ID"; else value="$GROUP_ID"; fi
+        [[ "$value" =~ ^[1-9][0-9]{3,4}$ ]] && (( 10#$value >= 1000 && 10#$value <= 65533 )) \
+            || { fail "$key must be an integer between 1000 and 65533"; exit 1; }
+        if [[ "$key" == SANDBOX_UID ]]; then USER_ID=$((10#$value)); else GROUP_ID=$((10#$value)); fi
+    done
+}
+
 remote() {
-    local target="$1"; shift
+    local target="$1"
     [[ "${target%%@*}" == root ]] || { fail "setup.sh requires root@VPS, not $target"; exit 1; }
     scp -q "$0" "$target:setup.sh"
+    local encoded=""
+    if [[ -n "$ENV_FILE" ]]; then
+        scp -q -- "$ENV_FILE" "$target:setup.env"
+        encoded="--env setup.env "
+    fi
+    if (( ! FIREWALL )); then encoded+="--no-firewall "; fi
     # shellcheck disable=SC2029
-    exec ssh -t "$target" "bash setup.sh $(printf '%q ' "$@")"
+    exec ssh -t "$target" "bash setup.sh $encoded"
 }
 
 main() {
-    if [[ "${1:-}" == *@* ]]; then remote "$@"; fi
+    local target=""
+    if [[ "${1:-}" == *@* ]]; then target="$1"; shift; fi
     FIREWALL=1
+    ENV_FILE=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --env) ENV_FILE="${2:?--env needs a file}"; shift ;;
             --no-firewall) FIREWALL=0 ;;
             -h | --help) usage 0 ;;
             *) fail "unknown option: $1"; usage ;;
         esac
         shift
     done
+    if [[ -n "$ENV_FILE" ]]; then
+        [[ "$ENV_FILE" == /* ]] || ENV_FILE="$PWD/$ENV_FILE"
+        read_identity "$ENV_FILE"
+    fi
+    validate_identity
+    if [[ -n "$target" ]]; then remote "$target"; fi
     sec "System"
     check_system
     check_account
     packages
     user_account
     firewall
-    printf "\n%sReady.%s Deploy as riskapp from your computer:\n" "$B$GRN" "$R"
-    printf "  bash deploy.sh riskapp@VPS\n"
-    printf "Fill ~/sandbox/.env on the VPS and run deploy.sh again.\n"
-    printf "Or on the VPS:\n  su - riskapp\n  bash deploy.sh\n  # fill ~/sandbox/.env\n  bash deploy.sh\n"
+    printf "\n%sReady.%s Deploy as %s from your computer:\n" "$B$GRN" "$R" "$USER_NAME"
+    printf "  bash deploy.sh %s@VPS\n" "$USER_NAME"
+    printf "Fill ~/sandbox/.env on the VPS (including the four SANDBOX account settings if customized) and run deploy.sh again.\n"
+    printf "Or on the VPS:\n  su - %s\n  bash deploy.sh\n  # fill ~/sandbox/.env\n  bash deploy.sh\n" "$USER_NAME"
 }
 
 main "$@"

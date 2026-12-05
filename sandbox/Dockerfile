@@ -166,10 +166,11 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/conda
 
 # --- the user the agents work as ------------------------------------------------------------------------------
 ARG AGENT_UID=10001
+ARG AGENT_GID=${AGENT_UID}
 ARG AGENT_SUDO=1
 RUN set -eux; \
     if getent passwd "$AGENT_UID" >/dev/null; then userdel -r "$(getent passwd "$AGENT_UID" | cut -d: -f1)" 2>/dev/null || true; fi; \
-    groupadd -g "$AGENT_UID" agent; useradd -m -u "$AGENT_UID" -g agent -G "video,audio$(getent group render >/dev/null && echo ,render)" -s /bin/bash agent; \
+    groupadd -g "$AGENT_GID" agent; useradd -m -u "$AGENT_UID" -g agent -G "video,audio$(getent group render >/dev/null && echo ,render)" -s /bin/bash agent; \
     if [ "$AGENT_SUDO" = "1" ]; then echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent; chmod 0440 /etc/sudoers.d/agent; fi; \
     install -d -m 0700 -o agent -g agent "/run/user/$AGENT_UID"; \
     install -d -m 0755 -o agent -g agent /run/dbus /run/sandbox /var/lib/sandbox-monitor; \

@@ -3,11 +3,11 @@
 [Quick start](../../README.md) · [guides](../README.md)
 
 ```
-bash setup.sh root@VPS                 # prepare the VPS once
-bash deploy.sh riskapp@VPS             # writes ~/sandbox/.env and exits 1
-# On the VPS as riskapp: edit ~/sandbox/.env
-bash deploy.sh riskapp@VPS             # init, start, checks
-# Or on the VPS as riskapp: bash deploy.sh (same flow)
+bash setup.sh root@VPS                 # prepare the VPS once (optional --env .env)
+bash deploy.sh agent@VPS             # writes ~/sandbox/.env and exits 1
+# On the VPS as agent: edit ~/sandbox/.env
+bash deploy.sh agent@VPS             # init, start, checks
+# Or on the VPS as agent: bash deploy.sh (same flow)
 sandboxctl init DIR                    # by hand: write .env, fill it, then run init DIR --start
 sandboxctl init DIR --local            # this computer only, https://localhost
 ```
@@ -21,13 +21,29 @@ A public domain needs: the name pointing to the host, ports 80 and 443 reachable
 The command-line options of `init` override `.env` when creating a deployment: `--cuda`, `--headless`, `--image`, `--name`, `--https-port`, `--bind`, `--claude`, `--codex` (`--help`).
 
 Download both scripts. Run [`setup.sh`](../../../scripts/setup.sh) as root once (Docker, user and group
-`riskapp` with UID/GID 10001, root's SSH keys, the firewall open to SSH, 80 and 443).
-Then run [`deploy.sh`](../../../scripts/deploy.sh) as `riskapp`, from your computer or on the VPS, to deploy
-in `/home/riskapp/sandbox`. The first run creates only `.env` and exits 1; fill it and deploy again.
+`agent` with UID/GID 10001, root's SSH keys, the firewall open to SSH, 80 and 443).
+Then run [`deploy.sh`](../../../scripts/deploy.sh) as `agent`, from your computer or on the VPS, to deploy
+in `/home/agent/sandbox`. The first run creates only `.env` and exits 1; fill it and deploy again.
 Neither script calls the other. Deploy refuses root and warns if the user's UID
-is not 10001. The image's `agent` user and group have the same numeric IDs, so the host user owns the files
+does not match `SANDBOX_UID`. The image's `agent` user and group have the same numeric IDs, so the host user owns the files
 the containers write. Run deploy again to start the sandbox and repeat the checks; it ends with a summary
-and exits 1 when a check failed. Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
+and exits 1 when a check failed.
+
+| Account setting in `.env` | Default | Meaning |
+|---|---|---|
+| `SANDBOX_USER` | agent | Host user and proxy user |
+| `SANDBOX_GROUP` | agent | Host group and proxy group |
+| `SANDBOX_UID` | 10001 | UID of the image's agent user |
+| `SANDBOX_GID` | 10001 | GID of the image's agent group |
+
+Missing keys use these defaults. Names must match `^[a-z_][a-z0-9_-]{0,31}$`; IDs must be integers
+from 1000 to 65533. Custom IDs require an image built with matching `AGENT_UID` and `AGENT_GID`.
+For a customized host, pass a plain account settings file to `bash setup.sh root@VPS --env .env` and
+set the same four values in the deployment's `.env`. Deploy as the configured user. Setup refuses
+name or ID conflicts, so an existing VPS with the correct IDs but other account names should keep
+those names explicitly in its deployment settings rather than creating a second account.
+
+Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 
 ## The folder
 
@@ -49,20 +65,23 @@ the GPU override (`compose.yaml:compose.gpu.yaml`), `SANDBOX_NAME` for the proje
 The generated template describes every default. Use `sandboxctl login` to change credentials on an
 existing deployment.
 
-Compose builds the reverse proxy from `docker/nginx/`; the image runs as `riskapp` (UID/GID 10001).
+Compose builds the reverse proxy from `docker/nginx/`; the image runs as the configured user and group (default `agent`, UID/GID 10001).
 The upstream image expands only `SERVER_NAME` in the server template and uses that name for certificate
 paths. The logs are rotated weekly and the certificate and local CA volumes persist across starts.
 On the first start or upgrade of an older deployment, the old proxy configuration is replaced, the three
 settings (`SANDBOX_DOMAIN`, `STAGING`, `USE_LOCAL_CA`) are renamed in place, and the certificate volumes
-are transferred to 10001:10001. The old Compose file is saved as `compose.yaml.before-proxy`.
+are transferred to the configured IDs when mismatched. The old Compose file is saved as `compose.yaml.before-proxy`.
+For existing deployments using the generated proxy build context, start and upgrade update differing
+files and the proxy build block, saving originals with the suffix `.before-host-user`.
 The original certificate files are preserved; if their old folder was named for the Compose project
 rather than the host, the proxy needs to issue a certificate in the new host-named folder.
 
 Newer images: `sandboxctl upgrade DIR`. When starting a deployment with the new image, `sandboxctl start`
 and `upgrade` check the owners of persistent volumes and existing output directories, migrate mismatched
-trees from the old UID/GID 1000 (or another owner) to 10001, and update the runtime tmpfs in Compose.
+trees from the old UID/GID 1000 (or another owner) to the configured IDs, and update the runtime tmpfs
+and launcher environment in Compose.
 When the identity changes, the old services and worker containers are stopped before changing ownership.
-Worker homes keep their data. A deployment still using the old image retains that image's UID.
+Worker homes keep their data. Start refuses IDs that do not match the selected image.
 Delete everything: `sandboxctl remove DIR`; when the invoking user cannot remove the output files, the
 deployment image removes them as root before the directory is deleted.
 After an abrupt shutdown, `sandboxctl start DIR` also remakes a local-CA certificate the proxy can no longer

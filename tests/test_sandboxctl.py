@@ -623,7 +623,7 @@ class OwnershipMigrationTest(unittest.TestCase):
             ),
         )
         out.assert_called_once()
-        self.assertIn("/run/user/10001:uid=10001,gid=10001", (self.d / "compose.yaml").read_text())
+        self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
 
     def test_matching_owners_do_not_trigger_chown(self):
         from sandboxctl import ownership
@@ -631,6 +631,8 @@ class OwnershipMigrationTest(unittest.TestCase):
         (self.d / "test-results").rmdir()
         for owner in ("10001:10001", "1000:1000"):
             with self.subTest(owner=owner):
+                uid, gid = owner.split(":")
+                (self.d / ".env").write_text(f"SANDBOX_NAME=fixture\nSANDBOX_UID={uid}\nSANDBOX_GID={gid}\n")
                 compose, calls = self.fake_compose([owner] * 6)
                 with patch.object(ownership, "compose", compose), patch.object(ownership, "out") as out:
                     ownership.migrate_ownership(
@@ -639,8 +641,47 @@ class OwnershipMigrationTest(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertNotIn("/ownership/test-results", calls[0])
                 out.assert_not_called()
-                uid = owner.split(":")[0]
-                self.assertIn(f"/run/user/{uid}:uid={uid},gid={uid}", (self.d / "compose.yaml").read_text())
+                self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
+
+    def test_custom_owners_and_image_mismatch(self):
+        from sandboxctl import ownership
+        from sandboxctl.common import CliError
+
+        (self.d / ".env").write_text("SANDBOX_NAME=fixture\nSANDBOX_UID=12001\nSANDBOX_GID=12002\n")
+        compose, calls = self.fake_compose(["12001:12002", "10001:10001"] + ["12001:12002"] * 5)
+        with patch.object(ownership, "compose", compose):
+            ownership.migrate_ownership(
+                ownership.check_ownership(self.configuration, self.d), self.configuration, self.d
+            )
+        self.assertEqual(calls[1][-2:], ("12001:12002", "/home/agent"))
+        compose, calls = self.fake_compose(["10001:10001"] * 7)
+        with patch.object(ownership, "compose", compose), self.assertRaisesRegex(CliError, "SANDBOX_UID/SANDBOX_GID"):
+            ownership.check_ownership(self.configuration, self.d)
+        self.assertEqual(len(calls), 1)
+
+    def test_proxy_ownership_changes_only_mismatched_ids(self):
+        from sandboxctl import ownership
+        from sandboxctl.configuration import HostIdentity
+
+        identity = HostIdentity("worker", "workers", 12001, 12002)
+        for owners, changes in (
+            (["12001:12002"] * 4, ()),
+            (["12001:12002", "10001:10001", "12001:12002", "10001:10001"], ("/etc/local_ca", "/var/log/letsencrypt")),
+        ):
+            calls = []
+
+            def compose(configuration, directory, *args, **kwargs):
+                calls.append(args)
+                if kwargs.get("interactive_io"):
+                    return 0
+                return subprocess.CompletedProcess(args, 0, "\n".join(owners) if "stat" in args else "", "")
+
+            with patch.object(ownership, "compose", compose):
+                ownership.migrate_proxy_ownership(self.configuration, self.d, identity)
+            self.assertEqual(len(calls), 3 if changes else 1)
+            if changes:
+                self.assertEqual(calls[1], ("stop", "proxy"))
+                self.assertEqual(calls[2][-len(changes) - 1 :], ("12001:12002", *changes))
 
     def test_failed_chown_stops_before_up(self):
         from sandboxctl import lifecycle, ownership
@@ -687,7 +728,7 @@ class OwnershipMigrationTest(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], ["run", "stop", "run", "up", "ps"])
         self.assertEqual(calls[1], ("stop", "sandbox", "monitor", "launcher"))
         self.assertIn("chown", calls[2])
-        self.assertIn("/run/user/10001:", (self.d / "compose.yaml").read_text())
+        self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
 
     def test_remove_uses_image_only_if_normal_removal_fails(self):
         from sandboxctl import lifecycle, ownership
@@ -734,10 +775,16 @@ class OwnershipMigrationTest(unittest.TestCase):
                 else:
                     call.assert_not_called()
 
-    def test_init_chowns_output_directories_to_new_uid_when_root(self):
+    def test_init_chowns_output_directories_to_configured_ids_when_root(self):
         from sandboxctl.cli import main
 
         target = self.d / "new"
+        target.mkdir()
+        (target / ".env").write_text(
+            "SANDBOX_USER=worker\nSANDBOX_GROUP=workers\nSANDBOX_UID=12001\nSANDBOX_GID=12002\n"
+        )
+        from sandboxctl import ownership
+
         with (
             patch.dict(os.environ, {"SANDBOX_DOCKER": "/bin/false"}),
             patch("sandboxctl.ownership.os.getuid", return_value=0),
@@ -764,13 +811,24 @@ class OwnershipMigrationTest(unittest.TestCase):
         self.assertEqual(
             [call.args for call in chown.call_args_list],
             [
-                (target / "log/nginx", 10001, 10001),
-                (target / "log/letsencrypt", 10001, 10001),
-                (target / "records", 10001, 10001),
-                (target / "sessions", 10001, 10001),
+                (target / "log/nginx", 12001, 12002),
+                (target / "log/letsencrypt", 12001, 12002),
+                (target / "records", 12001, 12002),
+                (target / "sessions", 12001, 12002),
             ],
         )
-        self.assertIn("/run/user/10001:uid=10001,gid=10001", (target / "compose.yaml").read_text())
+        contents = (target / "compose.yaml").read_text()
+        self.assertIn(ownership.RUNTIME_ENTRY, contents)
+        self.assertIn(ownership.LAUNCHER_IDS, contents)
+        env = read_env(Deployment(target))
+        for key in ("SANDBOX_USER", "SANDBOX_GROUP", "SANDBOX_UID", "SANDBOX_GID"):
+            default = "agent" if key in ("SANDBOX_USER", "SANDBOX_GROUP") else "10001"
+            self.assertIn(f"        {key}: ${{{key}:-{default}}}", contents)
+            contents = contents.replace(f"${{{key}:-{default}}}", env[key])
+        self.assertIn("/run/user/12001:uid=12001,gid=12002", contents)
+        self.assertIn("      SANDBOX_UID: 12001\n      SANDBOX_GID: 12002", contents)
+        self.assertIn("        SANDBOX_USER: worker", contents)
+        self.assertIn("        SANDBOX_GROUP: workers", contents)
 
 
 class ProxyEnvTest(unittest.TestCase):
@@ -798,6 +856,43 @@ class ProxyEnvTest(unittest.TestCase):
         from sandboxctl.proxy import template
 
         self.assertEqual((self.d / ".env").read_text(), template("env.example"))
+        for key, value in (
+            ("SANDBOX_USER", "agent"),
+            ("SANDBOX_GROUP", "agent"),
+            ("SANDBOX_UID", "10001"),
+            ("SANDBOX_GID", "10001"),
+        ):
+            self.assertIn(f"{key}={value}\n", template("env.example"))
+
+    def test_account_defaults_and_boundaries(self):
+        from sandboxctl.configuration import HostIdentity, host_identity
+
+        self.assertEqual(host_identity({}), HostIdentity("agent", "agent", 10001, 10001))
+        self.assertEqual(
+            host_identity(
+                {"SANDBOX_USER": "_worker", "SANDBOX_GROUP": "worker-1", "SANDBOX_UID": "1000", "SANDBOX_GID": "65533"}
+            ),
+            HostIdentity("_worker", "worker-1", 1000, 65533),
+        )
+
+    def test_invalid_account_settings(self):
+        self.d.mkdir()
+        for key, value in (
+            ("SANDBOX_USER", "Bad"),
+            ("SANDBOX_USER", "9bad"),
+            ("SANDBOX_GROUP", "bad group"),
+            ("SANDBOX_GROUP", "a" * 33),
+            ("SANDBOX_UID", "999"),
+            ("SANDBOX_UID", "no"),
+            ("SANDBOX_GID", "65534"),
+            ("SANDBOX_GID", "1000.5"),
+        ):
+            with self.subTest(key=key, value=value):
+                (self.d / ".env").write_text(f"{key}={value}\n")
+                result = self.run_init("--domain", "example.org", "--local-ca", "--no-start")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(key, result.stderr)
+                self.assertFalse((self.d / "compose.yaml").exists())
 
     def test_env_and_cli_overrides(self):
         from sandboxctl.connect import base_url
@@ -840,7 +935,7 @@ class ProxyEnvTest(unittest.TestCase):
         proxy = self.d / "docker/nginx"
         self.assertIn("listen 443 ssl default_server;", (proxy / "nginx.conf.template").read_text())
         self.assertIn("/etc/letsencrypt/live/${SERVER_NAME}/fullchain.pem", (proxy / "nginx.conf.template").read_text())
-        self.assertIn("USER riskapp:riskapp", (proxy / "Dockerfile").read_text())
+        self.assertIn("USER ${SANDBOX_USER}:${SANDBOX_GROUP}", (proxy / "Dockerfile").read_text())
         self.assertIn("include /etc/nginx/sandbox_keys/api_keys.map", (proxy / "nginx.conf").read_text())
         for folder in ("log/nginx", "log/letsencrypt"):
             self.assertTrue((self.d / folder).is_dir())
@@ -871,7 +966,15 @@ class ProxyEnvTest(unittest.TestCase):
         completed = subprocess.CompletedProcess([], 0, "", "")
         healthy = subprocess.CompletedProcess([], 0, "sandbox healthy", "")
         with (
-            patch.object(ownership, "compose", side_effect=[completed, 0]) as call,
+            patch.object(
+                ownership,
+                "compose",
+                side_effect=[
+                    subprocess.CompletedProcess([], 0, "0:0\n0:0\n10001:10001\n10001:10001\n", ""),
+                    completed,
+                    0,
+                ],
+            ) as call,
             patch.object(
                 lifecycle, "check_ownership", return_value=ownership.OwnershipPlan("10001:10001", (), (), None)
             ),
@@ -882,19 +985,76 @@ class ProxyEnvTest(unittest.TestCase):
             self.assertEqual(lifecycle.cmd_start(Configuration({}), DirectoryOptions(dir=str(self.d))), 0)
             self.assertFalse(proxy.migrate_proxy(Configuration({}), self.d))
             self.assertIn("https://example.org/mcp", out.call_args.args[0])
-        self.assertEqual(call.call_count, 2)
-        self.assertEqual(call.call_args_list[0].args[-2:], ("stop", "proxy"))
+        self.assertEqual(call.call_count, 3)
+        self.assertEqual(call.call_args_list[1].args[-2:], ("stop", "proxy"))
         self.assertEqual(
-            call.call_args_list[1].args[-5:], ("proxy", "-hR", "10001:10001", "/etc/letsencrypt", "/etc/local_ca")
+            call.call_args_list[2].args[-5:], ("proxy", "-hR", "10001:10001", "/etc/letsencrypt", "/etc/local_ca")
         )
         self.assertEqual((self.d / "compose.yaml.before-proxy").read_text(), original)
         self.assertEqual(proxy.PROXY_SERVICE.sub("", compose.read_text()), proxy.PROXY_SERVICE.sub("", original))
-        self.assertIn("build: ./docker/nginx", compose.read_text())
+        self.assertIn("context: ./docker/nginx", compose.read_text())
         self.assertEqual(
             env.read_text(),
             "# user comment\nSANDBOX_NAME=fixture\nSERVER_NAME=example.org\nNGINX_STAGING=1\nNGINX_USE_LOCAL_CA=0\n",
         )
         self.assertFalse(old_config.exists())
+
+    def test_current_layout_proxy_migration_and_backups(self):
+        from sandboxctl import lifecycle, ownership, proxy
+        from sandboxctl.options import DirectoryOptions
+
+        self.d.mkdir()
+        (self.d / ".env").write_text("SANDBOX_NAME=fixture\nSERVER_NAME=example.org\n")
+        context = self.d / "docker/nginx"
+        originals = {
+            "Dockerfile": "FROM old\nUSER legacy:legacy\n",
+            "logrotate": "create 600 legacy legacy\n",
+            "routes/monitor.conf": "old monitor route\n",
+        }
+        for name in proxy.PROXY_FILES:
+            path = context / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(originals.get(name, proxy.proxy_contents(name)))
+        compose = self.d / "compose.yaml"
+        original = (
+            proxy.template("compose.yaml")
+            .replace(proxy.PROXY_BUILD.search(proxy.template("compose.yaml")).group(), "    build: ./docker/nginx\n")
+            .replace(ownership.RUNTIME_ENTRY, "/run/user/10001:uid=10001,gid=10001,mode=0700")
+            .replace(ownership.LAUNCHER_IDS, "")
+        )
+        compose.write_text(original)
+        healthy = subprocess.CompletedProcess([], 0, "sandbox healthy", "")
+        with (
+            patch.object(
+                lifecycle,
+                "check_ownership",
+                side_effect=lambda configuration, d: ownership.OwnershipPlan(
+                    "10001:10001", (), (), ownership.updated_runtime(d)
+                ),
+            ),
+            patch.object(lifecycle, "stop_old_identity"),
+            patch.object(lifecycle, "compose", side_effect=[0, healthy, 0, healthy]),
+            patch.object(lifecycle, "repair_proxy_certificate"),
+            patch.object(
+                ownership, "compose", return_value=subprocess.CompletedProcess([], 0, "10001:10001\n" * 4, "")
+            ) as call,
+            patch.object(proxy, "out") as out,
+        ):
+            for unused in range(2):
+                self.assertEqual(lifecycle.cmd_start(Configuration({}), DirectoryOptions(dir=str(self.d))), 0)
+            self.assertEqual(call.call_count, 2)
+            self.assertTrue(all("stat" in c.args for c in call.call_args_list))
+            out.assert_called_once()
+        self.assertEqual(compose.read_text(), proxy.template("compose.yaml"))
+        self.assertEqual((self.d / "compose.yaml.before-host-user").read_text(), original)
+        for name in proxy.PROXY_FILES:
+            path = context / name
+            self.assertEqual(path.read_text(), proxy.proxy_contents(name))
+            backup = path.with_name(path.name + ".before-host-user")
+            if name in originals:
+                self.assertEqual(backup.read_text(), originals[name])
+            else:
+                self.assertFalse(backup.exists())
 
     def test_pinned_upgrade_still_migrates_old_proxy(self):
         from sandboxctl import lifecycle

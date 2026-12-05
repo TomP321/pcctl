@@ -27,6 +27,7 @@ Let `project` be the configured project name.
 | --- | --- | --- |
 | `SANDBOX_PROJECT` | `sandbox` | Project and worker name prefix. |
 | `SANDBOX_IMAGE` | empty | Worker image; required to serve. |
+| `SANDBOX_UID`, `SANDBOX_GID` | `10001`, `10001` | The image agent IDs, used for worker ownership and runtime tmpfs. |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Engine socket. |
 | `SANDBOX_LAUNCHER_LISTEN` | `0.0.0.0:8767` | HTTP listen address. |
 | `SANDBOX_LAUNCHER_TOKEN_FILE` | `/etc/sandbox/launcher/token` | Gateway authorization token. |
@@ -47,7 +48,8 @@ Let `project` be the configured project name.
 The worker environment forwards only configured entries from `PASS_ENV` in `configuration.py`:
 account credentials, unattended mode, agent model/effort and watch settings (see [image settings](../README.md#settings)),
 resolution and task window (see [session settings](../session/README.md#settings)), and TZ (inherited time zone).
-External paths retain their original spelling for logs, environment and literal checks.
+External paths retain their original spelling for logs, environment and literal checks. The CLI validates
+the deployment IDs; invalid numeric launcher ID settings are reported and fall back to the published IDs.
 
 ## Formats and invariants
 
@@ -64,8 +66,11 @@ External paths retain their original spelling for logs, environment and literal 
   120 seconds. The reaper checks every 10 seconds and periodically removes orphan session networks.
 - Worker homes persist across replies; the first start prepares the task mount and account files. Login copies
   are synchronized using the newest renewable login, including before removal or a later reply. New volumes
-  are assigned to the agent user (UID/GID 10001), matching the VPS host user `riskapp` so the host can manage
-  the files. Prepare the host once with `setup.sh` as root, then run `deploy.sh` as `riskapp`. Worker tmpfs and
+  are assigned to the configured agent IDs, matching the VPS host user so the host can manage
+  the files. The deployment defaults are `SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`,
+  `SANDBOX_UID=10001`, `SANDBOX_GID=10001`. Custom IDs must match the image’s `AGENT_UID` and
+  `AGENT_GID`. Run `bash setup.sh root@VPS` (optionally `--env .env`), then `bash deploy.sh agent@VPS`
+  by default. Worker tmpfs and
   readiness checks use the configured identity. On start, an existing worker home with a mismatched owner
   is recursively reassigned without following symlinks, retaining its contents.
 - Tasks use their shared worker network; sessions use a separate network and their own gateway connection.

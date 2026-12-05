@@ -8,27 +8,31 @@ import time
 from pathlib import Path
 
 from .common import CliError, ask, interactive, out
-from .configuration import Configuration
+from .configuration import Configuration, host_identity
 from .connect import base_url
 from .deployment import deployment_from_dir, edit_env, read_env
 from .engine import compose, discover_engine, engine_call, engine_capture
 from .images import IMAGE_TAG, PUBLIC_IMAGE, PUBLIC_REPO, pick_image
 from .options import DirectoryOptions, LogsOptions, RemoveOptions, UpgradeOptions
-from .ownership import check_ownership, migrate_ownership, remove_directory
-from .proxy import migrate_proxy
+from .ownership import check_ownership, migrate_ownership, migrate_proxy_ownership, remove_directory
+from .proxy import PROXY_SERVICE, migrate_proxy
 
 
 def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
     """Start a deployment and wait for readiness."""
     out("Starting the sandbox (the first time the image is downloaded: a few minutes)...")
-    read_env(deployment_from_dir(str(d)))
+    identity = host_identity(read_env(deployment_from_dir(str(d))))
     if not (d / "compose.yaml").is_file():
         raise CliError(f"{d} is not initialized: run sandboxctl init {d}")
     migrate_proxy(configuration, d)
     plan = check_ownership(configuration, d)
-    if plan.runtime is not None:
+    if plan.runtime is not None or any(
+        path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")
+    ):
         stop_old_identity(configuration, d)
     migrate_ownership(plan, configuration, d)
+    if PROXY_SERVICE.search((d / "compose.yaml").read_text(encoding="utf-8")):
+        migrate_proxy_ownership(configuration, d, identity)
     if compose(configuration, d, "up", "-d", interactive_io=True) != 0:
         raise CliError(
             f"docker compose up failed; see above. Retry with: cd {shlex.quote(str(d))} && docker compose up -d"

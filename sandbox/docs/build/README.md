@@ -25,6 +25,10 @@ The CLI sources live in [sandboxctl](../../src/sandboxctl/README.md), and the im
 `make sandboxctl` from the repository root makes the executable single-file release in `dist/sandboxctl`.
 `build` and `snapshot` still need a checkout.
 
+The published images use the `agent` account with UID/GID 10001. To build a custom identity,
+set Docker build arguments `AGENT_UID` and `AGENT_GID` (the GID defaults to the UID), and set
+the matching `SANDBOX_UID` and `SANDBOX_GID` in the deployment’s `.env`.
+
 ## What gets into the image, and what cannot
 
 The image is built from a list, not copied from a disk: the [`Dockerfile`](../../Dockerfile) names every package
