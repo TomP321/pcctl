@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 Added
 - Sessions filters: All, 1 day, 1 week, 1 month and the API key, kept in the address.
