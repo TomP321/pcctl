@@ -15,5 +15,5 @@ def verify_password(password: str, hashed: str) -> bool:
 
     try:
         return PasswordHasher().verify(hashed, password)
-    except InvalidHashError, VerificationError:
+    except (InvalidHashError, VerificationError):
         return False

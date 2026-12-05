@@ -25,37 +25,73 @@ map $sandbox_client_b $sandbox_allowed_b {
 """
 
 
-def copy_sources(source: Path, target: Path) -> bool:
-    """Copy backend sources from a checkout."""
-    changed = False
+# files of docker/api written from the templates, not from the backend's sources
+TEMPLATE_FILES = frozenset({"Dockerfile", "logrotate", "docker-entrypoint.sh"})
+
+
+def checkout_sources(source: Path) -> dict[str, bytes]:
+    """Read the backend's sources from a checkout.
+
+    Args:
+        source: The checkout's sandbox/api folder.
+
+    Returns:
+        The contents of each source file by its relative path.
+    """
+    files = {}
     for path in source.rglob("*"):
-        if path.is_file() and not any(
-            part.startswith(".") or part in {"__pycache__", "tests"} for part in path.relative_to(source).parts
-        ):
-            destination = target / path.relative_to(source)
-            contents = path.read_bytes()
-            if not destination.exists() or destination.read_bytes() != contents:
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(contents)
-                changed = True
-    return changed
+        parts = path.relative_to(source).parts
+        skipped = any(
+            part.startswith(".") or part in {"__pycache__", "tests", "build"} or part.endswith(".egg-info")
+            for part in parts
+        )
+        if path.is_file() and not skipped:
+            files["/".join(parts)] = path.read_bytes()
+    return files
 
 
-def copy_archive(target: Path) -> bool:
-    """Copy backend sources from the zipapp."""
+def archive_sources() -> dict[str, bytes]:
+    """Read the backend's sources from the running zipapp.
+
+    Returns:
+        The contents of each source file by its relative path.
+    """
     import sys
     import zipfile
 
-    changed = False
     with zipfile.ZipFile(sys.argv[0]) as archive:
-        for name in archive.namelist():
-            if name.startswith("api-source/") and not name.endswith("/"):
-                destination = target / name.removeprefix("api-source/")
-                contents = archive.read(name)
-                if not destination.exists() or destination.read_bytes() != contents:
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    destination.write_bytes(contents)
-                    changed = True
+        return {
+            name[len("api-source/") :]: archive.read(name)
+            for name in archive.namelist()
+            if name.startswith("api-source/") and not name.endswith("/")
+        }
+
+
+def sync_sources(files: dict[str, bytes], target: Path) -> bool:
+    """Make the build context hold exactly these sources, besides the template files.
+
+    Args:
+        files: The contents of each source file by its relative path.
+        target: The deployment's docker/api folder.
+
+    Returns:
+        Whether a file was written or removed.
+    """
+    changed = False
+    for name, contents in files.items():
+        destination = target / name
+        if not destination.exists() or destination.read_bytes() != contents:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(contents)
+            changed = True
+    # a module or migration removed from the sources must not stay in the image
+    for path in sorted(target.rglob("*"), reverse=True):
+        name = path.relative_to(target).as_posix()
+        if path.is_file() and name not in files and name not in TEMPLATE_FILES:
+            path.unlink()
+            changed = True
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
     return changed
 
 
@@ -85,10 +121,8 @@ def write_api(d: Path, identity: HostIdentity) -> bool:
                 write_file(path, contents)
                 changed = True
     source = Path(__file__).parents[2] / "api"
-    if source.is_dir():
-        changed = copy_sources(source, d / "docker/api") or changed
-    else:
-        changed = copy_archive(d / "docker/api") or changed
+    files = checkout_sources(source) if source.is_dir() else archive_sources()
+    changed = sync_sources(files, d / "docker/api") or changed
     restrictions = d / "nginx/keys/restrictions.conf"
     if not restrictions.exists():
         write_file(restrictions, RESTRICTIONS)

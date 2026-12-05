@@ -1129,6 +1129,12 @@ class OwnershipMountsTest(unittest.TestCase):
         self.assertEqual((mounts, paths), ([], ["/home/agent", "/home/agent/work/tasks"]))
 
 
+def template_compose():
+    from sandboxctl.proxy import template
+
+    return template("compose.yaml")
+
+
 class ApiDeploymentTest(unittest.TestCase):
     def test_migration_is_idempotent(self):
         from sandboxctl.api import migrate_api
@@ -1149,6 +1155,25 @@ class ApiDeploymentTest(unittest.TestCase):
             password = (target / "secrets/admin_password").read_text()
             self.assertFalse(migrate_api(target))
             self.assertEqual((target / "secrets/admin_password").read_text(), password)
+
+    def test_build_context_drops_removed_sources(self):
+        from sandboxctl.api import migrate_api
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
+            (target / "compose.yaml").write_text(template_compose())
+            stale = (target / "docker/api/sandboxapi/views.py", target / "docker/api/build/lib/x.py")
+            for path in stale:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("removed from the sources\n")
+            self.assertTrue(migrate_api(target))
+            for path in stale:
+                self.assertFalse(path.exists(), path)
+            self.assertFalse((target / "docker/api/build").exists())
+            for name in ("Dockerfile", "logrotate", "docker-entrypoint.sh", "sandboxapi/app.py", "pyproject.toml"):
+                self.assertTrue((target / "docker/api" / name).is_file(), name)
+            self.assertFalse(migrate_api(target))
 
     def test_key_routes_through_running_api(self):
         from sandboxctl.keys import cmd_key
