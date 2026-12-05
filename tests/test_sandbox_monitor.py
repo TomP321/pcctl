@@ -832,6 +832,9 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
         "/monitor/sessions",
         "/monitor/usage/session/" + FIXTURE_SID,
         "/monitor/usage/session/missing",
+        "/monitor/replay/" + FIXTURE_SID,
+        "/monitor/replay/missing",
+        "/monitor/replay/..",
         "/monitor/sessions/" + FIXTURE_SID,
         "/monitor/sessions/" + FIXTURE_SID + "/terminal/" + FIXTURE_TASK + ".txt",
         "/monitor/recordings",
@@ -915,3 +918,198 @@ class MonitorContractTest(unittest.TestCase):
             done = json.loads(result["files"][f"sessions/{FIXTURE_SID}/monitor.json"])
             self.assertEqual(done["video"], "none")
             self.assertEqual(done["tasks"], [FIXTURE_TASK])
+
+
+class ReplayTest(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.monitor = Monitor(Config.from_env(fixture_home(self.root)))
+        self.folder = self.root / "sessions" / FIXTURE_SID
+        shutil.copytree(self.root / "home/.local/state/pcctl/sessions" / FIXTURE_SID, self.folder)
+        self.task = self.root / "store/workers" / FIXTURE_TASK
+        self.task.mkdir(parents=True)
+        self.start = FIXTURE_TIME - 900
+
+    def write_lines(self, store, source, entries):
+        folder = store / source
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / time.strftime(f"{source}-%Y%m%d.jsonl", time.localtime(self.start))).write_text(
+            "".join(json.dumps(entry) + "\n" for entry in entries)
+        )
+
+    def test_segment_trims_gap_and_missing(self):
+        from unittest.mock import patch
+
+        from sandboxd.monitor.replay import segment_map
+        from sandboxd.monitor.session_media import video_segments
+        from sandboxd.monitor.session_usage import UsageWindow
+
+        watch = self.task / "videos/watch"
+        watch.mkdir(parents=True)
+        for offset in (0, 30):
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.start + offset))
+            (watch / f"watch-{stamp}.mp4").touch()
+        window = UsageWindow(FIXTURE_TASK, str(self.task), self.start + 7, self.start + 35)
+        with patch("sandboxd.monitor.session_media.probe_duration", return_value=10.0):
+            selected = video_segments(str(self.task), self.start + 5, self.start + 37)
+            self.assertEqual([(s.inpoint, s.outpoint) for s in selected], [(5.0, None), (None, 7.0)])
+            self.assertEqual(
+                segment_map(window),
+                [
+                    {"start": self.start + 5, "offset": 0.0, "duration": 5.0},
+                    {"start": self.start + 30, "offset": 5.0, "duration": 7.0},
+                ],
+            )
+        short = UsageWindow(FIXTURE_TASK, str(self.task), self.start - 2, self.start - 1.9)
+        with patch("sandboxd.monitor.session_media.probe_duration", return_value=10.0):
+            self.assertEqual(
+                segment_map(short),
+                [{"start": self.start, "offset": 0.0, "duration": 0.5}],
+            )
+        with patch("sandboxd.monitor.session_media.probe_duration", return_value=None):
+            self.assertEqual(segment_map(window), [])
+        shutil.rmtree(watch)
+        self.assertEqual(segment_map(window), [])
+
+    def test_assembly_uses_the_mapped_trim_points(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from sandboxd.monitor.replay import segment_map
+        from sandboxd.monitor.session_media import video
+        from sandboxd.monitor.session_usage import UsageWindow
+
+        watch = self.task / "videos/watch"
+        watch.mkdir(parents=True)
+        names = []
+        for offset in (0, 30):
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.start + offset))
+            path = watch / f"watch-{stamp}.mp4"
+            path.touch()
+            names.append(path)
+        window = UsageWindow(FIXTURE_TASK, str(self.task), self.start + 7.126, self.start + 35.124)
+
+        def concat(command, **kwargs):
+            instructions = (self.folder / ".screen.mp4.txt").read_text()
+            self.assertEqual(instructions, f"file '{names[0]}'\ninpoint 5.13\nfile '{names[1]}'\noutpoint 7.12\n")
+            (self.folder / "video/screen.mp4.part.mp4").touch()
+            self.assertIn("-c", command)
+            self.assertIn("copy", command)
+            return SimpleNamespace(returncode=0)
+
+        with (
+            patch("sandboxd.monitor.session_media.probe_duration", return_value=10.0),
+            patch("sandboxd.monitor.session_media.subprocess.run", side_effect=concat) as run,
+        ):
+            mapped = segment_map(window)
+            run.assert_not_called()
+            result = video(self.monitor, str(self.folder), window.started - 2, window.ended + 2, window.store)
+            self.assertEqual(result, "done")
+            self.assertTrue((self.folder / "video/screen.mp4").exists())
+            self.assertAlmostEqual(mapped[0]["duration"], 4.87)
+            self.assertAlmostEqual(mapped[1]["offset"], 4.87)
+            self.assertAlmostEqual(mapped[1]["duration"], 7.12)
+
+    def test_session_own_container_is_selected(self):
+        from sandboxd.monitor.replay import replay
+
+        own = self.root / "store/workers" / ("s-" + FIXTURE_SID)
+        self.write_lines(
+            self.root / "store",
+            "journal",
+            [
+                {"t": self.start + 4, "op": "shell", "d": {"cmd": "main store"}},
+            ],
+        )
+        self.write_lines(
+            own,
+            "journal",
+            [
+                {"t": self.start + 4, "op": "shell", "d": {"cmd": "own store"}},
+            ],
+        )
+        self.write_lines(
+            own,
+            "exec",
+            [
+                {"t": self.start + 5, "cmd": "own program"},
+            ],
+        )
+        report = replay(self.monitor, self.folder)
+        self.assertEqual(
+            [e["text"] for e in report["events"]],
+            ["$ own store", "own program"],
+        )
+
+    def test_replay_events_sources_scope_order_and_cap(self):
+        from sandboxd.monitor.replay import replay
+
+        t = self.start
+        cmd = "x" * 2200
+        self.write_lines(
+            self.task,
+            "journal",
+            [
+                {"t": t + 8, "op": "shell", "ms": 2000, "agent": "claude", "d": {"cmd": cmd}, "err": "failed"},
+                {"t": t - 20, "op": "prompt", "d": {"text": "task prompt"}},
+                {"t": t + 1},
+            ],
+        )
+        self.write_lines(
+            self.root / "store",
+            "journal",
+            [
+                {"t": t + 2, "op": "click", "d": {"x": 1, "y": 2}},
+                {"t": t - 10, "op": "shell", "d": {"cmd": "unrelated"}},
+            ],
+        )
+        self.write_lines(self.task, "exec", [{"t": t + i / 1000, "cmd": f"program {i}"} for i in reversed(range(5002))])
+        self.write_lines(
+            self.root / "store/workers/t-20261130-100001-bbbb",
+            "journal",
+            [
+                {"t": t + 2, "op": "shell", "d": {"cmd": "other task"}},
+            ],
+        )
+        with (self.folder / "log/transcript.jsonl").open("a") as stream:
+            stream.write(
+                json.dumps(
+                    {
+                        "t": t + 3,
+                        "tool": "task",
+                        "args": {"action": "message", "message": "m" * 240},
+                        "ms": 100,
+                        "error": True,
+                    }
+                )
+                + "\n"
+            )
+            stream.write("broken json\nnull\n")
+        (self.folder / "video").mkdir()
+        (self.folder / "video" / f"screen-{FIXTURE_TASK}.mp4").touch()
+        (self.folder / "video" / "screen.mp4").touch()
+        report = replay(self.monitor, self.folder)
+        self.assertEqual(report["session"], FIXTURE_SID)
+        self.assertEqual({v["task"] for v in report["videos"]}, {None, FIXTURE_TASK})
+        self.assertTrue(all(v["segments"] == [] for v in report["videos"]))
+        events = report["events"]
+        self.assertEqual([e["t"] for e in events], sorted(e["t"] for e in events))
+        journal = [e for e in events if e["source"] == "journal"]
+        self.assertEqual([e["op"] for e in journal], ["prompt", "click", "shell"])
+        self.assertEqual([e["task"] for e in journal], [FIXTURE_TASK, None, FIXTURE_TASK])
+        self.assertEqual(journal[-1]["text"], self.monitor.journal.describe({"op": "shell", "d": {"cmd": cmd}}))
+        self.assertEqual(journal[-1]["d"]["cmd"], cmd[:2000] + "… [cut]")
+        self.assertEqual(journal[-1]["error"], "failed")
+        self.assertEqual(journal[-1]["ms"], 2000)
+        programs = [e for e in events if e["source"] == "exec"]
+        self.assertEqual(len(programs), 5000)
+        self.assertEqual(programs[0]["text"], "program 2")
+        self.assertEqual(programs[-1]["text"], "program 5001")
+        call = next(e for e in events if e["source"] == "call")
+        self.assertEqual(call["text"], "task message " + "m" * 200 + "…")
+        self.assertEqual(call["error"], "Call failed")
+        self.assertIsNone(call["task"])

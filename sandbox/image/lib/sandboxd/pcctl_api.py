@@ -13,6 +13,10 @@ from .common import Document
 class JournalAPI(Protocol):
     """The installed journal interface."""
 
+    def describe(self, e: Document) -> str:
+        """Describe a journal operation."""
+        ...
+
     def format_entry(self, e: Document, *, color: bool = False, date: bool = False) -> str:
         """Format a journal entry."""
         ...

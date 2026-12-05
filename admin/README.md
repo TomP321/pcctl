@@ -4,6 +4,15 @@ A read-only React interface to the sandbox monitor. Open `https://<host>[:port]/
 API key. No data is embedded in the public static bundle. The key is held in tab-local session storage and
 a secure session cookie scoped to `/monitor/` for media and downloads.
 
+## Session replay
+
+Sessions with a screen recording open on the Replay tab. Select a task's recording, play at 1×–8× speed,
+or seek using the timeline or activity rows. The list follows the current frame until you scroll manually;
+use Follow to resume. Filter journal actions, client calls, program starts (off by default), errors and text.
+The timeline uses the monitor's segment map to skip recording gaps; when original segments have been removed,
+the earliest event in the selected window minus two seconds provides an approximate start. The Video tab
+still provides the original recordings and downloads. Replay refreshes every ten seconds until completion.
+
 ## Development
 
 Use Node 22 or newer and the locked dependencies:

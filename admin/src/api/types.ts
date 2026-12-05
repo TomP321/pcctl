@@ -111,3 +111,40 @@ export interface ExecEntry {
     cwd: string
     cmd: string
 }
+export interface ReplaySegment {
+    start: number
+    offset: number
+    duration: number
+}
+export interface ReplayVideo {
+    name: string
+    path: string
+    task: string | null
+    segments: ReplaySegment[]
+}
+export interface ReplayEvent {
+    t: number
+    ms: number | null
+    task: string | null
+    source: "journal" | "exec" | "call"
+    op: string
+    agent: string | null
+    text: string
+    error: string | null
+    d?: Record<string, unknown>
+}
+export interface SessionReplay {
+    session: string
+    videos: ReplayVideo[]
+    events: ReplayEvent[]
+}
+export interface SessionMetadata {
+    started: number
+    last: number
+    ended?: number
+    busy?: number
+}
+export interface SessionCompletion {
+    for_last: number
+    video: "done" | "none" | "pending"
+}

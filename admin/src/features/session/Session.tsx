@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link, useParams } from "react-router"
 import { api, optional, plain, sessionPath } from "@/api/client"
@@ -10,6 +11,7 @@ import { FileList } from "@/components/FileList"
 import { OverviewPanel, Summary } from "./Overview"
 import { useSessionUsage } from "./use-session-usage"
 import { Screenshots, Videos, Terminal } from "./Media"
+import { Replay } from "./replay/Replay"
 
 const tabs = [
     { label: "Conversation", folder: "messages", file: "transcript.md" },
@@ -42,6 +44,10 @@ function RecordedText({ url, conversation }: { url: string; conversation: boolea
 }
 export function SessionDetail() {
     const { id = "" } = useParams()
+    return <SessionPage key={id} id={id} />
+}
+function SessionPage({ id }: { id: string }) {
+    const [selected, setSelected] = useState<string | null>(null)
     const usage = useSessionUsage(id)
     const listings = useQueries({
         queries: directories.map((folder) => ({
@@ -60,6 +66,11 @@ export function SessionDetail() {
               : entries.length > 0
         return { ...tab, query, disabled: !query.isPending && !query.error && !present }
     })
+    const hasVideo =
+        listings[directories.indexOf("video")].data?.entries.some(
+            (entry) => !entry.dir && entry.name.endsWith(".mp4") && !entry.name.endsWith(".part.mp4"),
+        ) ?? false
+    const activeTab = selected && (selected !== "Replay" || hasVideo) ? selected : hasVideo ? "Replay" : "Overview"
     return (
         <>
             <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to="/">
@@ -74,8 +85,9 @@ export function SessionDetail() {
                 }
             />
             {usage.data?.usage && <Summary usage={usage.data.usage} />}
-            <Tabs defaultValue="Overview">
+            <Tabs value={activeTab} onValueChange={setSelected}>
                 <TabsList className="h-auto flex-wrap justify-start">
+                    {hasVideo && <TabsTrigger value="Replay">Replay</TabsTrigger>}
                     <TabsTrigger value="Overview">Overview</TabsTrigger>
                     {panels.map((panel) => (
                         <TabsTrigger key={panel.label} value={panel.label} disabled={panel.disabled}>
@@ -83,6 +95,11 @@ export function SessionDetail() {
                         </TabsTrigger>
                     ))}
                 </TabsList>
+                {hasVideo && (
+                    <TabsContent value="Replay" className="pt-4">
+                        <Replay id={id} />
+                    </TabsContent>
+                )}
                 <TabsContent value="Overview" className="pt-4">
                     <OverviewPanel id={id} />
                 </TabsContent>

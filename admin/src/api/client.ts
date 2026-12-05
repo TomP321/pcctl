@@ -9,6 +9,9 @@ import type {
     Status,
     JournalEntry,
     ExecEntry,
+    SessionReplay,
+    SessionMetadata,
+    SessionCompletion,
 } from "./types"
 
 const storageKey = "sandbox_key"
@@ -75,6 +78,9 @@ export const api = {
     status: (key?: string) => json<Status>("/monitor/status", key),
     sessions: () => json<Session[]>("/monitor/sessions"),
     usage: (id: string) => json<SessionUsage>("/monitor/usage/session/" + encodeURIComponent(id)),
+    replay: (id: string) => json<SessionReplay>("/monitor/replay/" + encodeURIComponent(id)),
+    sessionMetadata: (id: string) => json<SessionMetadata>(sessionPath(id, "session.json")),
+    sessionCompletion: (id: string) => optional(json<SessionCompletion>(sessionPath(id, "monitor.json"))),
     listing: (path: string) => json<Listing>(path),
     recordings: () => json<Recording[]>("/monitor/recordings"),
     agents: (since: string, by: string) =>

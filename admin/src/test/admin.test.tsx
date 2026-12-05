@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
+import { MemoryRouter, Routes, Route } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { api, ApiError, saveKey, clearKey, authEvent } from "@/api/client"
 import { Login } from "@/features/login/Login"
 import { SessionsTable } from "@/features/sessions/Sessions"
 import { OverviewPanel } from "@/features/session/Overview"
+import { SessionDetail } from "@/features/session/Session"
 import { FilePreview } from "@/components/FilePreview"
 import { fileKind } from "@/lib/file-kind"
 import { duration, money, bytes, count } from "@/lib/format"
@@ -147,4 +148,66 @@ it("formats values", () => {
     expect(money(null)).toBe("—")
     expect(bytes(1024)).toBe("1.0 KB")
     expect(count(1200000)).toBe("1.2 M")
+})
+
+describe("session tabs", () => {
+    for (const hasVideo of [true, false]) {
+        it(hasVideo ? "starts on Replay for a task video" : "starts on Overview without video", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+                    const path = String(input)
+                    if (path.startsWith("/monitor/usage/session/")) return response(usage)
+                    if (path.endsWith("/video"))
+                        return response({
+                            path,
+                            entries: hasVideo ? [{ name: "screen-t-fixture.mp4", dir: false, size: 200 }] : [],
+                        })
+                    if (path.endsWith("/session.json")) return response({ started: 100, last: 130, ended: 130 })
+                    if (path.endsWith("/monitor.json")) return response({ for_last: 130, video: "done" })
+                    if (path.startsWith("/monitor/replay/"))
+                        return response({
+                            session: "fixture",
+                            events: [],
+                            videos: [
+                                {
+                                    name: "screen-t-fixture.mp4",
+                                    path: "video/screen-t-fixture.mp4",
+                                    task: "t-fixture",
+                                    segments: [],
+                                },
+                            ],
+                        })
+                    return response({ path, entries: [] })
+                }),
+            )
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+            const view = render(
+                <QueryClientProvider client={client}>
+                    <MemoryRouter initialEntries={["/sessions/fixture"]}>
+                        <Routes>
+                            <Route path="/sessions/:id" element={<SessionDetail />} />
+                        </Routes>
+                    </MemoryRouter>
+                </QueryClientProvider>,
+            )
+            await waitFor(() =>
+                expect(screen.getByRole("tab", { name: hasVideo ? "Replay" : "Overview" })).toHaveAttribute(
+                    "aria-selected",
+                    "true",
+                ),
+            )
+            expect(screen.getAllByRole("tab")[0]).toHaveTextContent(hasVideo ? "Replay" : "Overview")
+            if (hasVideo) {
+                await waitFor(() =>
+                    expect(view.container.querySelector("video")).toHaveAttribute(
+                        "src",
+                        "/monitor/sessions/fixture/video/screen-t-fixture.mp4",
+                    ),
+                )
+            } else {
+                expect(screen.queryByRole("tab", { name: "Replay" })).toBeNull()
+            }
+        })
+    }
 })

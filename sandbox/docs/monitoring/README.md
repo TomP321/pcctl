@@ -25,6 +25,7 @@ GET /monitor/limits?since=1d            the subscription windows
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
+GET /monitor/replay/<id>                 session video maps and time-ordered journal, program starts and client calls
 ```
 
 Same address and API key as the sandbox. `&format=json` where it makes sense.
@@ -37,6 +38,14 @@ Session usage JSON uses the launcher task windows and model request records, wit
 Costs are estimated at API prices and are unknown when a model has no price. Codex effort comes from
 the rollout's `turn_context` or the configured `model_reasoning_effort`; Claude Code uses an explicit request effort or the configured
 `~/.claude/settings.json` effort level, otherwise unknown.
+
+Replay JSON returns `session`, `videos` (file name, relative path, task ID or null, and segment maps)
+and `events` (Unix start time, duration in milliseconds, task, source, operation, agent, text, error,
+and bounded journal detail). Segment maps give wall-clock start, elapsed video offset and duration in
+seconds; gaps are excluded. Original segments are probed rather than re-encoded. If the segments have
+been removed, the map is empty and the admin estimates timing from the first event. The endpoint reads
+only the session and its task stores, keeps the latest 5000 program starts, and returns 404 for a missing
+session or 400 for an invalid session path.
 
 ## One folder per session
 

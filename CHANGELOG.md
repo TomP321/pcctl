@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Synchronized session replay in the admin, with a screen video timeline, seekable filtered audit events and a read-only replay endpoint.
 - Read-only browser admin at `/admin/` using the sandbox API key, with session records, journal,
   commands, files, media and usage. The monitor adds session usage JSON, cached duration, cost and run
   identities to the session listing, and optional reasoning effort in token records.

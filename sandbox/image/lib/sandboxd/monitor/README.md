@@ -22,7 +22,8 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `usage`: resource usage aggregation and text reports.
 - `session_usage`: shared session/task report intervals and JSON usage summaries.
 - `sessions`: mirror session directories and complete them.
-- `session_media`: terminal recordings and screen video assembly.
+- `session_media`: terminal recordings, shared watch segment selection and screen video assembly.
+- `replay`: session journal, program starts, client calls and video time maps.
 - `service`: startup, mirror loop and HTTP server.
 - `http`: read-only API routed through the installed gateway handler.
 
@@ -74,8 +75,16 @@ External paths retain their spelling for the historical literal prefix checks in
   call or run: a task container that stays up after the answer does not count as work time.
   Create terminal casts, text, and HTML playback, and assemble screen video from continuous segments.
   Pending video is retried until available, with a limit of about one hour. Headless sessions have terminal records.
+  Replay uses the same window padding, selection, duration probes and rounded concat trim points as assembly.
+  Each mapped segment starts at its inpoint and contributes its trimmed duration to the elapsed offset;
+  gaps contribute no time. Stream-copy keyframe boundaries can affect actual playback. The read-only endpoint
+  reconstructs maps for existing videos without generating files; retention can leave an empty map.
+  The completion marker supplies the last time used for the assembled video when available. Replay scans
+  the selected task stores and the session's own store within its padded interval (the shared sandbox store
+  when there is no own container), uses the journal renderer, bounds detail strings and keeps the latest
+  5000 program starts. Client calls without a recorded timestamp cannot be synchronized and are omitted.
 - HTTP endpoints and formats remain those of the existing monitor API: status, log, exec, events, usage,
-  limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>`. Sort journal operations by start time, not append time; a long
+  limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>` and `/monitor/replay/<id>`. Sort journal operations by start time, not append time; a long
   operation is written when it ends. The HTTP handler is built on the real gateway base at runtime;
   the typed handler describes its overrides without inheriting stub implementations at runtime. Unlike the
   launcher token API, it reuses the gateway digest-key loading/reload, file/range responses and errors.

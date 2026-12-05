@@ -72,7 +72,7 @@ def session_tasks(state: Monitor, d: str) -> list[str]:
                     e = json.loads(line)
                 except ValueError:
                     continue
-                if e.get("tool") != "task" and e.get("name") != "task":
+                if not isinstance(e, dict) or (e.get("tool") != "task" and e.get("name") != "task"):
                     continue
                 for tid in TASK_ID.findall(line):
                     if tid not in found:

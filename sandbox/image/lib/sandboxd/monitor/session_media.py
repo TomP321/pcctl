@@ -3,6 +3,7 @@
 import json
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from .configuration import (
@@ -84,17 +85,20 @@ document.querySelectorAll(".p").forEach(el => AsciinemaPlayer.create({{data: cas
         f.write(page)
 
 
-def video(
-    monitor: Monitor,
-    d: str,
-    begin: float,
-    end: float,
-    store: str | None = None,
-    home: str | None = None,
-    name: str = "screen.mp4",
-) -> VideoState:
-    """Assemble the session screen recording."""
-    folder = str(Path(store or monitor.config.store) / "videos" / "watch")
+@dataclass(frozen=True, slots=True)
+class VideoSegment:
+    """A watch segment and its concat trim points."""
+
+    start: float
+    path: str
+    duration: float
+    inpoint: float | None
+    outpoint: float | None
+
+
+def video_segments(store: str, begin: float, end: float, home: str | None = None) -> list[VideoSegment] | None:
+    """Select concat segments, or return None when a recording is not ready."""
+    folder = str(Path(store) / "videos" / "watch")
     segs = []
     try:
         names = sorted(
@@ -111,30 +115,48 @@ def video(
             continue
         segs.append((t0, str(Path(folder) / n), i == len(names) - 1))
     if not segs:
-        return VideoState.NONE
+        return []
     use = []
     for k, (t0, path, newest) in enumerate(segs):
         t1 = segs[k + 1][0] if k + 1 < len(segs) else None
         if t0 > end or (t1 is not None and t1 < begin):
             continue
-        if newest:
-            src = str(Path(home or monitor.config.src) / "Videos" / "pcctl" / "watch" / Path(path).name)
+        if newest and home is not None:
+            src = str(Path(home) / "Videos" / "pcctl" / "watch" / Path(path).name)
             if Path(src).exists() and time.time() - Path(src).stat().st_mtime < 30:
-                return VideoState.PENDING
+                return None
         dur = probe_duration(path)
         if dur is None:
-            return VideoState.PENDING
-        use.append((t0, path, dur))
+            return None
+        inpoint = float(f"{begin - t0:.2f}") if begin > t0 else None
+        outpoint = float(f"{max(end - t0, 0.5):.2f}") if end < t0 + dur else None
+        use.append(VideoSegment(t0, path, dur, inpoint, outpoint))
+    return use
+
+
+def video(
+    monitor: Monitor,
+    d: str,
+    begin: float,
+    end: float,
+    store: str | None = None,
+    home: str | None = None,
+    name: str = "screen.mp4",
+) -> VideoState:
+    """Assemble the session screen recording."""
+    use = video_segments(store or monitor.config.store, begin, end, home or monitor.config.src)
+    if use is None:
+        return VideoState.PENDING
     if not use:
         return VideoState.NONE
     lst = str(Path(d) / f".{name}.txt")
     with Path(lst).open("w", encoding="utf-8") as f:
-        for t0, path, dur in use:
-            f.write(f"file '{path}'\n")
-            if begin > t0:
-                f.write(f"inpoint {begin - t0:.2f}\n")
-            if end < t0 + dur:
-                f.write(f"outpoint {max(end - t0, 0.5):.2f}\n")
+        for segment in use:
+            f.write(f"file '{segment.path}'\n")
+            if segment.inpoint is not None:
+                f.write(f"inpoint {segment.inpoint:.2f}\n")
+            if segment.outpoint is not None:
+                f.write(f"outpoint {segment.outpoint:.2f}\n")
     (Path(d) / "video").mkdir(exist_ok=True, parents=True)
     out = str(Path(d) / "video" / name)
     r = subprocess.run(
