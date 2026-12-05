@@ -9,6 +9,7 @@ import socket
 from pathlib import Path
 
 from .accounts import AGENTS, apply_accounts, choose_login
+from .api import write_api
 from .common import CliError, ask, interactive, out, write_file
 from .configuration import Configuration, host_identity
 from .connect import base_url
@@ -170,8 +171,13 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
     elif not keys:
         created = new_key()
         keys["admin"] = ApiKey("admin", created)
-    write_keys(deployment, keys)
+    if not (d / "nginx/keys/api_keys.map").is_file() or not (d / "nginx/keys/api_keys.map").read_text().startswith(
+        "# Written by sandboxapi:"
+    ):
+        write_keys(deployment, keys)
     launcher_token(deployment)
+    new_admin = not (d / "secrets/admin_password").exists()
+    write_api(d, identity)
     write_file(d / ".gitignore", "secrets/\nnginx/keys/\nlocal-ca*.pem\nrecords/\nsessions/\ntest-results/\nlog/\n")
     for sub in ("records", "sessions"):
         output_directory(d / sub, identity)
@@ -202,8 +208,8 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         )
     out(
         f"Deployment written to {d}\n"
-        f"  compose.yaml{' + compose.gpu.yaml' if args.gpu else ''}, .env, docker/nginx/, secrets/,\n"
-        f"  records/ (the monitor's copies, videos included), sessions/ (one folder per MCP session) and log/ (proxy logs)\n"
+        f"  compose.yaml{' + compose.gpu.yaml' if args.gpu else ''}, .env, docker/nginx/, docker/api/, docker/postgres/, secrets/,\n"
+        f"  records/ (the monitor's copies, videos included), sessions/ (one folder per MCP session) and log/ (service logs)\n"
     )
     env_now = read_env(deployment)
     logins = {ag: env_now.get(AGENTS[ag].env, "") for ag in AGENTS}
@@ -240,11 +246,13 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         f"3. Start: cd {shlex.quote(str(d))} && docker compose up -d"
         + (f", then `sandboxctl login {shlex.quote(args.dir)}` for the subscription logins" if pending else "")
     )
-    out(f"MCP: {base_url(env_now)}/mcp\nRead-only admin: {base_url(env_now)}/admin/")
+    out(f"MCP: {base_url(env_now)}/mcp\nAdmin: {base_url(env_now)}/admin/")
     if created:
         out(
             f"\nAPI key 'admin' (shown once more with `sandboxctl key {shlex.quote(args.dir)} list --show`):\n  {created}"
         )
+    if new_admin:
+        out(f"Admin username: admin\nPassword: {(d / 'secrets/admin_password').read_text().strip()}")
     out(f"\nThen `sandboxctl connect {shlex.quote(args.dir)}` prints the commands for Claude Code and Codex.")
     if args.start or (
         interactive()

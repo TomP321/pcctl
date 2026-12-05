@@ -39,7 +39,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 
 | Environment | Default | Meaning |
 | --- | --- | --- |
-| `SANDBOX_ADMIN_KEYS` | `admin` | Comma-separated names of API keys allowed to delete inactive sessions. |
+| `SANDBOX_ADMIN_KEYS` | `admin,admin-ui` | Comma-separated names of API keys allowed to delete inactive sessions. |
 | `SANDBOX_MONITOR_SOURCE` | `/sandbox-home` | Workstation home mount. |
 | `SANDBOX_MONITOR_STORE` | `/var/lib/sandbox-monitor` | Outside record store. |
 | `SANDBOX_MONITOR_LISTEN` | `0.0.0.0:8766` | HTTP address. |

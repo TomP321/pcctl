@@ -1,0 +1,9 @@
+/var/log/api/*.log {
+    weekly
+    compress
+    missingok
+    notifempty
+    copytruncate
+    create 600 @SANDBOX_USER@ @SANDBOX_GROUP@
+    rotate 12
+}

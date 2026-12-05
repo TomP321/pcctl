@@ -429,6 +429,9 @@ class TestDeployment(unittest.TestCase):
                 )
                 golden = ROOT / "tests/golden" / case
                 self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
+                for secret in ("postgres_password", "api_secret", "admin_password"):
+                    self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o600)
+                self.assertTrue((target / "docker/api/sandboxapi/app.py").is_file())
                 for expected in golden.rglob("*"):
                     if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
                         self.assertEqual(
@@ -815,6 +818,14 @@ class OwnershipMigrationTest(unittest.TestCase):
             [
                 (target / "log/nginx", 12001, 12002),
                 (target / "log/letsencrypt", 12001, 12002),
+                (target / "secrets/postgres_password", 12001, 12002),
+                (target / "secrets/api_secret", 12001, 12002),
+                (target / "secrets/admin_password", 12001, 12002),
+                (target / "log/api", 12001, 12002),
+                (target / "log/postgres", 12001, 12002),
+                (target / "secrets/api_keys", 12001, 12002),
+                (target / "nginx/keys", 12001, 12002),
+                (target / "secrets/gateway", 12001, 12002),
                 (target / "records", 12001, 12002),
                 (target / "sessions", 12001, 12002),
             ],
@@ -993,11 +1004,14 @@ class ProxyEnvTest(unittest.TestCase):
             call.call_args_list[2].args[-5:], ("proxy", "-hR", "10001:10001", "/etc/letsencrypt", "/etc/local_ca")
         )
         self.assertEqual((self.d / "compose.yaml.before-proxy").read_text(), original)
-        self.assertEqual(proxy.PROXY_SERVICE.sub("", compose.read_text()), proxy.PROXY_SERVICE.sub("", original))
+        self.assertIn("  sandbox:\n    image: custom:cpu", compose.read_text())
+        self.assertIn("  api:", compose.read_text())
+        self.assertIn("  postgres:", compose.read_text())
+        self.assertTrue((self.d / "compose.yaml.before-api").is_file())
         self.assertIn("context: ./docker/nginx", compose.read_text())
         self.assertEqual(
             env.read_text(),
-            "# user comment\nSANDBOX_NAME=fixture\nSERVER_NAME=example.org\nNGINX_STAGING=1\nNGINX_USE_LOCAL_CA=0\n",
+            "# user comment\nSANDBOX_NAME=fixture\nSERVER_NAME=example.org\nNGINX_STAGING=1\nNGINX_USE_LOCAL_CA=0\nSANDBOX_ADMIN_KEYS=admin,admin-ui\n",
         )
         self.assertFalse(old_config.exists())
 
@@ -1022,7 +1036,10 @@ class ProxyEnvTest(unittest.TestCase):
         compose = self.d / "compose.yaml"
         original = (
             proxy.template("compose.yaml")
-            .replace(proxy.PROXY_BUILD.search(proxy.template("compose.yaml")).group(), "    build: ./docker/nginx\n")
+            .replace(
+                proxy.PROXY_BUILD.search(proxy.PROXY_SERVICE.search(proxy.template("compose.yaml")).group()).group(),
+                "    build: ./docker/nginx\n",
+            )
             .replace(ownership.RUNTIME_ENTRY, "/run/user/10001:uid=10001,gid=10001,mode=0700")
             .replace(ownership.LAUNCHER_IDS, "")
         )
@@ -1050,7 +1067,7 @@ class ProxyEnvTest(unittest.TestCase):
             self.assertTrue(all("stat" in c.args for c in call.call_args_list))
             out.assert_called_once()
         self.assertTrue((context / "admin/index.html").is_file())
-        self.assertIn("$cookie_sandbox_key", (context / "nginx.conf").read_text())
+        self.assertNotIn("$cookie_sandbox_key", (context / "nginx.conf").read_text())
         self.assertIn("Content-Security-Policy", (context / "routes/admin.conf").read_text())
         self.assertEqual(compose.read_text(), proxy.template("compose.yaml"))
         self.assertEqual((self.d / "compose.yaml.before-host-user").read_text(), original)
@@ -1071,6 +1088,7 @@ class ProxyEnvTest(unittest.TestCase):
         (self.d / ".env").write_text(f"SANDBOX_IMAGE={PUBLIC_IMAGE}\n")
         with (
             patch.object(lifecycle, "migrate_proxy", return_value=True) as migrate,
+            patch.object(lifecycle, "migrate_api", return_value=False),
             patch.object(lifecycle, "start", return_value=True) as start,
             patch.object(lifecycle, "engine_call") as pull,
         ):
@@ -1087,3 +1105,69 @@ class OwnershipMountsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             mounts, paths = migration_mounts(Path(d), "fixture", workers=False)
         self.assertEqual((mounts, paths), ([], ["/home/agent", "/home/agent/work/tasks"]))
+
+
+class ApiDeploymentTest(unittest.TestCase):
+    def test_migration_is_idempotent(self):
+        from sandboxctl.api import migrate_api
+        from sandboxctl.proxy import template
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / ".env").write_text("SANDBOX_NAME=fixture\nSANDBOX_ADMIN_KEYS=admin\n")
+            original = template("compose.yaml")
+            old = original[: original.index("  postgres:\n")] + original[original.index("  proxy:\n") :]
+            old = old.replace("  postgres-data:\n", "").replace("networks: [inside, default]", "networks: [inside]")
+            old = old.replace("depends_on: [sandbox, monitor, api]", "depends_on: [sandbox, monitor]")
+            old = old.replace("${SANDBOX_ADMIN_KEYS-admin,admin-ui}", "${SANDBOX_ADMIN_KEYS-admin}")
+            (target / "compose.yaml").write_text(old)
+            self.assertTrue(migrate_api(target))
+            self.assertEqual((target / "compose.yaml.before-api").read_text(), old)
+            self.assertEqual((target / "compose.yaml").read_text(), original)
+            password = (target / "secrets/admin_password").read_text()
+            self.assertFalse(migrate_api(target))
+            self.assertEqual((target / "secrets/admin_password").read_text(), password)
+
+    def test_key_routes_through_running_api(self):
+        from sandboxctl.keys import cmd_key
+        from sandboxctl.options import KeyOptions
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
+            (target / "docker/api").mkdir(parents=True)
+            (target / "docker/api/Dockerfile").touch()
+            args = KeyOptions(dir=str(target), action="add", name="client", value=None, rotate=False, show=False)
+            with patch(
+                "sandboxctl.keys.compose", side_effect=[subprocess.CompletedProcess([], 0, "api\n", ""), 0]
+            ) as compose:
+                self.assertEqual(cmd_key(Configuration({"SANDBOX_DOCKER": "/bin/false"}), args), 0)
+                self.assertEqual(
+                    compose.call_args.args[2:],
+                    ("exec", "-T", "api", "docker-entrypoint.sh", "manage", "key", "add", "client"),
+                )
+
+    def test_offline_key_change_preserves_published_ip_rules(self):
+        from sandboxctl.deployment import ApiKey, Deployment, write_keys
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            restrictions = target / "nginx/keys/restrictions.conf"
+            restrictions.parent.mkdir(parents=True)
+            text = "# Written by sandboxapi: do not edit.\n"
+            for suffix in ("a", "b"):
+                text += (
+                    f"map $sandbox_client_{suffix} $sandbox_allowed_{suffix} {{\n"
+                    "    default 0;\n    ~^restricted$ $sandbox_network_0;\n}\n"
+                )
+            restrictions.write_text(text)
+            write_keys(
+                Deployment(target),
+                {
+                    "restricted": ApiKey("restricted", "sbx_fixture_12345678901234567890"),
+                    "new": ApiKey("new", "sbx_fixture_09876543210987654321"),
+                },
+            )
+            published = restrictions.read_text()
+            self.assertEqual(published.count("~^restricted$ $sandbox_network_0;"), 2)
+            self.assertEqual(published.count("~^new$ 1;"), 2)

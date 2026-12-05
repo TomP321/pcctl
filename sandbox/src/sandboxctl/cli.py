@@ -8,6 +8,7 @@ from typing import cast
 
 from . import VERSION, options
 from .accounts import AGENTS, LOGIN_METHODS, cmd_login
+from .admin import cmd_admin
 from .audit import cmd_audit
 from .build import cmd_build
 from .common import CliError
@@ -34,6 +35,7 @@ HELP_TEXT = """sandboxctl - turn the agents' workstation into a Docker image, ch
                                         Code and Codex log in: subscription or API key)
     sandboxctl login DIR [claude|codex] choose or change the login of the agents, and log in
     sandboxctl key DIR add|list|revoke  manage the API keys of a deployment (sync: take $SANDBOX_API_KEY)
+    sandboxctl admin DIR password       show the initial admin password (--reset: change it)
     sandboxctl start DIR | stop DIR | status DIR      switch a deployment on and off (its data is kept), see it
     sandboxctl upgrade DIR | logs DIR | remove DIR    newer images, the containers' logs, delete it for good
     sandboxctl connect DIR              how to reach a deployment from Claude Code, Claude Desktop, Codex, curl
@@ -171,13 +173,17 @@ def main(argv: list[str]) -> int:
     s.add_argument("dir")
     s.add_argument(
         "action",
-        choices=["add", "list", "revoke", "sync"],
+        choices=["add", "list", "revoke", "remove", "sync"],
         help="sync: make the key NAME (default admin) equal to $SANDBOX_API_KEY (e.g. from a .env)",
     )
     s.add_argument("name", nargs="?")
     s.add_argument("--value", help="add: use this key instead of generating one")
     s.add_argument("--rotate", action="store_true", help="add: replace the key of that name")
     s.add_argument("--show", action="store_true", help="list: print the keys in full")
+    s = sub.add_parser("admin", help="print or reset the initial administrator password")
+    s.add_argument("dir")
+    s.add_argument("action", choices=["password"])
+    s.add_argument("--reset", action="store_true")
     s = sub.add_parser("connect", help="how to reach a deployment from Claude Code, Codex, curl")
     s.add_argument("dir")
     s.add_argument("--key", help="name of the API key to use (default: admin)")
@@ -254,6 +260,8 @@ def main(argv: list[str]) -> int:
             return cmd_init(configuration, cast(options.InitOptions, args))
         if args.cmd == "login":
             return cmd_login(configuration, cast(options.LoginOptions, args))
+        if args.cmd == "admin":
+            return cmd_admin(configuration, cast(options.AdminOptions, args))
         if args.cmd == "key":
             return cmd_key(configuration, cast(options.KeyOptions, args))
         if args.cmd == "connect":

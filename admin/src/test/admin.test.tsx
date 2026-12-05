@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { MemoryRouter, Routes, Route } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { api, ApiError, saveKey, clearKey, authEvent } from "@/api/client"
+import { api, ApiError, authEvent } from "@/api/client"
 import { Login } from "@/features/login/Login"
 import { SessionsTable } from "@/features/sessions/Sessions"
 import { OverviewPanel } from "@/features/session/Overview"
@@ -64,8 +64,7 @@ function overview() {
     )
 }
 describe("API client", () => {
-    it("sends bearer header and handles errors", async () => {
-        saveKey("fixture-key")
+    it("sends session credentials and handles errors", async () => {
         const fetch = mockFetch(
             response([]),
             response({ error: "unavailable" }, 503),
@@ -73,14 +72,13 @@ describe("API client", () => {
         )
         await api.sessions()
         expect(fetch).toHaveBeenCalledWith(
-            "/monitor/sessions",
-            expect.objectContaining({ headers: { Authorization: "Bearer fixture-key" } }),
+            "/api/monitor/sessions",
+            expect.objectContaining({ credentials: "same-origin" }),
         )
         await expect(api.sessions()).rejects.toEqual(new ApiError(503, "unavailable"))
         await expect(api.sessions()).rejects.toThrow("plain")
     })
-    it("clears credentials on 401", async () => {
-        saveKey("fixture-key")
+    it("notifies the app on 401", async () => {
         mockFetch(response({ error: "wrong key" }, 401))
         const listener = vi.fn()
         window.addEventListener(authEvent, listener, { once: true })
@@ -90,26 +88,31 @@ describe("API client", () => {
     })
 })
 describe("login", () => {
-    it("stores a verified key and cookie", async () => {
-        mockFetch(response({}))
-        const setter = vi.spyOn(document, "cookie", "set")
+    it("logs in with username and password", async () => {
+        const fetch = mockFetch(response({ username: "admin" }))
         const success = vi.fn()
         render(<Login onLogin={success} />)
-        fireEvent.change(screen.getByLabelText("API key"), { target: { value: "fixture-key" } })
+        fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } })
+        fireEvent.change(screen.getByLabelText("Password"), { target: { value: "fixture-password" } })
         fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
-        await waitFor(() => expect(success).toHaveBeenCalledOnce())
-        expect(sessionStorage.getItem("sandbox_key")).toBe("fixture-key")
-        expect(setter).toHaveBeenCalledWith("sandbox_key=fixture-key; Path=/monitor/; Secure; SameSite=Strict")
-        clearKey()
-        setter.mockRestore()
-    })
-    it("shows rejected key", async () => {
-        mockFetch(response({ error: "wrong key" }, 401))
-        render(<Login onLogin={vi.fn()} />)
-        fireEvent.change(screen.getByLabelText("API key"), { target: { value: "bad" } })
-        fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
-        expect(await screen.findByText("wrong key")).toBeVisible()
+        await waitFor(() => expect(success).toHaveBeenCalledWith({ username: "admin" }))
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/auth/login",
+            expect.objectContaining({
+                method: "POST",
+                credentials: "same-origin",
+                body: JSON.stringify({ username: "admin", password: "fixture-password" }),
+            }),
+        )
         expect(sessionStorage.getItem("sandbox_key")).toBeNull()
+    })
+    it("shows rejected credentials", async () => {
+        mockFetch(response({ detail: "Invalid credentials" }, 401))
+        render(<Login onLogin={vi.fn()} />)
+        fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } })
+        fireEvent.change(screen.getByLabelText("Password"), { target: { value: "bad" } })
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+        expect(await screen.findByText("Invalid credentials")).toBeVisible()
     })
 })
 it("renders and filters sessions", () => {
@@ -134,11 +137,11 @@ it("renders report and handles old monitor", async () => {
     expect(await screen.findByText("Old usage report")).toBeVisible()
 })
 it("chooses file viewers", () => {
-    const result = render(<FilePreview url="/monitor/image.png" name="image.png" size={12} />)
-    expect(screen.getByRole("img")).toHaveAttribute("src", "/monitor/image.png")
-    result.rerender(<FilePreview url="/monitor/video.mp4" name="video.mp4" size={12} />)
+    const result = render(<FilePreview url="/api/monitor/image.png" name="image.png" size={12} />)
+    expect(screen.getByRole("img")).toHaveAttribute("src", "/api/monitor/image.png")
+    result.rerender(<FilePreview url="/api/monitor/video.mp4" name="video.mp4" size={12} />)
     expect(result.container.querySelector("video")).toHaveAttribute("preload", "metadata")
-    result.rerender(<FilePreview url="/monitor/file.pdf" name="file.pdf" size={12} />)
+    result.rerender(<FilePreview url="/api/monitor/file.pdf" name="file.pdf" size={12} />)
     expect(screen.getByRole("link")).toHaveAttribute("target", "_blank")
     expect(fileKind("README.md", 999)).toBe("markdown")
     expect(fileKind("README.md", 1000001)).toBe("download")
@@ -158,7 +161,7 @@ describe("session tabs", () => {
                 "fetch",
                 vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
                     const path = String(input)
-                    if (path.startsWith("/monitor/usage/session/")) return response(usage)
+                    if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
                     if (path.endsWith("/video"))
                         return response({
                             path,
@@ -166,7 +169,7 @@ describe("session tabs", () => {
                         })
                     if (path.endsWith("/session.json")) return response({ started: 100, last: 130, ended: 130 })
                     if (path.endsWith("/monitor.json")) return response({ for_last: 130, video: "done" })
-                    if (path.startsWith("/monitor/replay/"))
+                    if (path.startsWith("/api/monitor/replay/"))
                         return response({
                             session: "fixture",
                             events: [],
@@ -203,7 +206,7 @@ describe("session tabs", () => {
                 await waitFor(() =>
                     expect(view.container.querySelector("video")).toHaveAttribute(
                         "src",
-                        "/monitor/sessions/fixture/video/screen-t-fixture.mp4",
+                        "/api/monitor/sessions/fixture/video/screen-t-fixture.mp4",
                     ),
                 )
             } else {
@@ -218,15 +221,14 @@ describe("session deletion", () => {
         const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, options) => {
             const path = String(input)
             if (options?.method === "DELETE") return response({ deleted: session.id, tasks: [], bytes: 10 })
-            if (path === "/monitor/status") return response({ can_delete: canDelete })
-            if (path === "/monitor/sessions") return response([{ ...session, active }])
-            if (path.startsWith("/monitor/usage/session/")) return response(usage)
+            if (path === "/api/monitor/status") return response({ can_delete: canDelete })
+            if (path === "/api/monitor/sessions") return response([{ ...session, active }])
+            if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
             if (path.endsWith("/session.json")) return response({ started: 100, last: 130, ended: 130 })
             if (path.endsWith("/monitor.json")) return response({ for_last: 130, video: "none" })
             return response({ path, entries: [] })
         })
         vi.stubGlobal("fetch", fetch)
-        saveKey("fixture-key")
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         render(
             <QueryClientProvider client={client}>
@@ -268,8 +270,12 @@ describe("session deletion", () => {
         fireEvent.click(screen.getAllByRole("button", { name: "Delete session" }).at(-1)!)
         expect(await screen.findByText("Sessions list")).toBeVisible()
         expect(fetch).toHaveBeenCalledWith(
-            "/monitor/sessions/fixture",
-            expect.objectContaining({ method: "DELETE", headers: { Authorization: "Bearer fixture-key" } }),
+            "/api/monitor/sessions/fixture",
+            expect.objectContaining({
+                method: "DELETE",
+                credentials: "same-origin",
+                headers: { "X-Requested-With": "sandbox-admin" },
+            }),
         )
     })
 
@@ -285,7 +291,6 @@ describe("session deletion", () => {
                 }),
         )
         const notify = vi.spyOn(toast, "error")
-        saveKey("fixture-key")
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         render(
             <QueryClientProvider client={client}>
@@ -317,8 +322,8 @@ describe("session deletion", () => {
         notify.mockRestore()
         const calls = fetch.mock.calls.map(([path, options]) => [path, options?.method])
         expect(calls).toEqual([
-            ["/monitor/sessions/fixture", "DELETE"],
-            ["/monitor/sessions/second", "DELETE"],
+            ["/api/monitor/sessions/fixture", "DELETE"],
+            ["/api/monitor/sessions/second", "DELETE"],
         ])
     })
 })
@@ -326,12 +331,12 @@ describe("session deletion", () => {
 describe("session files", () => {
     function detail(empty = false) {
         const task = "t-20261130-100000-aaaa"
-        const base = "/monitor/workspace/fixture/" + task
+        const base = "/api/monitor/workspace/fixture/" + task
         const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
             const path = String(input)
-            if (path === "/monitor/status") return response({ can_delete: false })
-            if (path.startsWith("/monitor/usage/session/")) return response(usage)
-            if (path === "/monitor/sessions/fixture/workspace")
+            if (path === "/api/monitor/status") return response({ can_delete: false })
+            if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
+            if (path === "/api/monitor/sessions/fixture/workspace")
                 return response(
                     empty
                         ? []
@@ -343,7 +348,7 @@ describe("session files", () => {
             if (path === base) return response({ path, entries: [{ name: "out files", dir: true, size: null }] })
             if (path === base + "/out%20files")
                 return response({ path, entries: [{ name: "image #1.png", dir: false, size: 1024 }] })
-            if (path === "/monitor/workspace/fixture/session")
+            if (path === "/api/monitor/workspace/fixture/session")
                 return response({ path, entries: [{ name: "script.py", dir: false, size: 12 }] })
             return response({ path, entries: [] })
         })
@@ -366,7 +371,7 @@ describe("session files", () => {
         const tabs = screen.getAllByRole("tab")
         expect(tabs[tabs.findIndex((tab) => tab.textContent === "Output") + 1]).toHaveTextContent("Files")
         const header = screen.getByRole("link", { name: "Download session (.zip)" })
-        expect(header).toHaveAttribute("href", "/monitor/zip/fixture")
+        expect(header).toHaveAttribute("href", "/api/monitor/zip/fixture")
         expect(header).toHaveAttribute("download", "session-fixture.zip")
         fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 })
         expect(await screen.findByText(task)).toBeVisible()
@@ -375,13 +380,13 @@ describe("session files", () => {
         expect(screen.getByText("12 B · 1 file")).toBeVisible()
         const rootLinks = screen.getAllByRole("link", { name: "Download .zip" })
         expect(rootLinks.map((link) => link.getAttribute("href"))).toEqual([
-            "/monitor/zip/fixture/" + task,
-            "/monitor/zip/fixture/session",
+            "/api/monitor/zip/fixture/" + task,
+            "/api/monitor/zip/fixture/session",
         ])
         const folder = await screen.findByRole("button", { name: "out files" })
         expect(screen.getByRole("link", { name: "Download out files .zip" })).toHaveAttribute(
             "href",
-            "/monitor/zip/fixture/" + task + "/out%20files",
+            "/api/monitor/zip/fixture/" + task + "/out%20files",
         )
         fireEvent.click(folder)
         const file = await screen.findByRole("link", { name: "Download image #1.png" })
@@ -394,7 +399,7 @@ describe("session files", () => {
         )
         expect(await screen.findByRole("link", { name: "Download script.py" })).toHaveAttribute(
             "href",
-            "/monitor/workspace/fixture/session/script.py",
+            "/api/monitor/workspace/fixture/session/script.py",
         )
     })
 
@@ -403,4 +408,45 @@ describe("session files", () => {
         fireEvent.mouseDown(screen.getByRole("tab", { name: "Files" }), { button: 0 })
         expect(await screen.findByText("No workspace files for this session.")).toBeVisible()
     })
+})
+
+it("shows users and keys for a signed-in administrator", async () => {
+    vi.stubGlobal(
+        "matchMedia",
+        vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    )
+    const { Layout } = await import("@/app/Layout")
+    mockFetch(response({ recording: { headless: true }, store: { free_gb: 20 }, sources: {}, now: 0 }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+        <QueryClientProvider client={client}>
+            <MemoryRouter>
+                <Layout identity={{ username: "admin" }} />
+            </MemoryRouter>
+        </QueryClientProvider>,
+    )
+    expect(screen.getByRole("link", { name: "Users & keys" })).toHaveAttribute("href", "/api/admin/")
+    expect(screen.getByText("admin")).toBeVisible()
+})
+
+it("returns to login when the authenticated monitor rejects the session", async () => {
+    vi.stubGlobal(
+        "matchMedia",
+        vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    )
+    const { App } = await import("@/app/App")
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (path) => {
+        return path === "/api/auth/me" ? response({ username: "admin" }) : response({ detail: "Sign in required" }, 401)
+    })
+    vi.stubGlobal("fetch", fetch)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+        <QueryClientProvider client={client}>
+            <MemoryRouter>
+                <App />
+            </MemoryRouter>
+        </QueryClientProvider>,
+    )
+    expect(await screen.findByLabelText("Username")).toBeVisible()
+    expect(screen.getByText("Your session has expired. Sign in again.")).toBeVisible()
 })

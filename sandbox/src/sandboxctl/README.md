@@ -25,7 +25,9 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 - `init_settings`: merge deployment environment settings and explicit init options.
 - `proxy`: proxy build context, generated Compose service and migration.
 - `accounts`: login method selection and account application.
-- `keys`: API key changes and proxy reload.
+- `keys`: API key commands through the running backend, legacy file operations otherwise.
+- `api`: administration contexts, secret files and idempotent Compose migration.
+- `admin`: deployment owner password recovery.
 - `connect`: client instructions and local certificate retrieval.
 - `lifecycle`: start, stop, status, logs, upgrade and removal.
 - `ownership`: check and migrate persistent owners, update the runtime tmpfs, and remove inaccessible files.
@@ -43,7 +45,7 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 The build subprocess receives `DOCKER_BUILDKIT=1`. The environment is captured in `main`;
 engine availability and remote resources are checked only when the chosen command needs them.
 Deployment settings come from `.env` and defaults; explicit init options override them.
-`SANDBOX_ADMIN_KEYS` defaults to `admin` and passes authorized deletion key names to the monitor; an empty value disables deletion.
+`SANDBOX_ADMIN_KEYS` defaults to `admin,admin-ui` and passes authorized deletion key names to the monitor; an empty value disables deletion.
 
 | Deployment setting | Default | Meaning |
 | --- | --- | --- |
@@ -65,14 +67,14 @@ When no settings file and no hostname/local option exist, init writes only the c
   uses that release's published CPU tag. An unchanged pinned release does not need pulling.
 - The deployment contains `.env`, Compose YAML, nginx configuration and `secrets/accounts.env`. Key-value
   edits preserve comments and order, append new keys, and leave unrelated values in place.
-- Clear API keys are kept in `secrets/api_keys` (mode 0600) and the nginx authorization map; its bind-mounted directory and file have modes 0755 and 0644,
+- Before API bootstrap, clear API keys are kept in `secrets/api_keys` (mode 0600); afterwards the database is authoritative and nginx receives the enabled MCP authorization map; its bind-mounted directory and file have modes 0755 and 0644,
   but the host parent `nginx/` is private (0700), allowing the configured proxy UID to read the mount
   even with a different host UID. The gateway
   receives digests. A launcher token is generated only if missing. `key sync` uses the environment key
   and rejects malformed names or values in the source key list before changing any of the files.
 - The deployment name is the Compose project name: duplicate names would share containers and volumes.
   Local deployments use loopback and a local CA; preferred ports are 443/80, falling back from 8443/8080.
-  Port probes tolerate unavailable IPv6 and unprivileged low ports. Monitor and proxy log directories are writable by the configured UID.
+  Port probes tolerate unavailable IPv6 and unprivileged low ports. Monitor and service log directories are writable by the configured UID.
   On a VPS, run `bash setup.sh root@VPS` (optionally `--env .env`), then `bash deploy.sh agent@VPS` by default, so the host user
   owns the files written by the image user.
 - Before Compose starts, a root one-off container of the selected image checks the top-level UID/GID of

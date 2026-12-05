@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation } from "react-router"
+import { toast } from "sonner"
 import {
     Activity,
     Archive,
@@ -23,7 +24,7 @@ import {
     SidebarProvider,
     SidebarTrigger,
 } from "@/components/ui/sidebar"
-import { api, clearKey } from "@/api/client"
+import { api, signOut, type Identity } from "@/api/client"
 import { ThemeSwitch } from "./Theme"
 import { duration } from "@/lib/format"
 import { Badge } from "@/components/ui/badge"
@@ -35,7 +36,7 @@ const nav = [
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
     { path: "/stats", label: "Stats", icon: ChartColumn },
 ]
-export function Layout() {
+export function Layout({ identity }: { identity: Identity }) {
     const { pathname } = useLocation()
     const status = useQuery({ queryKey: ["status"], queryFn: () => api.status(), refetchInterval: 10000 })
     const value = status.data
@@ -64,12 +65,23 @@ export function Layout() {
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
                         ))}
+                        <SidebarMenuItem>
+                            <SidebarMenuButton asChild>
+                                <a href="/api/admin/">
+                                    <ShieldCheck />
+                                    Users &amp; keys
+                                </a>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
                     </SidebarMenu>
                 </SidebarContent>
                 <SidebarFooter>
+                    <span className="px-2 text-sm">{identity.username}</span>
                     <SidebarMenu>
                         <SidebarMenuItem>
-                            <SidebarMenuButton onClick={() => clearKey()}>
+                            <SidebarMenuButton
+                                onClick={() => void signOut().catch(() => toast.error("Sign out failed. Try again."))}
+                            >
                                 <LogOut />
                                 Sign out
                             </SidebarMenuButton>

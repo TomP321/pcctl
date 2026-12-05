@@ -10,22 +10,19 @@ export default defineConfig({
     server: {
         proxy: process.env.SANDBOX_URL
             ? {
-                  "/monitor": {
+                  "/api": {
                       target: process.env.SANDBOX_URL,
                       secure: false,
                       changeOrigin: true,
-                      // Sandboxes older than the admin accept the key only as a header: lift it from the cookie.
                       configure: (proxy) =>
-                          proxy.on("proxyReq", (request) => {
-                              const key = /(?:^|;\s*)sandbox_key=([^;]+)/.exec(
-                                  request.getHeader("cookie")?.toString() ?? "",
-                              )
+                          proxy.on("proxyReq", (outgoing, incoming) => {
+                              const origin = incoming.headers.origin
                               if (
-                                  key &&
-                                  ["GET", "HEAD"].includes(request.method ?? "") &&
-                                  !request.getHeader("authorization")
-                              )
-                                  request.setHeader("authorization", `Bearer ${decodeURIComponent(key[1])}`)
+                                  origin === `http://${incoming.headers.host}` ||
+                                  origin === `https://${incoming.headers.host}`
+                              ) {
+                                  outgoing.setHeader("Origin", new URL(process.env.SANDBOX_URL!).origin)
+                              }
                           }),
                   },
               }

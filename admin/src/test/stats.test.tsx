@@ -191,13 +191,13 @@ describe("Stats", () => {
             "/sessions/session-cost",
             "/sessions/session-long",
         ])
-        expect(fetch).toHaveBeenCalledWith("/monitor/stats?since=30d", expect.anything())
+        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats?since=30d", expect.anything())
         fireEvent.change(screen.getByLabelText("Period"), { target: { value: "7d" } })
         expect(await screen.findByText("Average cost per session")).toBeVisible()
-        expect(fetch).toHaveBeenCalledWith("/monitor/stats?since=7d", expect.anything())
+        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats?since=7d", expect.anything())
         fireEvent.change(screen.getByLabelText("Period"), { target: { value: "" } })
         expect(await screen.findByText("Average cost per session")).toBeVisible()
-        expect(fetch).toHaveBeenCalledWith("/monitor/stats", expect.anything())
+        expect(fetch).toHaveBeenCalledWith("/api/monitor/stats", expect.anything())
     })
     it("renders the empty period state", async () => {
         statsView({

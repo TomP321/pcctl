@@ -1,6 +1,6 @@
 # Development tasks. `make check` is what CI runs. ruff and mypy: `pipx install ruff; pipx install mypy==1.18.2`, or any environment
 # that has them on the PATH.
-SHELL_SCRIPTS = scripts/install.sh scripts/setup.sh scripts/deploy.sh sandbox/image/bin/sandbox-run sandbox/image/bin/systemd-run sandbox/image/bin/codex
+SHELL_SCRIPTS = scripts/install.sh scripts/setup.sh scripts/deploy.sh sandbox/image/bin/sandbox-run sandbox/image/bin/systemd-run sandbox/image/bin/codex sandbox/src/sandboxctl/templates/api/docker-entrypoint.sh sandbox/src/sandboxctl/templates/nginx/watch-keys.sh
 
 .PHONY: check test test-ensure lint format types images sandboxctl
 check: lint types test
@@ -36,6 +36,7 @@ types:
 sandboxctl:
 	mkdir -p dist
 	python3 -c "import zipapp; zipapp.create_archive('sandbox/src', 'dist/sandboxctl', interpreter='/usr/bin/env python3', main='sandboxctl.__main__:entrypoint', filter=lambda p: '__pycache__' not in p.parts and p.suffix != '.pyc')"
+	python3 -c "import zipfile; from pathlib import Path; root=Path('sandbox/api'); archive=zipfile.ZipFile('dist/sandboxctl', 'a'); [archive.write(p, 'api-source/'+str(p.relative_to(root))) for p in root.rglob('*') if p.is_file() and not any(v.startswith('.') or v in ('tests', '__pycache__') for v in p.relative_to(root).parts)]; archive.close()"
 
 # Build and audit the four images locally (see sandbox/docs/build).
 images:
@@ -47,3 +48,11 @@ admin:
 	cd admin && npm run check && npm run build
 	rm -rf sandbox/src/sandboxctl/templates/nginx/admin
 	cp -R admin/dist sandbox/src/sandboxctl/templates/nginx/admin
+
+
+API_VENV ?= $(HOME)/.cache/pcctl-dev/api-venv
+.PHONY: api-check
+api-check:
+	cd sandbox/api && $(API_VENV)/bin/ruff format --check . && $(API_VENV)/bin/ruff check .
+	cd sandbox/api && $(API_VENV)/bin/mypy --strict sandboxapi
+	cd sandbox/api && $(API_VENV)/bin/python -m unittest discover -s tests

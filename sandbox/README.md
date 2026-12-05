@@ -1,8 +1,8 @@
 # Agent sandbox
 
-The browser admin at `https://<host>[:port]/admin/` reviews sessions, recordings and usage with the sandbox
-API key. Authorized admin keys can also delete inactive sessions. Its secure session cookie is accepted only
-for GET and HEAD on `/monitor/`.
+The browser admin at `https://<host>[:port]/admin/` reviews sessions, recordings and usage after
+username/password login. Administrators can delete inactive sessions and manage program keys. Media and
+downloads use the secure backend session cookie through `/api/monitor/`.
 
 [![CI](https://github.com/TomP321/pcctl/actions/workflows/ci.yml/badge.svg)](https://github.com/TomP321/pcctl/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/TomP321/pcctl)](https://github.com/TomP321/pcctl/releases/latest) [![Docker pulls](https://img.shields.io/docker/pulls/tomp32/agent-sandbox)](https://hub.docker.com/r/tomp32/agent-sandbox) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 

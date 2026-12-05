@@ -30,7 +30,7 @@ def cmd_connect(configuration: Configuration, args: ConnectOptions) -> int:
     label = env.get("SANDBOX_NAME", "sandbox")
     if not args.show:
         out(f"export SANDBOX_API_KEY=...   # the key '{name}': sandboxctl key {shlex.quote(args.dir)} list --show\n")
-    out(f"Read-only admin: {base}/admin/\n")
+    out(f"Admin: {base}/admin/\n")
     out("Claude Code:")
     out(f'  claude mcp add --transport http {label} {base}/mcp --header "Authorization: Bearer {key}"\n')
     out("Codex (reads the key from the environment):")

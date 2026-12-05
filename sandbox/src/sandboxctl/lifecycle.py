@@ -7,6 +7,7 @@ import shlex
 import time
 from pathlib import Path
 
+from .api import migrate_api
 from .common import CliError, ask, interactive, out
 from .configuration import Configuration, host_identity
 from .connect import base_url
@@ -25,6 +26,7 @@ def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
     if not (d / "compose.yaml").is_file():
         raise CliError(f"{d} is not initialized: run sandboxctl init {d}")
     migrate_proxy(configuration, d)
+    migrate_api(d)
     plan = check_ownership(configuration, d)
     if plan.runtime is not None or any(
         path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")
@@ -140,7 +142,7 @@ def cmd_start(configuration: Configuration, args: DirectoryOptions) -> int:
     out(
         f"Reach it at {base_url(read_env(deployment))}/mcp   (key: sandboxctl key {shlex.quote(args.dir)} list --show;   "
         f"check it: sandboxctl test {shlex.quote(args.dir)})\n"
-        f"Read-only admin: {base_url(read_env(deployment))}/admin/"
+        f"Admin: {base_url(read_env(deployment))}/admin/"
     )
     return 0
 
@@ -190,7 +192,7 @@ def cmd_upgrade(configuration: Configuration, args: UpgradeOptions) -> int:
     pinned = IMAGE_TAG.fullmatch(new.rpartition(":")[2])
     if new == old and pinned and pinned.group("version"):
         out(f"Already on {old}.")
-        if migrate_proxy(configuration, d):
+        if migrate_proxy(configuration, d) | migrate_api(d):
             return 0 if start(configuration, d) else 1
         return 0
     out(f"{old} -> {new}")
@@ -228,7 +230,10 @@ def cmd_remove(configuration: Configuration, args: RemoveOptions) -> int:
     ).stdout.split()
     if nets:
         engine_capture(discover_engine(configuration), "network", "rm", *nets)
-    engine_capture(discover_engine(configuration), "image", "rm", f"{name}-nginx")
+    images = [f"{name}-nginx"]
+    if (d / "docker/api/Dockerfile").exists():
+        images.extend((f"{name}-api", f"{name}-postgres"))
+    engine_capture(discover_engine(configuration), "image", "rm", *images)
     remove_directory(configuration, d, env.get("SANDBOX_IMAGE", ""))
     out(f"Sandbox '{name}' removed: containers, volumes and {d}.")
     return 0

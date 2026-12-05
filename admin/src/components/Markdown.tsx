@@ -8,7 +8,7 @@ export function Markdown({ text, base }: { text: string; base: string }) {
                 urlTransform={(url) => {
                     try {
                         const target = new URL(url, new URL(base, location.origin))
-                        return target.origin === location.origin && target.pathname.startsWith("/monitor/")
+                        return target.origin === location.origin && target.pathname.startsWith("/api/monitor/")
                             ? target.pathname + target.search + target.hash
                             : ""
                     } catch {

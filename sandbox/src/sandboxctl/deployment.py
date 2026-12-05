@@ -93,6 +93,20 @@ def keys_path(state: Deployment) -> Path:
 
 def read_keys(state: Deployment, *, validate: bool = False) -> dict[str, ApiKey]:
     """Read the named deployment API keys."""
+    map_path = state.path / "nginx/keys/api_keys.map"
+    if map_path.is_file():
+        lines = map_path.read_text(encoding="utf-8").splitlines()
+        if lines and lines[0] == "# Written by sandboxapi: do not edit.":
+            keys = {}
+            for line in lines[1:]:
+                if not line or line.startswith("#"):
+                    continue
+                match = re.fullmatch(r'"([A-Za-z0-9_-]+)" "([A-Za-z0-9_.-]+)";', line)
+                if validate and match is None:
+                    raise CliError(f"{map_path}: invalid API key record")
+                if match and match.group(2) != "admin-ui":
+                    keys[match.group(2)] = ApiKey(match.group(2), match.group(1))
+            return keys
     keys = {}
     try:
         with keys_path(state).open(encoding="utf-8") as f:
@@ -112,8 +126,27 @@ def read_keys(state: Deployment, *, validate: bool = False) -> dict[str, ApiKey]
     return keys
 
 
+def preserve_restrictions(state: Deployment, keys: dict[str, ApiKey]) -> None:
+    """Retain published IP rules during legacy offline file operations."""
+    path = state.path / "nginx/keys/restrictions.conf"
+    if not path.exists():
+        return
+    contents = path.read_text(encoding="utf-8")
+    if not contents.startswith("# Written by sandboxapi:"):
+        return
+    entries = [
+        f"    ~^{re.escape(name)}$ 1;\n" for name in sorted(keys) if f"    ~^{re.escape(name)}$ " not in contents
+    ]
+    if entries:
+        for suffix in ("a", "b"):
+            marker = f"map $sandbox_client_{suffix} $sandbox_allowed_{suffix} {{\n    default 0;\n"
+            contents = contents.replace(marker, marker + "".join(entries), 1)
+        write_file(path, contents)
+
+
 def write_keys(state: Deployment, keys: dict[str, ApiKey]) -> None:
     """Write the deployment key files."""
+    preserve_restrictions(state, keys)
     write_file(
         keys_path(state),
         "# name:key, managed by `sandboxctl key`. These keys open the sandbox: keep them private.\n"
@@ -210,13 +243,15 @@ def write_env(state: Deployment, settings: DeploymentSettings, limits: dict[str,
     """Render the deployment environment file."""
     env = {**settings.environment(), **limits}
     if (state.path / ".env").exists():
+        if "SANDBOX_ADMIN_KEYS" not in read_env(state):
+            env["SANDBOX_ADMIN_KEYS"] = "admin,admin-ui"
         edit_env(state, env)
         return
     write_file(
         state.path / ".env",
         "# Written by sandboxctl init: settings of this deployment (no secrets here).\n"
         + "".join(f"{k}={v}\n" for k, v in env.items())
-        + "SANDBOX_ADMIN_KEYS=admin\n",
+        + "SANDBOX_ADMIN_KEYS=admin,admin-ui\n",
     )
 
 

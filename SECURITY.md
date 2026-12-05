@@ -16,6 +16,20 @@ public issue for it. You get an answer within a week.
 | Docker | only the `launcher` holds the Docker socket, on a network agents cannot reach | [`sandbox-launcher`](sandbox/image/lib/sandboxd/launcher/docker.py) |
 | The image | built from a list, audited for credentials and identities before every push; releases carry a build attestation | [docs/build](sandbox/docs/build/README.md) |
 
+## Administration authentication
+
+Administrative users have Argon2 password hashes. The API signs expiring browser identifiers
+with a file-mounted secret; server-side sessions are revoked at logout, password changes and
+user disable. Cookies are HttpOnly, Secure and SameSite=Strict. Monitor deletion and JSON logout
+require an explicit CSRF header; SQLAdmin form mutations check the browser origin. Failed logins
+are delayed and temporarily locked per username. The API and database are not published directly.
+
+Program keys are separate from browser sessions and scoped to MCP or the versioned API. Optional
+network restrictions are evaluated at nginx ingress and by the API using the proxy-resolved client
+address. The gateway and monitor receive only the digest projection. The database and nginx
+map contain usable program keys and must remain private to deployment administrators. Admin
+mutations and login events are recorded in the database audit table.
+
 ## What it does not protect
 
 - **The host's kernel.** These are Docker containers: they share the kernel with the host, and agents are root

@@ -74,6 +74,13 @@ class LoginOptions(argparse.Namespace):
     status: bool
 
 
+class AdminOptions(argparse.Namespace):
+    """Arguments for administration commands."""
+
+    dir: str
+    reset: bool
+
+
 class KeyOptions(argparse.Namespace):
     """Arguments for the key commands."""
 

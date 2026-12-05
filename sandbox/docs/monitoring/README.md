@@ -37,12 +37,13 @@ DELETE /monitor/sessions/<id>             permanently delete an inactive session
 
 Same address and API key as the sandbox. `&format=json` where it makes sense.
 
-Open `https://<host>[:port]/admin/` to review this record and, with an admin key, delete inactive sessions. The API key is
-kept in tab-local session storage; the secure session cookie is accepted only for `/monitor/` so media and
-downloads work without putting the key in a URL. Non-GET/HEAD requests require an explicit API key header. The admin falls back to the text usage report on older images.
+Open `https://<host>[:port]/admin/` and sign in with the administrator username and password.
+The browser uses a Secure, HttpOnly session cookie; media and downloads use `/api/monitor/`, which
+streams from the monitor using the protected internal key. Browser DELETE requests require the
+CSRF header. Program clients still use `/monitor/` with an API-key header, not a cookie.
 
 The comma-separated `SANDBOX_ADMIN_KEYS` setting names the keys that can delete sessions (default
-`admin`). Status returns `can_delete` for the current key and each session listing entry has an `active`
+`admin,admin-ui`). Status returns `can_delete` for the current key and each session listing entry has an `active`
 flag. DELETE requires header authentication and a UUID session ID. It returns 200 with
 `{"deleted":"<id>","tasks":[...],"bytes":N}`, 400 for an invalid ID or unsafe path, 403 for an
 unauthorized key, 404 for missing or deleted sessions, and 409 for an active session.

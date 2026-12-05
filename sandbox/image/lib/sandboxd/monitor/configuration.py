@@ -84,6 +84,6 @@ class Config:
             keys_file=env.get("PCCTL_GATEWAY_KEYS"),
             gateway_key=env.get("PCCTL_GATEWAY_KEY") or "",
             admin_keys=frozenset(
-                key.strip() for key in env.get("SANDBOX_ADMIN_KEYS", "admin").split(",") if key.strip()
+                key.strip() for key in env.get("SANDBOX_ADMIN_KEYS", "admin,admin-ui").split(",") if key.strip()
             ),
         )

@@ -22,6 +22,9 @@ PROXY_FILES = (
     "routes/sandbox.conf",
     "routes/monitor.conf",
     "routes/admin.conf",
+    "routes/api.conf",
+    "watch-keys.sh",
+    "README.md",
     "logrotate",
 )
 

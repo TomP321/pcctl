@@ -11,7 +11,9 @@ The cases add no flags (`public`), `--local --https-port 9443 --http-port 9080`
 (`local`), `--cuda --headless` (`cuda`), `--gpu` (`gpu`) or `--gpu` with a
 fake engine reporting `nvidia.com/gpu=all` for `info` (`cdi`).
 Only deterministic settings and configuration files are stored here; key files
-and their permissions are checked separately.
+and their permissions are checked separately. The deployment cases now also hold the API and Postgres service
+Dockerfiles, logrotate files and dispatcher, alongside the nginx API route and key watcher; backend sources
+are copied from sandbox/api rather than duplicated in the fixtures.
 
 
 ## Image service contracts (Stage 2)

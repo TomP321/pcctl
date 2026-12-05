@@ -1,10 +1,11 @@
 # Deploying
 
-The proxy serves the browser admin at `https://<host>[:port]/admin/`. Sign in with the sandbox API key to review
-records and, with a permitted admin key, delete inactive sessions;
-the secure session cookie is accepted only on `/monitor/`, never on MCP or the gateway file routes.
-The static bundle comes with sandboxctl and is refreshed on init, start and upgrade. The admin uses a strict
-content security policy; recorded HTML opens in a sandboxed browser origin, separate from the admin key.
+The proxy serves the browser admin at `https://<host>[:port]/admin/`. Sign in as `admin` with the
+initial password printed by init. The **Users & keys** link opens the SQLAdmin views at `/api/admin/`,
+where administrators create users, manage program keys and inspect administrative audit events.
+Program keys are not browser login credentials. The admin uses a signed, revocable session cookie;
+monitor downloads and media go through `/api/monitor/`. Recorded HTML opens in an isolated browser
+origin. The static bundle and API build context are refreshed on init, start and upgrade.
 
 [Quick start](../../README.md) · [guides](../README.md)
 
@@ -58,7 +59,11 @@ Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 | `compose.yaml`, `.env` | the services and their settings (no secrets) |
 | `docker/nginx/` | the pinned nginx-certbot image build context, base configuration, server template, routes and log rotation |
 | `log/nginx/`, `log/letsencrypt/` | reverse proxy and certificate logs |
-| `secrets/api_keys` | the sandbox's API keys, in clear, mode 600 |
+| `secrets/api_keys` | legacy initial API keys, in clear, mode 600 |
+| `docker/api/`, `docker/postgres/` | administration and PostgreSQL build contexts |
+| `secrets/postgres_password`, `secrets/api_secret`, `secrets/admin_password` | random file-mounted secrets, mode 600 |
+| `log/api/`, `log/postgres/` | rotated service logs |
+| `postgres-data` (volume) | users, keys, sessions and administrative audit |
 | `secrets/accounts.env` | the agents' accounts, mode 600 |
 | `records/` | the monitor's copies: journal, program starts, usage, tokens, videos |
 | `sessions/` | one folder per MCP session |
@@ -113,21 +118,45 @@ sandboxctl login DIR --status
 
 The agents inside can read the login they use: give a sandbox an account you accept to lend them.
 
-## API keys
+## Administration and API keys
 
 ```
-sandboxctl key DIR add laptop [--rotate]      sandboxctl key DIR list [--show]      sandboxctl key DIR revoke laptop
+sandboxctl admin DIR password
+sandboxctl admin DIR password --reset
+sandboxctl key DIR add laptop [--rotate]
+sandboxctl key DIR list [--show]
+sandboxctl key DIR revoke laptop
 ```
 
-A request carries the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`. nginx checks it; the gateway
-checks it again against SHA-256 digests, so agents inside cannot read the keys. To choose the key yourself:
-`export SANDBOX_API_KEY=...` before `init` (later: `sandboxctl key DIR sync`).
+Run init and start as the configured deployment account (matching its UID/GID), or as root, so
+the containers can read the mode-600 secret files without weakening permissions. PostgreSQL 18 uses SCRAM-SHA-256 and is never published outside the Compose network. The API runs
+Alembic migrations before serving requests. The owner can reset the recovery administrator using the
+management role while the API runs. The password file records the initial or last CLI-reset password;
+a password changed in the views is not copied back into that file.
 
-## Admin permissions (`.env`, then `sandboxctl start DIR`)
+Keys are accepted as `Authorization: Bearer <key>` or `X-API-Key: <key>`. The database is authoritative
+after the first API startup, which imports the legacy keys. Keys with `mcp` scope are published to nginx
+and the gateway digest file. The proxy enforces optional IP or CIDR lists and reloads changes within
+seconds. Disabled and revoked keys are removed; `api` scope authorizes versioned API endpoints such as
+`GET /api/v1/sessions`. The admin UI's internal key cannot be modified. View-created keys are displayed
+in full only at creation. The owner CLI retains `list --show` for program setup.
 
-`SANDBOX_ADMIN_KEYS=admin` is a comma-separated list of API key names permitted to permanently delete
-inactive recorded sessions. Other keys can review records but cannot delete them. The default is the
-`admin` key created by init; an empty list disables deletion.
+When the service is running, sandboxctl key operations use the management role. Without a running API,
+the legacy file operations remain available, but after database bootstrap the database wins when the
+API starts again. Use the running service for permanent key changes. `SANDBOX_API_KEY` can select the
+initial key before init; later use `sandboxctl key DIR sync` while the API is running.
+
+Existing deployments: `sandboxctl upgrade DIR` or `sandboxctl start DIR` installs missing contexts,
+services, secrets and log directories, keeping the old Compose file as `compose.yaml.before-api`.
+No existing database or secret is reset by upgrade. The API's OpenAPI documentation is available at
+`/api/docs` to signed-in administrators.
+
+### Admin permissions
+
+`SANDBOX_ADMIN_KEYS=admin,admin-ui` is the default comma-separated list of MCP key names permitted to
+delete inactive sessions. Browser requests use the protected internal `admin-ui` key; removing it from
+this setting disables session deletion from the browser. An empty list disables all deletion.
+See the [backend guide](../../api/README.md) for settings and internals.
 
 ## Limits (`.env`, then `sandboxctl start DIR`)
 

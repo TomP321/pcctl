@@ -9,7 +9,7 @@ RUN mkdir -p /etc/letsencrypt /etc/local_ca /etc/nginx/routes-enabled \
     /var/cache/nginx /var/lib/letsencrypt /var/log/letsencrypt /var/log/nginx /var/www/letsencrypt && \
     chown -R "$SANDBOX_USER:$SANDBOX_GROUP" /etc/letsencrypt /etc/local_ca /etc/nginx \
     /var/cache/nginx /var/lib/letsencrypt /var/log/letsencrypt /var/log/nginx /var/www/letsencrypt
-RUN sed -i 's/^exec "\$@"/crond\nexec "$@"/' /docker-entrypoint.sh && \
+RUN sed -i 's|^exec "\$@"|crond\n/usr/local/bin/watch-keys.sh \&\nexec "$@"|' /docker-entrypoint.sh && \
     mv /etc/crontabs/root "/etc/crontabs/$SANDBOX_USER" && \
     chown root:root "/etc/crontabs/$SANDBOX_USER" && chmod 644 "/etc/crontabs/$SANDBOX_USER"
 COPY logrotate /etc/logrotate.d/nginx
@@ -20,4 +20,6 @@ COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} nginx.conf /etc/nginx/nginx.conf
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} nginx.conf.template /etc/nginx/templates/nginx.conf.template
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} routes/ /etc/nginx/routes-enabled/
 COPY --chown=${SANDBOX_USER}:${SANDBOX_GROUP} admin/ /usr/share/nginx/admin/
+COPY watch-keys.sh /usr/local/bin/watch-keys.sh
+RUN chmod 755 /usr/local/bin/watch-keys.sh
 USER ${SANDBOX_USER}:${SANDBOX_GROUP}

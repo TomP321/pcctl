@@ -37,7 +37,7 @@ services:
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-monitor"]
     environment:
       PCCTL_GATEWAY_KEYS: /etc/sandbox/keys/api_keys
-      SANDBOX_ADMIN_KEYS: ${SANDBOX_ADMIN_KEYS-admin}
+      SANDBOX_ADMIN_KEYS: ${SANDBOX_ADMIN_KEYS-admin,admin-ui}
       SANDBOX_MONITOR_KEEP_GB: ${SANDBOX_MONITOR_KEEP_GB:-50}
       SANDBOX_MONITOR_SESSIONS: /var/lib/sandbox-sessions
       TZ: ${TZ:-UTC}
@@ -54,7 +54,7 @@ services:
       timeout: 5s
     expose:
       - "8766"
-    networks: [inside]
+    networks: [inside, default]
 
   # The only service that may talk to Docker: it starts one container per task and one per MCP session, from
   # the same image, with a fixed configuration (its own desktop, home and network; see sandbox-launcher), and
@@ -96,6 +96,62 @@ services:
       - "8767"
     networks: [inside]
 
+  postgres:
+    build:
+      context: ./docker/postgres
+      args:
+        SANDBOX_USER: ${SANDBOX_USER:-agent}
+        SANDBOX_GROUP: ${SANDBOX_GROUP:-agent}
+        SANDBOX_UID: ${SANDBOX_UID:-10001}
+        SANDBOX_GID: ${SANDBOX_GID:-10001}
+    image: ${SANDBOX_NAME:-sandbox}-postgres
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sandbox
+      POSTGRES_DB: sandbox
+      POSTGRES_PASSWORD_FILE: /run/sandbox/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./log/postgres:/var/log/postgresql
+      - ./secrets/postgres_password:/run/sandbox/postgres_password:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "sandbox", "-d", "sandbox"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ./docker/api
+      args:
+        SANDBOX_USER: ${SANDBOX_USER:-agent}
+        SANDBOX_GROUP: ${SANDBOX_GROUP:-agent}
+        SANDBOX_UID: ${SANDBOX_UID:-10001}
+        SANDBOX_GID: ${SANDBOX_GID:-10001}
+    image: ${SANDBOX_NAME:-sandbox}-api
+    pull_policy: build
+    restart: unless-stopped
+    command: ["api"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./secrets/postgres_password:/run/sandbox/postgres_password:ro
+      - ./secrets/api_secret:/run/sandbox/api_secret:ro
+      - ./secrets/admin_password:/run/sandbox/admin_password:ro
+      - ./secrets/api_keys:/run/sandbox/legacy_keys:ro
+      - ./secrets/gateway:/gateway
+      - ./nginx/keys:/nginx
+      - ./log/api:/var/log/api
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   proxy:
     build:
       context: ./docker/nginx
@@ -107,7 +163,7 @@ services:
     image: ${SANDBOX_NAME:-sandbox}-nginx
     pull_policy: build                  # built here from docker/nginx, never pulled
     restart: unless-stopped
-    depends_on: [sandbox, monitor]
+    depends_on: [sandbox, monitor, api]
     environment:
       CERTBOT_EMAIL: ${CERTBOT_EMAIL}
       STAGING: ${NGINX_STAGING:-0}
@@ -123,9 +179,10 @@ services:
       - ./nginx/keys:/etc/nginx/sandbox_keys:ro
       - ./log/nginx:/var/log/nginx
       - ./log/letsencrypt:/var/log/letsencrypt
-    networks: [inside]
+    networks: [inside, default]
 
 volumes:
+  postgres-data:
   home:
   tasks:                                # the tasks' folders
   workers:                              # the homes of the tasks' containers

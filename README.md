@@ -53,7 +53,7 @@ Agents get the same features as the MCP server `pc`. `pcctl --help` lists everyt
 
 ## The sandbox
 
-Review the sandbox’s audit record in its browser [admin](admin/README.md) at `/admin/`, using its API key. Authorized admin keys can also delete inactive recorded sessions.
+Review the sandbox’s audit record in its browser [admin](admin/README.md) at `/admin/`, using an administrative username and password. Administrators can manage program keys and delete inactive recorded sessions.
 
 The same as a Docker machine for agents, with its own commands ([sandbox/](sandbox/README.md)):
 

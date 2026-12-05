@@ -9,7 +9,7 @@ from pathlib import Path
 from .common import CliError, out
 from .configuration import Configuration
 from .deployment import KEY_RE, NAME_RE, ApiKey, deployment_from_dir, new_key, read_env, read_keys, write_keys
-from .engine import discover_engine, engine_capture
+from .engine import compose, discover_engine, engine_capture
 from .options import KeyOptions
 
 
@@ -33,6 +33,29 @@ def cmd_key(configuration: Configuration, args: KeyOptions) -> int:
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
     read_env(deployment)
+    if (d / "docker/api/Dockerfile").is_file() and args.name and args.name.lower() == "admin-ui":
+        raise CliError("admin-ui is reserved for the administration service")
+    if (d / "docker/api/Dockerfile").is_file() and (
+        shutil.which("docker") or shutil.which("podman") or configuration.environ.get("SANDBOX_DOCKER")
+    ):
+        running = compose(configuration, d, "ps", "--status", "running", "--services", "api")
+        if running.returncode == 0 and "api" in running.stdout.split():
+            command = ["exec", "-T", "api", "docker-entrypoint.sh", "manage", "key", args.action]
+            if args.name:
+                command.append(args.name)
+            value = args.value
+            if args.action == "sync":
+                value = configuration.environ.get("SANDBOX_API_KEY")
+                if not value:
+                    out("SANDBOX_API_KEY is not set: nothing to do.")
+                    return 0
+            if value:
+                command.extend(["--value", value])
+            if args.rotate:
+                command.append("--rotate")
+            if args.show:
+                command.append("--show")
+            return compose(configuration, d, *command, interactive_io=True)
     keys = read_keys(deployment, validate=args.action == "sync")
     if args.action == "sync":
         value = (configuration.environ.get("SANDBOX_API_KEY") or "").strip()

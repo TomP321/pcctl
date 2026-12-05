@@ -1,0 +1,12 @@
+/var/log/postgresql/postgres.log {
+    weekly
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 600 @SANDBOX_USER@ @SANDBOX_GROUP@
+    rotate 12
+    postrotate
+        pg_ctl logrotate
+    endscript
+}

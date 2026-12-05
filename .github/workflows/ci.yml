@@ -85,3 +85,13 @@ jobs:
       - name: Logs
         if: failure()
         run: python3 dist/sandboxctl logs "$DIR" --tail 200
+
+  api:
+    name: API
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.14 .api-venv
+      - run: uv pip install --python .api-venv/bin/python -r sandbox/api/pyproject.toml ruff mypy
+      - run: make api-check API_VENV="$PWD/.api-venv"

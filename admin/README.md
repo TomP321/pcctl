@@ -1,8 +1,10 @@
 # Sandbox admin
 
-A React interface to review the sandbox monitor’s records and delete inactive sessions with an admin key. Open `https://<host>[:port]/admin/` and use the sandbox's
-API key. No data is embedded in the public static bundle. The key is held in tab-local session storage and
-a secure session cookie scoped to `/monitor/` for media and downloads.
+A React interface to review the sandbox monitor's records and delete inactive sessions.
+Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
+records are embedded in the bundle or stored in session storage. The backend sets a secure,
+HttpOnly session cookie. The sidebar displays the signed-in user, Sign out and a Users & keys
+link to SQLAdmin at `/api/admin/`.
 
 ## Sessions and statistics
 
@@ -21,7 +23,7 @@ estimated at API prices.
 
 ## Deleting sessions
 
-Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin`) can delete sessions. Open a session and
+Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin,admin-ui`) can delete sessions. Open a session and
 choose **Delete session**, or select inactive rows in the Sessions table and choose **Delete N sessions**.
 The confirmation lists the records removed and warns that deletion is permanent. The monitor retains the
 shared sandbox records and a deletion audit event. The monitor also removes exclusive task folders; launcher-owned session container homes remain read-only. Deleted
@@ -34,7 +36,7 @@ The Files tab lists each task folder and the session container’s `work/` direc
 Expand folders and files for previews or use the download links. Each root and subfolder has a ZIP
 download. The session header downloads a single ZIP with the recorded session under `record/` and
 workspace roots under `workspace/`. Downloads are ordinary browser links authenticated by the
-monitor cookie, not JavaScript blobs. The workspace is live and may change during downloads.
+backend session cookie, not JavaScript blobs. The workspace is live and may change during downloads.
 Symlinks, special files and multiply-linked regular files are excluded.
 
 ## Session replay
@@ -55,15 +57,14 @@ npm ci
 SANDBOX_URL=https://localhost:8443 npm run dev
 ```
 
-Open the Vite address under `/admin/`. The development proxy forwards `/monitor/` to the given sandbox
-with certificate verification disabled for local test certificates, and sends the key from the cookie as
-`Authorization` only for GET and HEAD, so images and videos also load from a sandbox older than the admin. Production uses the
-sandbox's HTTPS proxy.
+Open the Vite address under `/admin/`. The development proxy forwards `/api/` to the
+given sandbox with certificate verification disabled for local test certificates. Production
+uses the sandbox's HTTPS proxy. Media and download links point to `/api/monitor/`.
 
 ## Structure and conventions
 
 - `src/main.tsx`: router, query cache, tooltip and notification providers.
-- `src/app/`: session-key guard, navigation, theme and status.
+- `src/app/`: browser session guard, navigation, theme and status.
 - `src/api/`: the typed monitor client and wire types. All requests go through this module.
 - `src/features/`: session list, session detail, login, journal, commands, recordings, usage and stats.
 - `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.

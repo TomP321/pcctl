@@ -3,11 +3,13 @@
 ## Unreleased
 
 Added
+- FastAPI and PostgreSQL administration services with Argon2 users, revocable sessions, scoped program keys, IP restrictions, SQLAdmin security views and administrative audit.
+- Deployment owner password recovery and versioned API session listing; init, start and upgrade install the service contexts and secrets.
 - Admin Stats page with completed-session cost, model and duration statistics, daily costs and rankings; URL-persisted session sorting by start, duration, cost and calls.
 - Session workspace browsing and streamed file, folder and whole-session ZIP downloads in the admin; deletion also removes exclusive task folders.
 - Authorized deletion of inactive sessions individually or in bulk from the admin, with persistent deletion records and audit events.
 - Synchronized session replay in the admin, with a screen video timeline, seekable filtered audit events and a read-only replay endpoint.
-- Browser admin at `/admin/` using the sandbox API key, with session records, journal,
+- Browser admin at `/admin/` using username and password, with session records, journal,
   commands, files, media and usage. The monitor adds session usage JSON, cached duration, cost and run
   identities to the session listing, and optional reasoning effort in token records.
 - `benchmark/`: the ten jobs of `sandboxctl test` done by the default models (Claude Code with Opus 5.5,
