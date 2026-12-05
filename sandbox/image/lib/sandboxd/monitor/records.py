@@ -9,6 +9,7 @@ from pathlib import Path
 from ..common import Document, documents
 from ..records import SessionRecord, TaskState
 from .configuration import (
+    BUSY_MAX,
     TASK_ID,
 )
 from .context import Monitor
@@ -122,10 +123,25 @@ def session_tasks(state: Monitor, d: str, *, include_workspace: bool = False) ->
     return [t for t in referenced_tasks(Path(d)) if t not in excluded if any((root / t).is_dir() for root in roots)]
 
 
+def busy_now(meta: SessionRecord, now: float) -> bool:
+    """Tell whether a call of the session may still be running.
+
+    Args:
+        meta: The session's record.
+        now: The current time.
+
+    Returns:
+        True while a call is counted and the session neither ended nor stayed busy longer than any call can.
+    """
+    # a gateway stopped in the middle of a call never lowers the count
+    since = meta.busy_since or meta.last or meta.started or now
+    return bool(meta.busy) and not meta.ended and now - since < BUSY_MAX
+
+
 def session_active(state: Monitor, folder: Path, meta: SessionRecord) -> bool:
     """Check busy calls and live task or session containers."""
     tasks = session_tasks(state, str(folder))
     own = "s-" + folder.name
     if any((Path(root) / own).is_dir() for root in (state.config.workers_src, state.config.workers_store)):
         tasks.append(own)
-    return bool(meta.busy or any(not worker_state(state, task).removed for task in tasks))
+    return busy_now(meta, time.time()) or any(not worker_state(state, task).removed for task in tasks)

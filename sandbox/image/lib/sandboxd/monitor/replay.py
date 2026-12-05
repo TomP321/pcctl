@@ -11,7 +11,7 @@ from ..common import Document, documents
 from ..records import SessionRecord
 from .configuration import TASK_ID
 from .context import Monitor, say
-from .records import session_tasks, stored_lines, worker_state
+from .records import busy_now, session_tasks, stored_lines, worker_state
 from .session_media import video_segments
 from .session_usage import UsageWindow, windows
 
@@ -189,7 +189,7 @@ def replay(state: Monitor, folder: Path) -> Document:
     except (OSError, ValueError):
         video_last = last
     report_windows = windows(state, meta, sid, video_last, tasks)
-    if not meta.ended and (meta.busy or any(not worker_state(state, task).removed for task in tasks)):
+    if not meta.ended and (busy_now(meta, time.time()) or any(not worker_state(state, task).removed for task in tasks)):
         last = max(last, time.time())
     event_windows = windows(state, meta, sid, last, tasks)
     if not any(window.task is None for window in event_windows):

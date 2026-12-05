@@ -1253,8 +1253,12 @@ class SessionDeletionTest(unittest.TestCase):
         self.assertFalse(self.request("/monitor/status", "GET", admin=False)[1]["can_delete"])
         self.assertTrue(self.request("/monitor/status", "GET")[1]["can_delete"])
         meta = json.loads((self.source / "session.json").read_text())
-        (self.source / "session.json").write_text(json.dumps(meta | {"busy": 1}))
+        (self.source / "session.json").write_text(json.dumps(meta | {"busy": 1, "busy_since": time.time()}))
         self.assertEqual(self.request()[0], 409)
+        # a call left counted by a gateway stopped hours ago does not keep the session active
+        stale = meta | {"busy": 1, "busy_since": time.time() - 4 * 3600}
+        (self.source / "session.json").write_text(json.dumps(stale))
+        self.assertFalse(self.request("/monitor/sessions", "GET")[1][0]["active"])
         (self.source / "session.json").write_text(json.dumps(meta))
         launcher_file = self.launcher / (FIXTURE_TASK + ".json")
         worker = json.loads(launcher_file.read_text())

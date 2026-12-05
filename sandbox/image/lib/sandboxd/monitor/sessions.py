@@ -20,7 +20,7 @@ from .deletions import deleted_machines
 from .limits import limits_summary
 from .models import VideoState
 from .prices import current_prices
-from .records import session_tasks, stored_lines, worker_state
+from .records import busy_now, session_tasks, stored_lines, worker_state
 from .repricing import reprice_sessions
 from .session_delete import retry_deletions
 from .session_media import terminal
@@ -119,7 +119,7 @@ def maybe_complete(state: Sessions, folder: Path) -> None:
     last = meta.ended or meta.last or meta.started
     if not last or time.time() - last < state.monitor.config.session_quiet:
         return
-    if meta.busy and not meta.ended and time.time() - (meta.busy_since or last) < BUSY_MAX:
+    if busy_now(meta, time.time()):
         return
     tids = session_tasks(state.monitor, d)
     alive = [t for t in tids if not worker_state(state.monitor, t).removed]
