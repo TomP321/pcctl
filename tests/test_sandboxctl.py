@@ -665,8 +665,8 @@ class OwnershipMigrationTest(unittest.TestCase):
 
         identity = HostIdentity("worker", "workers", 12001, 12002)
         for owners, changes in (
-            (["12001:12002"] * 4, ()),
-            (["12001:12002", "10001:10001", "12001:12002", "10001:10001"], ("/etc/local_ca", "/var/log/letsencrypt")),
+            (["12001:12002"] * 2, ()),
+            (["#16 naming to fixture-nginx", "#16 DONE 0.3s", "12001:12002", "10001:10001"], ("/etc/local_ca",)),
         ):
             calls = []
 
@@ -970,7 +970,7 @@ class ProxyEnvTest(unittest.TestCase):
                 ownership,
                 "compose",
                 side_effect=[
-                    subprocess.CompletedProcess([], 0, "0:0\n0:0\n10001:10001\n10001:10001\n", ""),
+                    subprocess.CompletedProcess([], 0, "0:0\n0:0\n", ""),
                     completed,
                     0,
                 ],

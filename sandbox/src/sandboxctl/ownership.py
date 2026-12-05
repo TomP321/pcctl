@@ -167,10 +167,12 @@ def output_directory(path: Path, identity: HostIdentity) -> None:
 
 def migrate_proxy_ownership(configuration: Configuration, d: Path, identity: HostIdentity) -> None:
     """Transfer only proxy trees whose numeric owners differ."""
-    paths = ("/etc/letsencrypt", "/etc/local_ca", "/var/log/nginx", "/var/log/letsencrypt")
+    # the log folders are host folders made by init, owned like records/: only the volumes move
+    paths = ("/etc/letsencrypt", "/etc/local_ca")
     command = ("run", "--rm", "--no-deps", "-T", "--user", "root", "--entrypoint")
     result = compose(configuration, d, *command, "stat", "proxy", "-c", "%u:%g", *paths)
-    owners = result.stdout.splitlines()
+    # the first run builds the proxy image and its progress shares stdout with the owners
+    owners = [line for line in result.stdout.splitlines() if OWNER.fullmatch(line)][-len(paths) :]
     if result.returncode != 0 or len(owners) != len(paths) or not all(OWNER.fullmatch(o) for o in owners):
         raise CliError(f"cannot check proxy ownership in {d}: {result.stderr.strip() or 'unexpected owner report'}")
     changed = tuple(path for path, current in zip(paths, owners) if current != identity.owner)
