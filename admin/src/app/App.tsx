@@ -8,6 +8,7 @@ import { SessionDetail } from "@/features/session/Session"
 import { Trace } from "@/features/journal/Trace"
 import { Commands } from "@/features/commands/Commands"
 import { Recordings } from "@/features/recordings/Recordings"
+import { Stats } from "@/features/stats/Stats"
 import { Usage } from "@/features/usage/Usage"
 import { Layout } from "./Layout"
 import { EmptyState } from "@/components/states"
@@ -43,6 +44,7 @@ export function App() {
                 <Route path="commands" element={<Commands />} />
                 <Route path="recordings" element={<Recordings />} />
                 <Route path="usage" element={<Usage />} />
+                <Route path="stats" element={<Stats />} />
                 <Route path="*" element={<EmptyState>Page not found.</EmptyState>} />
             </Route>
         </Routes>

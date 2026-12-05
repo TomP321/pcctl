@@ -23,6 +23,8 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `tokens`: token aggregation and estimated API costs.
 - `usage`: resource usage aggregation and text reports.
 - `session_usage`: shared session/task report intervals and JSON usage summaries.
+- `stats_records`: typed cached usage and legacy start snapshots.
+- `stats`: completed session aggregation, rankings and modification-time cache.
 - `sessions`: mirror session directories and complete them.
 - `session_media`: terminal recordings, shared watch segment selection and screen video assembly.
 - `replay`: session journal, program starts, client calls and video time maps.
@@ -103,8 +105,25 @@ External paths retain their spelling for the historical literal prefix checks in
   metadata to catch activity not yet mirrored. `GET /monitor/status` returns the caller’s `can_delete` flag,
   and session listings include `active`. `DELETE /monitor/sessions/<id>` returns the ID, task IDs and bytes;
   other paths still reject DELETE. The proxy only accepts cookie credentials for GET and HEAD.
+- `GET /monitor/stats?since=<when>` reports completed usage snapshots, using the normal period parser
+  and filtering by session start. Without a period, `since` is null and all dates are included.
+  A generated `log/usage.json` is the completion snapshot; a session can be completed again if it
+  resumes. If newer session metadata shows resumed activity, its stale report is excluded until completion. Older sessions with a completion marker (`monitor.json`) or explicit end but without a usable
+  usage cache count only in `sessions_without_usage`. No usage is recomputed. Parsed snapshots and
+  fallback metadata are memoized by folder and nanosecond mtime, under a dedicated statistics lock.
+  The next request drops cached entries for deleted or vanished folders.
+  `sessions` counts usable reports; overall duration, requests and tokens come from their totals.
+  Costs sum known run prices even when a session's cached total price is null. Per-model groups
+  use (harness, model); per-model and per-harness session counts are distinct within that group.
+  Average cost per session divides known cost by that group's session count; overall average duration
+  divides the sum of session spans by session count, while model average duration divides the sum of
+  run durations by run count. Empty means and shares are zero. Model `efforts` counts runs per effort
+  (missing effort is `unknown`); `cost_unknown_runs` counts null prices and `share_of_cost` is a
+  fraction of the overall known cost. Models are ordered by decreasing cost then run count.
+  Days use local time (`TZ`) and the session start date, not the date of individual requests.
+  Both rankings contain at most ten sessions, by known cost or full duration, with distinct known model names.
 - HTTP endpoints and formats remain those of the existing monitor API: status, log, exec, events, usage,
-  limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>` and `/monitor/replay/<id>`. Sort journal operations by start time, not append time; a long
+  limits, agents, recordings and sessions, plus `/monitor/usage/session/<id>`, `/monitor/replay/<id>` and `/monitor/stats`. Sort journal operations by start time, not append time; a long
   operation is written when it ends. The HTTP handler is built on the real gateway base at runtime;
   the typed handler describes its overrides without inheriting stub implementations at runtime. Unlike the
   launcher token API, it reuses the gateway digest-key loading/reload, file/range responses and errors.

@@ -849,6 +849,7 @@ def fixture_snapshot(root, monitor, tail, videos, agents, workers, sessions, han
         "/monitor/usage/agents",
         "/monitor/usage/agents?by=model&format=json",
         "/monitor/sessions",
+        "/monitor/stats",
         "/monitor/usage/session/" + FIXTURE_SID,
         "/monitor/usage/session/missing",
         "/monitor/replay/" + FIXTURE_SID,
@@ -1519,3 +1520,230 @@ class WorkspaceTest(unittest.TestCase):
         with self.archive(self.zip) as archive:
             self.assertNotIn("record/linked", archive.namelist())
             self.assertNotIn("record/fifo", archive.namelist())
+
+
+class StatsTest(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.monitor = Monitor(Config.from_env(fixture_home(self.root)))
+        self.sessions = Path(self.monitor.config.sessions)
+
+    def session(self, sid, started, duration, runs=None, *, completed=True):
+        from datetime import datetime
+
+        from sandboxd.monitor.session_usage import totals
+
+        folder = self.sessions / sid
+        (folder / "log").mkdir(parents=True, exist_ok=True)
+        start = datetime.fromisoformat(started).timestamp()
+        (folder / "session.json").write_text(json.dumps({"started": start, "last": start + duration}))
+        if completed:
+            (folder / "monitor.json").write_text(json.dumps({"for_last": start + duration, "video": "none"}))
+        if runs is not None:
+            (folder / "log/usage.json").write_text(
+                json.dumps({"started": started, "duration_s": duration, "total": totals(runs, duration), "runs": runs})
+            )
+        return folder
+
+    def run_usage(self, harness, model, effort, cost, duration, requests=1):
+        return {
+            "harness": harness,
+            "model": model,
+            "effort": effort,
+            "cost_usd": cost,
+            "duration_s": duration,
+            "requests": requests,
+            "tokens": {"input": requests * 10, "cache_read": 1, "cache_write": 2, "output": 3},
+        }
+
+    def fixture(self):
+        self.session(
+            "first",
+            "2026-12-03T23:30:00+00:00",
+            200,
+            [
+                self.run_usage("codex", "model-a", "high", 2, 60, 2),
+                self.run_usage("codex", "model-a", None, 1, 30),
+                self.run_usage("claude-code", "model-b", None, None, 100, 3),
+            ],
+        )
+        self.session("second", "2026-12-05T12:00:00+00:00", 400, [self.run_usage("codex", "model-a", "high", 3, 120)])
+        self.session("legacy", "2026-12-04T12:00:00+00:00", 100)
+        self.session("active", "2026-12-05T12:00:00+00:00", 100, completed=False)
+        self.session(
+            "deleted", "2026-12-05T12:00:00+00:00", 600, [self.run_usage("codex", "deleted-model", None, 100, 500)]
+        )
+        from sandboxd.monitor.deletions import Deletion
+
+        self.monitor.deleted["deleted"] = Deletion((), "fixture", 0)
+
+    def test_aggregation_period_and_local_days(self):
+        from unittest.mock import patch
+        from sandboxd.monitor.stats import session_stats
+
+        self.fixture()
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, {"TZ": "Europe/Rome"}):
+            time.tzset()
+            report = session_stats(self.monitor, None, None)
+            self.assertEqual(report["sessions"], 2)
+            self.assertEqual(report["sessions_without_usage"], 1)
+            self.assertEqual(
+                report["total"],
+                {
+                    "cost_usd": 6,
+                    "duration_s": 600,
+                    "requests": 7,
+                    "tokens": {"input": 70, "cache_read": 4, "cache_write": 8, "output": 12},
+                    "avg_cost_per_session": 3,
+                    "avg_duration_s": 300,
+                },
+            )
+            a, b = report["models"]
+            self.assertEqual(
+                a,
+                {
+                    "harness": "codex",
+                    "model": "model-a",
+                    "sessions": 2,
+                    "runs": 3,
+                    "requests": 4,
+                    "tokens": {"input": 40, "cache_read": 3, "cache_write": 6, "output": 9},
+                    "cost_usd": 6,
+                    "avg_cost_per_session": 3,
+                    "avg_duration_s": 70,
+                    "efforts": {"high": 2, "unknown": 1},
+                    "share_of_cost": 1,
+                    "cost_unknown_runs": 0,
+                },
+            )
+            self.assertEqual(b["cost_unknown_runs"], 1)
+            self.assertEqual(b["cost_usd"], 0)
+            self.assertEqual(b["sessions"], 1)
+            self.assertEqual(
+                report["harnesses"][0],
+                {
+                    "harness": "codex",
+                    "sessions": 2,
+                    "runs": 3,
+                    "cost_usd": 6,
+                    "avg_cost_per_session": 3,
+                },
+            )
+            self.assertEqual(
+                report["days"],
+                [
+                    {"date": "2026-12-04", "sessions": 1, "cost_usd": 3, "duration_s": 200},
+                    {"date": "2026-12-05", "sessions": 1, "cost_usd": 3, "duration_s": 400},
+                ],
+            )
+            self.assertEqual(report["top_sessions"]["by_cost"][0]["models"], ["model-a", "model-b"])
+            self.assertEqual(report["top_sessions"]["by_duration"][0]["id"], "second")
+            since = self.monitor.journal.parse_when("2026-12-05")
+            recent = session_stats(self.monitor, since, "2026-12-05")
+            self.assertEqual(recent["sessions"], 1)
+            self.assertEqual(recent["sessions_without_usage"], 0)
+            self.assertEqual(recent["total"]["avg_duration_s"], 400)
+            self.assertEqual(recent["since"], "2026-12-05")
+        time.tzset()
+
+    def test_cache_refresh_and_deleted_pruning(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from sandboxd.monitor.stats import session_stats
+        from sandboxd.monitor.deletions import Deletion
+
+        self.fixture()
+        original = Path.read_text
+        reads = []
+
+        def read_text(path, *args, **kwargs):
+            reads.append(path)
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", read_text):
+            first = session_stats(self.monitor, None, None)
+            reads.clear()
+            self.assertEqual(session_stats(self.monitor, None, None), first)
+            self.assertEqual(reads, [])
+            path = self.sessions / "first/log/usage.json"
+            doc = json.loads(original(path))
+            doc["runs"][0]["cost_usd"] = 4
+            before = path.stat()
+            path.write_text(json.dumps(doc))
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+            self.assertEqual(session_stats(self.monitor, None, None)["total"]["cost_usd"], 8)
+            self.assertEqual(reads, [path])
+            self.monitor.deleted["first"] = Deletion((), "fixture", 0)
+            self.assertEqual(session_stats(self.monitor, None, None)["sessions"], 1)
+            self.assertNotIn(self.sessions / "first", self.monitor.stats_cache)
+
+    def test_rankings_capped_and_empty_period(self):
+        from sandboxd.monitor.stats import session_stats
+
+        for n in range(12):
+            self.session(
+                f"session-{n}",
+                "2026-12-05T12:00:00+00:00",
+                100 - n,
+                [self.run_usage("codex", "model", None, n, 1)],
+            )
+        report = session_stats(self.monitor, None, None)
+        self.assertEqual(
+            [r["id"] for r in report["top_sessions"]["by_cost"]], [f"session-{n}" for n in range(11, 1, -1)]
+        )
+        self.assertEqual([r["id"] for r in report["top_sessions"]["by_duration"]], [f"session-{n}" for n in range(10)])
+        self.assertEqual(report["sessions"], 12)
+        empty = session_stats(self.monitor, self.monitor.journal.parse_when("2026-12-06"), "2026-12-06")
+        self.assertEqual(empty["sessions"], 0)
+        self.assertEqual(empty["total"]["avg_cost_per_session"], 0)
+        self.assertEqual(empty["models"], [])
+        self.assertEqual(empty["days"], [])
+
+    def test_resumed_session_waits_for_next_report_and_corrupt_cache_is_skipped(self):
+        from sandboxd.monitor.stats import session_stats
+
+        self.fixture()
+        folder = self.sessions / "first"
+        meta_path = folder / "session.json"
+        usage_path = folder / "log/usage.json"
+        meta = json.loads(meta_path.read_text())
+        usage = json.loads(usage_path.read_text())
+        self.assertEqual(session_stats(self.monitor, None, None)["sessions"], 2)
+        meta["busy"] = 1
+        meta_path.write_text(json.dumps(meta))
+        mtime = usage_path.stat().st_mtime_ns + 1_000_000_000
+        os.utime(meta_path, ns=(mtime, mtime))
+        self.assertEqual(session_stats(self.monitor, None, None)["sessions"], 1)
+        meta.update(busy=0, last=meta["last"] + 10)
+        meta_path.write_text(json.dumps(meta))
+        os.utime(meta_path, ns=(mtime + 1, mtime + 1))
+        self.assertEqual(session_stats(self.monitor, None, None)["sessions"], 1)
+        usage["total"]["duration_s"] += 10
+        usage_path.write_text(json.dumps(usage))
+        os.utime(usage_path, ns=(mtime + 2, mtime + 2))
+        self.assertEqual(session_stats(self.monitor, None, None)["sessions"], 2)
+        usage_path.write_text("{")
+        os.utime(usage_path, ns=(mtime + 3, mtime + 3))
+        report = session_stats(self.monitor, None, None)
+        self.assertEqual(report["sessions"], 1)
+        self.assertEqual(report["sessions_without_usage"], 2)
+
+    def test_http_period_and_authentication(self):
+        from unittest.mock import patch
+        from sandboxd.monitor.http import make_handler
+        from pcctl import gateway
+
+        self.fixture()
+        handler = make_handler(self.monitor, gateway.Gateway({"fixture-key-00000000001": "fixture"}))
+        with patch("time.time", return_value=1796515200):
+            for period in ("7d", "30d"):
+                raw = monitor_raw(handler, "/monitor/stats?since=" + period)
+                self.assertTrue(raw.startswith(b"HTTP/1.1 200 OK"))
+                report = json.loads(raw.split(b"\r\n\r\n", 1)[1])
+                self.assertEqual(report["since"], period)
+                self.assertEqual(report["sessions"], 2)
+        self.assertTrue(monitor_raw(handler, "/monitor/stats?since=bad").startswith(b"HTTP/1.1 400"))
+        self.assertTrue(monitor_raw(handler, "/monitor/stats", key=False).startswith(b"HTTP/1.1 401"))

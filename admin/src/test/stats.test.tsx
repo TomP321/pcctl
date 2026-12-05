@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter, useLocation, useNavigate } from "react-router"
+import type { ModelStats, Session, StatsReport } from "@/api/types"
+import { SessionsTable } from "@/features/sessions/Sessions"
+import { Stats } from "@/features/stats/Stats"
+
+function LocationProbe() {
+    const { search } = useLocation()
+    const navigate = useNavigate()
+    return (
+        <>
+            <output aria-label="Query">{search}</output>
+            <button onClick={() => void navigate(-1)}>Back</button>
+        </>
+    )
+}
+
+const base: Session = {
+    id: "fixture",
+    active: false,
+    client: "fixture",
+    key: null,
+    started: "2026-12-04T12:00:00Z",
+    last: null,
+    video: false,
+    calls: 5,
+}
+const sessions: Session[] = [
+    { ...base, id: "first", client: "first", duration_s: 300, cost_usd: 0.5 },
+    {
+        ...base,
+        id: "second",
+        client: "second",
+        started: "2026-12-05T12:00:00Z",
+        duration_s: 100,
+        cost_usd: 2,
+        calls: 10,
+    },
+    { ...base, id: "missing", client: "missing", started: null, calls: null },
+]
+
+function sessionOrder() {
+    return screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getByRole("checkbox").getAttribute("aria-label"))
+}
+
+describe("session sorting", () => {
+    function view(path = "/") {
+        render(
+            <MemoryRouter initialEntries={[path]}>
+                <LocationProbe />
+                <SessionsTable sessions={sessions} canDelete />
+            </MemoryRouter>,
+        )
+    }
+    const first = "Select session first",
+        second = "Select session second",
+        missing = "Select session missing"
+    it("defaults to newest first, toggles sort directions, keeps missing last and remembers history", () => {
+        view("/?other=preserved")
+        expect(sessionOrder()).toEqual([second, first, missing])
+        expect(screen.getByRole("columnheader", { name: "Started" })).toHaveAttribute("aria-sort", "descending")
+        fireEvent.click(screen.getByRole("checkbox", { name: first }))
+        fireEvent.click(screen.getByRole("button", { name: "Duration" }))
+        expect(sessionOrder()).toEqual([first, second, missing])
+        expect(screen.getByLabelText("Query")).toHaveTextContent("?other=preserved&sort=duration&dir=desc")
+        expect(screen.getByRole("checkbox", { name: first })).toBeChecked()
+        fireEvent.click(screen.getByRole("button", { name: "Duration" }))
+        expect(sessionOrder()).toEqual([second, first, missing])
+        expect(screen.getByRole("columnheader", { name: "Duration" })).toHaveAttribute("aria-sort", "ascending")
+        fireEvent.click(screen.getByRole("button", { name: "Back" }))
+        expect(sessionOrder()).toEqual([first, second, missing])
+        expect(screen.getByRole("columnheader", { name: "Duration" })).toHaveAttribute("aria-sort", "descending")
+        fireEvent.change(screen.getByLabelText("Filter sessions"), { target: { value: "first" } })
+        expect(sessionOrder()).toEqual([first])
+        expect(screen.getByRole("checkbox", { name: first })).toBeChecked()
+    })
+    it("restores a URL sort and sorts cost, calls and started in either direction", () => {
+        view("/?sort=cost&dir=asc")
+        expect(sessionOrder()).toEqual([first, second, missing])
+        fireEvent.click(screen.getByRole("button", { name: "Cost" }))
+        expect(sessionOrder()).toEqual([second, first, missing])
+        expect(screen.getByLabelText("Query")).toHaveTextContent("?sort=cost&dir=desc")
+        fireEvent.click(screen.getByRole("button", { name: "Calls" }))
+        expect(sessionOrder()).toEqual([second, first, missing])
+        fireEvent.click(screen.getByRole("button", { name: "Calls" }))
+        expect(sessionOrder()).toEqual([first, second, missing])
+        fireEvent.click(screen.getByRole("button", { name: "Started" }))
+        expect(sessionOrder()).toEqual([second, first, missing])
+        fireEvent.click(screen.getByRole("button", { name: "Started" }))
+        expect(sessionOrder()).toEqual([first, second, missing])
+    })
+})
+
+const tokens = { input: 100, cache_read: 20, cache_write: 0, output: 50 }
+const model: ModelStats = {
+    harness: "codex",
+    model: "model-a",
+    sessions: 2,
+    runs: 3,
+    requests: 8,
+    tokens,
+    cost_usd: 6,
+    avg_cost_per_session: 3,
+    avg_duration_s: 75,
+    efforts: { high: 2, unknown: 1 },
+    share_of_cost: 0.75,
+    cost_unknown_runs: 1,
+}
+const stats: StatsReport = {
+    since: "30d",
+    sessions: 4,
+    sessions_without_usage: 2,
+    total: {
+        cost_usd: 8,
+        duration_s: 1000,
+        requests: 20,
+        tokens: { ...tokens, input: 1000 },
+        avg_cost_per_session: 2,
+        avg_duration_s: 250,
+    },
+    models: [
+        {
+            ...model,
+            harness: "claude-code",
+            model: "model-b",
+            cost_usd: 2,
+            avg_cost_per_session: 1,
+            share_of_cost: 0.25,
+        },
+        model,
+    ],
+    harnesses: [],
+    days: [{ date: "2026-12-04", sessions: 4, cost_usd: 8, duration_s: 1000 }],
+    top_sessions: {
+        by_cost: [
+            { id: "session-cost", started: "2026-12-04T12:00:00Z", cost_usd: 6, duration_s: 100, models: ["model-a"] },
+        ],
+        by_duration: [
+            { id: "session-long", started: "2026-12-04T12:00:00Z", cost_usd: 2, duration_s: 400, models: ["model-b"] },
+        ],
+    },
+}
+
+function statsView(report: StatsReport) {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(report)))
+    vi.stubGlobal("fetch", fetch)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+        <QueryClientProvider client={client}>
+            <MemoryRouter>
+                <Stats />
+            </MemoryRouter>
+        </QueryClientProvider>,
+    )
+    return fetch
+}
+
+describe("Stats", () => {
+    it("renders KPIs, model rankings, formatted averages, chart and links; changes period", async () => {
+        const fetch = statsView(stats)
+        expect(await screen.findByText("Average cost per session")).toBeVisible()
+        for (const [label, value] of [
+            ["Sessions", "4"],
+            ["Total cost", "$8.00"],
+            ["Average cost per session", "$2.00"],
+            ["Average duration", "4 min 10 s"],
+            ["Total tokens", "1.1 K"],
+        ]) {
+            const card = screen.getByText(label, { selector: "p" }).parentElement!
+            expect(within(card).getByText(value)).toBeVisible()
+        }
+        const rows = screen.getAllByRole("row")
+        expect(rows[1]).toHaveTextContent("model-a")
+        expect(rows[2]).toHaveTextContent("model-b")
+        expect(rows[1]).toHaveTextContent("$3.00")
+        expect(rows[1]).toHaveTextContent("1 min 15 s")
+        expect(rows[1]).toHaveTextContent("75.0%")
+        expect(rows[1]).toHaveTextContent("high (2), unknown (1)")
+        expect(rows[1]).toHaveTextContent("1 unpriced")
+        fireEvent.click(screen.getByRole("button", { name: "Cost" }))
+        expect(screen.getAllByRole("row")[1]).toHaveTextContent("model-b")
+        expect(screen.getByRole("columnheader", { name: "Cost" })).toHaveAttribute("aria-sort", "ascending")
+        expect(screen.getByText(/2 sessions have no cached usage report/)).toBeVisible()
+        expect(screen.getByLabelText("2026-12-04: $8.00, 4 sessions")).toBeVisible()
+        expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+            "/sessions/session-cost",
+            "/sessions/session-long",
+        ])
+        expect(fetch).toHaveBeenCalledWith("/monitor/stats?since=30d", expect.anything())
+        fireEvent.change(screen.getByLabelText("Period"), { target: { value: "7d" } })
+        expect(await screen.findByText("Average cost per session")).toBeVisible()
+        expect(fetch).toHaveBeenCalledWith("/monitor/stats?since=7d", expect.anything())
+        fireEvent.change(screen.getByLabelText("Period"), { target: { value: "" } })
+        expect(await screen.findByText("Average cost per session")).toBeVisible()
+        expect(fetch).toHaveBeenCalledWith("/monitor/stats", expect.anything())
+    })
+    it("renders the empty period state", async () => {
+        statsView({
+            ...stats,
+            sessions: 0,
+            sessions_without_usage: 0,
+            models: [],
+            days: [],
+            total: {
+                cost_usd: 0,
+                duration_s: 0,
+                requests: 0,
+                tokens: { input: 0, cache_read: 0, cache_write: 0, output: 0 },
+                avg_cost_per_session: 0,
+                avg_duration_s: 0,
+            },
+            top_sessions: { by_cost: [], by_duration: [] },
+        })
+        expect(await screen.findByText("No completed sessions with usage in this period.")).toBeVisible()
+    })
+})

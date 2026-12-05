@@ -7,6 +7,7 @@ import type {
     Session,
     SessionUsage,
     Status,
+    StatsReport,
     JournalEntry,
     ExecEntry,
     SessionReplay,
@@ -85,6 +86,8 @@ export function childPath(parent: string, entry: Entry) {
 }
 export const api = {
     status: (key?: string) => json<Status>("/monitor/status", key),
+    stats: (since: string) =>
+        json<StatsReport>(since ? "/monitor/stats?" + new URLSearchParams({ since }) : "/monitor/stats"),
     sessions: () => json<Session[]>("/monitor/sessions"),
     deleteSession: async (id: string) =>
         (await request("/monitor/sessions/" + encodeURIComponent(id), undefined, "DELETE")).json() as Promise<{

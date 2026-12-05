@@ -9,7 +9,7 @@ export interface Session {
     key: string | null
     started: string | null
     last: string | null
-    calls: number
+    calls: number | null
     video: boolean
     active?: boolean
     duration_s?: number | null
@@ -157,4 +157,48 @@ export type WorkspaceRoot = {
     path: string
     size: number
     files: number
+}
+
+export interface StatsGroup {
+    sessions: number
+    runs: number
+    cost_usd: number
+    avg_cost_per_session: number
+}
+export interface ModelStats extends StatsGroup {
+    harness: string
+    model: string | null
+    requests: number
+    tokens: Tokens
+    avg_duration_s: number
+    efforts: Record<string, number>
+    share_of_cost: number
+    cost_unknown_runs: number
+}
+export interface DayStats {
+    date: string
+    sessions: number
+    cost_usd: number
+    duration_s: number
+}
+export interface TopSession {
+    id: string
+    started: string
+    cost_usd: number
+    duration_s: number
+    models: string[]
+}
+export interface StatsReport {
+    since: string | null
+    sessions: number
+    sessions_without_usage: number
+    total: Omit<Total, "cost_usd"> & {
+        cost_usd: number
+        avg_cost_per_session: number
+        avg_duration_s: number
+    }
+    models: ModelStats[]
+    harnesses: (StatsGroup & { harness: string })[]
+    days: DayStats[]
+    top_sessions: { by_cost: TopSession[]; by_duration: TopSession[] }
 }

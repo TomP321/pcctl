@@ -25,6 +25,7 @@ GET /monitor/limits?since=1d            the subscription windows
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost
+GET /monitor/stats?since=30d            completed-session statistics by model, harness and day, and rankings
 GET /monitor/replay/<id>                 session video maps and time-ordered journal, program starts and client calls
 GET /monitor/sessions/<id>/workspace     workspace roots, sizes and file counts
 GET /monitor/workspace/<id>/<root>/<path> folder listing or file (byte ranges supported)
@@ -54,6 +55,18 @@ Session usage JSON uses the launcher task windows and model request records, wit
 Costs are estimated at API prices and are unknown when a model has no price. Codex effort comes from
 the rollout's `turn_context` or the configured `model_reasoning_effort`; Claude Code uses an explicit request effort or the configured
 `~/.claude/settings.json` effort level, otherwise unknown.
+
+Stats JSON returns the requested `since` period (relative periods such as `7d` and `30d`, an ISO date
+in the monitor's time zone, or null for all time), `sessions`, `sessions_without_usage`, `total`,
+`models`, `harnesses`, `days` and `top_sessions` (`by_cost` and `by_duration`, up to ten each).
+Only completed cached usage reports enter the statistics; deleted sessions and older sessions without
+usage are excluded from totals and averages. A model is grouped by harness and model name; sessions
+are counted once per group even if several runs used that model. Costs sum the known run prices.
+The model rows report unknown price counts and effort frequencies. Average cost per session divides
+known cost by the number of distinct sessions in the group. Average duration is the average full session
+span overall and the average run duration for each model. Days group by session start in local monitor
+time. The Stats page offers a period selector, KPIs, sortable model columns, daily costs and rankings.
+The Sessions page supports sorting Started, Duration, Cost and Calls, preserving sort order in the URL.
 
 Replay JSON returns `session`, `videos` (file name, relative path, task ID or null, and segment maps)
 and `events` (Unix start time, duration in milliseconds, task, source, operation, agent, text, error,

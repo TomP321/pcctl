@@ -10,6 +10,7 @@ from ..common import Document
 from ..pcctl_api import GatewayAPI, JournalAPI, gateway, journal
 from .configuration import Config
 from .deletions import Deletion, load_deletions
+from .stats_records import CachedStart, CachedUsage
 
 
 @dataclass(init=False)
@@ -24,12 +25,18 @@ class Monitor:
     mirror_lock: threading.RLock
     deleted: dict[str, Deletion]
     known_machines: frozenset[str]
+    stats_lock: threading.Lock
+    stats_cache: dict[Path, CachedUsage]
+    stats_starts: dict[Path, CachedStart]
 
     def __init__(self, config: Config) -> None:
         self.config = config
         self.gateway = gateway(config.pcctl_root)
         self.journal = journal(config.pcctl_root)
         self.state_lock = threading.Lock()
+        self.stats_lock = threading.Lock()
+        self.stats_cache = {}
+        self.stats_starts = {}
         self.mirror_lock = threading.RLock()
         self.deleted = load_deletions(config)
         self.known_machines = frozenset()

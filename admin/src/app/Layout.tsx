@@ -1,6 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation } from "react-router"
-import { Activity, Archive, ChartNoAxesCombined, List, Terminal, Video, LogOut, ShieldCheck } from "lucide-react"
+import {
+    Activity,
+    Archive,
+    ChartNoAxesCombined,
+    ChartColumn,
+    List,
+    Terminal,
+    Video,
+    LogOut,
+    ShieldCheck,
+} from "lucide-react"
 import {
     Sidebar,
     SidebarContent,
@@ -23,6 +33,7 @@ const nav = [
     { path: "/commands", label: "Commands", icon: Terminal },
     { path: "/recordings", label: "Recordings", icon: Video },
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
+    { path: "/stats", label: "Stats", icon: ChartColumn },
 ]
 export function Layout() {
     const { pathname } = useLocation()

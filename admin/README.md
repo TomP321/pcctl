@@ -4,6 +4,21 @@ A React interface to review the sandbox monitor’s records and delete inactive 
 API key. No data is embedded in the public static bundle. The key is held in tab-local session storage and
 a secure session cookie scoped to `/monitor/` for media and downloads.
 
+## Sessions and statistics
+
+Click the Started, Duration, Cost or Calls column header to sort the Sessions table, and click again
+to reverse it. Sessions without a value stay at the end. The `sort` and `dir` URL parameters preserve
+the order on reload and back navigation, independently of the filter and checkbox selection.
+
+Stats shows completed sessions with cached usage reports over 7 days, 30 days (default) or all time.
+It includes totals and averages, sortable model statistics, a daily cost chart (in the monitor's time
+zone), and links to the ten most expensive and ten longest sessions. Older completed sessions without
+a usable report are counted separately and do not enter any totals or averages. Average session
+duration uses the full session span; average model duration uses the model's runs. A model's average
+cost per session divides its known cost by the distinct sessions in which it ran. Runs with unknown
+prices contribute tokens, requests and duration, not cost; model rows flag their count. Costs are
+estimated at API prices.
+
 ## Deleting sessions
 
 Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin`) can delete sessions. Open a session and
@@ -50,7 +65,7 @@ sandbox's HTTPS proxy.
 - `src/main.tsx`: router, query cache, tooltip and notification providers.
 - `src/app/`: session-key guard, navigation, theme and status.
 - `src/api/`: the typed monitor client and wire types. All requests go through this module.
-- `src/features/`: session list, session detail, login, journal, commands, recordings and usage.
+- `src/features/`: session list, session detail, login, journal, commands, recordings, usage and stats.
 - `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.
 - `src/components/ui/`: shadcn/ui primitives, radix-nova style.
 - `src/lib/`: formatting and pure helpers.

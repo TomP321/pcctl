@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "react-router"
+import { Link, useNavigate, useSearchParams } from "react-router"
 import { api } from "@/api/client"
 import type { Session } from "@/api/types"
 import { Heading } from "@/app/heading"
@@ -12,14 +12,39 @@ import { date, duration, money } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { Trash2 } from "lucide-react"
 import { DeleteSessions } from "./DeleteSessions"
+import { SortHead } from "@/components/SortHead"
+import { compareValues, nextDirection, type SortValue } from "@/lib/sort"
+
+const sortValues = {
+    started: (session: Session): SortValue => (session.started ? Date.parse(session.started.replace(" ", "T")) : null),
+    duration: (session: Session): SortValue => session.duration_s,
+    cost: (session: Session): SortValue => session.cost_usd,
+    calls: (session: Session): SortValue => session.calls,
+}
+type SortKey = keyof typeof sortValues
+function sortKey(value: string | null): SortKey {
+    return value === "duration" || value === "cost" || value === "calls" ? value : "started"
+}
 export function SessionsTable({ sessions, canDelete = false }: { sessions: Session[]; canDelete?: boolean }) {
     const [filter, setFilter] = useState("")
     const navigate = useNavigate()
+    const [params, setParams] = useSearchParams()
+    const sort = sortKey(params.get("sort"))
+    const direction = params.get("dir") === "asc" ? "asc" : "desc"
+    function changeSort(key: SortKey) {
+        const next = new URLSearchParams(params)
+        next.set("sort", key)
+        next.set("dir", nextDirection(key === sort, direction))
+        setParams(next)
+    }
+    function sortable(key: SortKey, label: string) {
+        return <SortHead label={label} active={sort === key} direction={direction} onSort={() => changeSort(key)} />
+    }
     const [selected, setSelected] = useState<string[]>([])
     const [deleting, setDeleting] = useState<Session[] | null>(null)
     const rows = sessions
         .filter((s) => JSON.stringify(s).toLowerCase().includes(filter.toLowerCase()))
-        .sort((a, b) => (b.started ?? "").localeCompare(a.started ?? ""))
+        .sort((a, b) => compareValues(sortValues[sort](a), sortValues[sort](b), direction))
     const eligible = rows.filter((row) => row.active === false)
     const selectedRows = sessions.filter((row) => selected.includes(row.id) && row.active === false)
     const allSelected = eligible.length > 0 && eligible.every((row) => selected.includes(row.id))
@@ -75,17 +100,13 @@ export function SessionsTable({ sessions, canDelete = false }: { sessions: Sessi
                                         />
                                     </TableHead>
                                 )}
-                                {[
-                                    "Started",
-                                    "Duration",
-                                    "Client",
-                                    "Key",
-                                    "Calls",
-                                    "Harness / model / effort",
-                                    "Cost",
-                                ].map((h) => (
-                                    <TableHead key={h}>{h}</TableHead>
-                                ))}
+                                {sortable("started", "Started")}
+                                {sortable("duration", "Duration")}
+                                <TableHead>Client</TableHead>
+                                <TableHead>Key</TableHead>
+                                {sortable("calls", "Calls")}
+                                <TableHead>Harness / model / effort</TableHead>
+                                {sortable("cost", "Cost")}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -129,7 +150,7 @@ export function SessionsTable({ sessions, canDelete = false }: { sessions: Sessi
                                     <TableCell>{duration(s.duration_s)}</TableCell>
                                     <TableCell>{s.client ?? "—"}</TableCell>
                                     <TableCell>{s.key ?? "—"}</TableCell>
-                                    <TableCell>{s.calls}</TableCell>
+                                    <TableCell>{s.calls ?? "—"}</TableCell>
                                     <TableCell>
                                         <div className="flex flex-wrap gap-1">
                                             {s.runs?.map((r, i) => (

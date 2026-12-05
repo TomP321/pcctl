@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Admin Stats page with completed-session cost, model and duration statistics, daily costs and rankings; URL-persisted session sorting by start, duration, cost and calls.
 - Session workspace browsing and streamed file, folder and whole-session ZIP downloads in the admin; deletion also removes exclusive task folders.
 - Authorized deletion of inactive sessions individually or in bulk from the admin, with persistent deletion records and audit events.
 - Synchronized session replay in the admin, with a screen video timeline, seekable filtered audit events and a read-only replay endpoint.
