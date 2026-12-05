@@ -118,7 +118,7 @@ describe("login", () => {
 it("renders and filters sessions", () => {
     render(
         <MemoryRouter>
-            <SessionsTable sessions={[session]} />
+            <SessionsTable sessions={[session]} now={1796500000} />
         </MemoryRouter>,
     )
     expect(screen.getByText("client")).toBeVisible()
@@ -296,6 +296,7 @@ describe("session deletion", () => {
             <QueryClientProvider client={client}>
                 <MemoryRouter>
                     <SessionsTable
+                        now={1796500000}
                         canDelete
                         sessions={[
                             { ...session, active: false },

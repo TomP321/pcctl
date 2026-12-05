@@ -18,6 +18,10 @@ themselves. Both pages call `/api/admin/` with the session cookie and the CSRF h
 
 ## Sessions and statistics
 
+Above the Sessions table, All, 1 day, 1 week and 1 month keep the sessions started in that window (counted
+back from now), and the API key select keeps those opened with one key, listing the keys of the window with
+their count. Both stay in the address (`range`, `key`) with the sort.
+
 Click the Started, Duration, Cost or Calls column header to sort the Sessions table, and click again
 to reverse it. Sessions without a value stay at the end. The `sort` and `dir` URL parameters preserve
 the order on reload and back navigation, independently of the filter and checkbox selection.

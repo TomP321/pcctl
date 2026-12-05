@@ -12,6 +12,7 @@ import { date, duration, money } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { Trash2 } from "lucide-react"
 import { DeleteSessions } from "./DeleteSessions"
+import { inRange, keyCounts, rangeId, ranges } from "./filters"
 import { SortHead } from "@/components/SortHead"
 import { compareValues, nextDirection, type SortValue } from "@/lib/sort"
 
@@ -25,10 +26,28 @@ type SortKey = keyof typeof sortValues
 function sortKey(value: string | null): SortKey {
     return value === "duration" || value === "cost" || value === "calls" ? value : "started"
 }
-export function SessionsTable({ sessions, canDelete = false }: { sessions: Session[]; canDelete?: boolean }) {
+export function SessionsTable({
+    sessions,
+    now,
+    canDelete = false,
+}: {
+    sessions: Session[]
+    now: number
+    canDelete?: boolean
+}) {
     const [filter, setFilter] = useState("")
     const navigate = useNavigate()
     const [params, setParams] = useSearchParams()
+    const range = rangeId(params.get("range")),
+        keyName = params.get("key") ?? ""
+    function setParam(name: string, value: string) {
+        const next = new URLSearchParams(params)
+        if (value) next.set(name, value)
+        else next.delete(name)
+        setParams(next)
+    }
+    const recent = inRange(sessions, range, now),
+        keys = keyCounts(recent)
     const sort = sortKey(params.get("sort"))
     const direction = params.get("dir") === "asc" ? "asc" : "desc"
     function changeSort(key: SortKey) {
@@ -42,7 +61,8 @@ export function SessionsTable({ sessions, canDelete = false }: { sessions: Sessi
     }
     const [selected, setSelected] = useState<string[]>([])
     const [deleting, setDeleting] = useState<Session[] | null>(null)
-    const rows = sessions
+    const rows = recent
+        .filter((s) => !keyName || s.key === keyName)
         .filter((s) => JSON.stringify(s).toLowerCase().includes(filter.toLowerCase()))
         .sort((a, b) => compareValues(sortValues[sort](a), sortValues[sort](b), direction))
     const eligible = rows.filter((row) => row.active === false)
@@ -50,13 +70,44 @@ export function SessionsTable({ sessions, canDelete = false }: { sessions: Sessi
     const allSelected = eligible.length > 0 && eligible.every((row) => selected.includes(row.id))
     return (
         <div className="space-y-4">
-            <Input
-                className="max-w-sm"
-                aria-label="Filter sessions"
-                placeholder="Filter sessions…"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-            />
+            <div className="flex flex-wrap items-center gap-3">
+                <div role="group" aria-label="Started" className="inline-flex flex-wrap rounded-lg border p-0.5">
+                    {ranges.map((choice) => (
+                        <Button
+                            key={choice.id}
+                            size="sm"
+                            variant={range === choice.id ? "secondary" : "ghost"}
+                            aria-pressed={range === choice.id}
+                            onClick={() => setParam("range", choice.id === "all" ? "" : choice.id)}
+                        >
+                            {choice.label}
+                        </Button>
+                    ))}
+                </div>
+                <select
+                    className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+                    aria-label="API key"
+                    value={keyName}
+                    onChange={(event) => setParam("key", event.target.value)}
+                >
+                    <option value="">All keys</option>
+                    {keyName && !keys.some((key) => key.name === keyName) && (
+                        <option value={keyName}>{keyName} (0)</option>
+                    )}
+                    {keys.map((key) => (
+                        <option key={key.name} value={key.name}>
+                            {key.name} ({key.count})
+                        </option>
+                    ))}
+                </select>
+                <Input
+                    className="max-w-sm"
+                    aria-label="Filter sessions"
+                    placeholder="Filter sessions…"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                />
+            </div>
             {canDelete && selectedRows.length > 0 && (
                 <div className="flex items-center gap-3 rounded-lg border p-3">
                     <span>{selectedRows.length} selected</span>
@@ -179,7 +230,13 @@ export function Sessions() {
         <>
             <Heading title="Sessions" description="Review each MCP client session and its recorded work." />
             <QueryState query={query}>
-                {(sessions) => <SessionsTable sessions={sessions} canDelete={status.data?.can_delete === true} />}
+                {(sessions) => (
+                    <SessionsTable
+                        sessions={sessions}
+                        now={query.dataUpdatedAt / 1000}
+                        canDelete={status.data?.can_delete === true}
+                    />
+                )}
             </QueryState>
         </>
     )

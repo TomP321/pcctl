@@ -27,6 +27,7 @@ const base: Session = {
     video: false,
     calls: 5,
 }
+const now = Date.parse("2026-12-06T00:00:00Z") / 1000
 const sessions: Session[] = [
     { ...base, id: "first", client: "first", duration_s: 300, cost_usd: 0.5 },
     {
@@ -53,7 +54,7 @@ describe("session sorting", () => {
         render(
             <MemoryRouter initialEntries={[path]}>
                 <LocationProbe />
-                <SessionsTable sessions={sessions} canDelete />
+                <SessionsTable sessions={sessions} now={now} canDelete />
             </MemoryRouter>,
         )
     }
