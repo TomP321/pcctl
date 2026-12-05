@@ -3,6 +3,7 @@
 import sys
 from dataclasses import replace
 import json
+import time
 import os
 import shutil
 import tempfile
@@ -391,6 +392,24 @@ class SessionLauncherTest(LauncherTest):
 
 
 class SweepTest(LauncherTest):
+    def test_a_worker_whose_container_vanished_is_recorded_as_removed(self):
+        from sandboxd.launcher.service import forget_vanished
+        from sandboxd.launcher.workers import load_state, save_state
+        from sandboxd.records import TaskState
+
+        old = time.time() - 3600
+        gone, kept, fresh, done = "s-gone", "s-kept", "s-fresh", "s-done"
+        for tid, start in ((gone, old), (kept, old), (fresh, time.time()), (done, old)):
+            save_state(self.m, tid, TaskState.read({"task": tid, "starts": [start]}))
+        save_state(self.m, done, load_state(self.m, done).stopped(old + 10))
+        self.state["containers"]["sbx-session-kept"] = (kept, {"running": True})
+        self.assertEqual(forget_vanished(self.m), [gone])
+        self.assertIsNotNone(load_state(self.m, gone).removed)
+        self.assertIsNone(load_state(self.m, kept).removed)
+        self.assertIsNone(load_state(self.m, fresh).removed)  # it may be starting right now
+        self.assertEqual(load_state(self.m, done).removed, old + 10)
+        self.assertEqual(forget_vanished(self.m), [])
+
     def test_a_session_network_without_its_container_is_removed(self):
         sweep_networks(self.m)
         self.assertIn(

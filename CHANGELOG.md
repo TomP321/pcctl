@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Fixed
+- Sessions whose worker container vanished without the launcher removing it no longer stay active (and undeletable) forever: the launcher records those workers as removed.
+
 ## 1.8.0
 
 Added

@@ -13,7 +13,37 @@ from .containers import ensure_network, is_session, sweep_networks, workers
 from .context import Launcher, WorkerState, say, token
 from .docker import DockerError
 from .logins import sync_logins
-from .workers import load_state, session_idle, stop, task_status, turn_end
+from .workers import load_state, save_state, session_idle, stop, task_status, turn_end
+
+# a start finishing while the containers are listed must not be taken for a vanished worker
+START_GRACE_S = 120
+
+
+def forget_vanished(state: Launcher) -> list[str]:
+    """Record as removed the workers whose container is gone without the launcher removing it.
+
+    Args:
+        state: The launcher's state.
+
+    Returns:
+        The workers just recorded as removed.
+    """
+    listed_at = time.time()
+    present = set(workers(state))
+    forgotten = []
+    for path in sorted(Path(state.config.state).glob("*.json")):
+        tid = path.stem
+        with state.lock:
+            busy = tid in state.running
+        st = load_state(state, tid)
+        if busy or tid in present or st.removed is not None or not st.starts:
+            continue
+        if st.starts[-1] >= listed_at - START_GRACE_S:
+            continue
+        save_state(state, tid, st.stopped(listed_at))
+        forgotten.append(tid)
+        say(f"{tid}: its container is gone, recorded as removed")
+    return forgotten
 
 
 def reaper(state: Launcher) -> None:
@@ -25,6 +55,7 @@ def reaper(state: Launcher) -> None:
         try:
             if n % 30 == 1:
                 sweep_networks(state)
+                forget_vanished(state)
             sync_logins(state)
             for tid, c in workers(state).items():
                 if not tid or state.running.get(tid) in (WorkerState.STARTING, WorkerState.STOPPING):

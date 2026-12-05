@@ -64,6 +64,9 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   after recording the turn or session; stop uses STOPPING while removal is in progress.
 - An idle worker may give up its slot under the cap; tasks must have finished, sessions must be idle at least
   120 seconds. The reaper checks every 10 seconds and periodically removes orphan session networks.
+- Every five minutes the reaper also records as removed the workers whose container is gone without the
+  launcher removing it (Docker restarted, deployment rebuilt), so the monitor stops counting their sessions as
+  active; a worker started in the last two minutes is left alone.
 - Worker homes persist across replies; the first start prepares the task mount and account files. Login copies
   are synchronized using the newest renewable login, including before removal or a later reply. New volumes
   are assigned to the configured agent IDs, matching the VPS host user so the host can manage
