@@ -151,7 +151,8 @@ def write_keys(state: Deployment, keys: dict[str, ApiKey]) -> None:
         keys_path(state),
         "# name:key, managed by `sandboxctl key`. These keys open the sandbox: keep them private.\n"
         + "".join(f"{k.name}:{k.value}\n" for unused_name, k in sorted(keys.items())),
-        0o600,
+        # the api service imports it as the configured account; secrets/ (0700) keeps it private on the host
+        0o644,
     )
     (state.path / "nginx").mkdir(parents=True, exist_ok=True)
     (state.path / "nginx").chmod(0o700)

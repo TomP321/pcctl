@@ -65,10 +65,12 @@ def write_api(d: Path, identity: HostIdentity) -> bool:
     for name in ("postgres_password", "api_secret", "admin_password"):
         path = d / "secrets" / name
         if not path.exists():
-            write_file(path, secrets.token_urlsafe(32) + "\n", 0o600)
+            write_file(path, secrets.token_urlsafe(32) + "\n", 0o644)
             if os.getuid() == 0:
                 os.chown(path, identity.uid, identity.gid)
             changed = True
+        # the services may run as another account than sandboxctl: secrets/ (0700) keeps them private on the host
+        path.chmod(0o644)
     for service in ("api", "postgres"):
         folder = d / "log" / service
         if not folder.exists():
@@ -91,16 +93,17 @@ def write_api(d: Path, identity: HostIdentity) -> bool:
     if not restrictions.exists():
         write_file(restrictions, RESTRICTIONS)
         changed = True
-    (d / "secrets/gateway").mkdir(parents=True, exist_ok=True)
     legacy = d / "secrets/api_keys"
     if not legacy.exists():
-        write_file(legacy, "", 0o600)
+        write_file(legacy, "", 0o644)
+    legacy.chmod(0o644)
     (d / "secrets").chmod(0o700)
     (d / "nginx").chmod(0o700)
     if os.getuid() == 0:
         os.chown(legacy, identity.uid, identity.gid)
-        for folder in (d / "nginx/keys", d / "secrets/gateway"):
-            os.chown(folder, identity.uid, identity.gid)
+    # the api service rewrites the key files in these folders as the configured account
+    for folder in (d / "nginx/keys", d / "secrets/gateway"):
+        output_directory(folder, identity)
     return changed
 
 

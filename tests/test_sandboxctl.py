@@ -347,7 +347,7 @@ class TestDeployment(unittest.TestCase):
             ),
         )
         for path, mode in (
-            ("secrets/api_keys", 0o600),
+            ("secrets/api_keys", 0o644),
             ("nginx/keys/api_keys.map", 0o644),
             ("secrets/gateway/api_keys", 0o644),
         ):
@@ -430,7 +430,8 @@ class TestDeployment(unittest.TestCase):
                 golden = ROOT / "tests/golden" / case
                 self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
                 for secret in ("postgres_password", "api_secret", "admin_password"):
-                    self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o600)
+                    self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE((target / "secrets").stat().st_mode), 0o700)
                 self.assertTrue((target / "docker/api/sandboxapi/app.py").is_file())
                 for expected in golden.rglob("*"):
                     if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
@@ -953,7 +954,8 @@ class ProxyEnvTest(unittest.TestCase):
         for folder in ("log/nginx", "log/letsencrypt"):
             self.assertTrue((self.d / folder).is_dir())
         self.assertEqual(stat.S_IMODE((self.d / "nginx").stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE((self.d / "nginx/keys").stat().st_mode), 0o755)
+        # the api service, running as another account than the test, rewrites the map
+        self.assertEqual(stat.S_IMODE((self.d / "nginx/keys").stat().st_mode), 0o755 if os.getuid() == 10001 else 0o777)
 
     def test_migration_preserves_other_compose_services_and_is_idempotent(self):
         from sandboxctl import lifecycle, ownership, proxy
