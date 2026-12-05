@@ -22,6 +22,14 @@ Click the Started, Duration, Cost or Calls column header to sort the Sessions ta
 to reverse it. Sessions without a value stay at the end. The `sort` and `dir` URL parameters preserve
 the order on reload and back navigation, independently of the filter and checkbox selection.
 
+Usage opens with the account limits now: for each agent's subscription window, the percentage left, when
+it resets and how old the reading is. Agents report their limits only while they work, so a reading can be
+hours old; a window whose reset time has passed counts as fresh (100% left). The share used in the selected
+period follows. The tables below list requests, tokens and estimated cost by session or model.
+
+The Conversation, Commands and Journal tabs of a session, and the Journal and Commands pages, have a
+**Copy all** button that copies the whole text, regardless of the line filter.
+
 Stats shows completed sessions with cached usage reports. The period is chosen with Today, 7 days,
 30 days (default), This month, Last month, All time, or Custom with From and To dates (inclusive, in the
 browser's calendar; the monitor groups days in its own time zone). The API key filter lists the keys that

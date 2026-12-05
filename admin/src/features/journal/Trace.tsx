@@ -6,7 +6,18 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { QueryState, EmptyState } from "@/components/states"
 import { CodeBlock } from "@/components/CodeBlock"
+import { CopyButton } from "@/components/CopyButton"
 import { date } from "@/lib/format"
+function Lines({ text }: { text: string }) {
+    return (
+        <div className="space-y-3">
+            <div className="flex justify-end">
+                <CopyButton text={text} label="Copy all" />
+            </div>
+            <CodeBlock text={text} />
+        </div>
+    )
+}
 export function Trace({ kind }: { kind: "log" | "exec" }) {
     const [params, setParams] = useSearchParams()
     const set = (name: string, value: string) => {
@@ -58,9 +69,9 @@ export function Trace({ kind }: { kind: "log" | "exec" }) {
             <QueryState query={query}>
                 {(records) =>
                     typeof records === "string" ? (
-                        <CodeBlock text={records} />
+                        <Lines text={records} />
                     ) : records.length ? (
-                        <CodeBlock
+                        <Lines
                             text={records
                                 .map(
                                     (r) =>

@@ -1,9 +1,8 @@
 import { useState } from "react"
-import { Copy } from "lucide-react"
-import { toast } from "sonner"
 import { admin } from "@/api/client"
 import { keyTypes, type ApiKey, type KeyType } from "@/api/types"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/CopyButton"
 import {
     Dialog,
     DialogContent,
@@ -34,17 +33,7 @@ function CreatedKey({ name, value, onClose }: { name: string; value: string; onC
                 {value}
             </code>
             <DialogFooter>
-                <Button
-                    variant="outline"
-                    onClick={() =>
-                        void navigator.clipboard
-                            .writeText(value)
-                            .then(() => toast.success("Key copied"))
-                            .catch(() => toast.error("Copy failed: select the key and copy it."))
-                    }
-                >
-                    <Copy /> Copy
-                </Button>
+                <CopyButton text={value} what="Key" />
                 <Button onClick={onClose}>Done</Button>
             </DialogFooter>
         </>

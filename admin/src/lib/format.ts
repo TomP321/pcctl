@@ -35,3 +35,14 @@ export function date(value: string | number | null | undefined) {
 export function tokenSum(tokens: { input: number; cache_read: number; cache_write: number; output: number }) {
     return tokens.input + tokens.cache_read + tokens.cache_write + tokens.output
 }
+/** A time span in its two largest units, such as "2 d 4 h" or "35 min". */
+export function span(value: number) {
+    const seconds = Math.max(0, Math.round(value))
+    const parts = [
+        [Math.floor(seconds / 86400), "d"],
+        [Math.floor(seconds / 3600) % 24, "h"],
+        [Math.floor(seconds / 60) % 60, "min"],
+    ] as const
+    const shown = parts.filter(([n]) => n > 0).slice(0, 2)
+    return shown.length ? shown.map(([n, unit]) => `${n} ${unit}`).join(" ") : "less than a minute"
+}

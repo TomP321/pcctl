@@ -15,6 +15,7 @@ import { Workspace } from "./Workspace"
 import { Replay } from "./replay/Replay"
 import { Download, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/CopyButton"
 import { DeleteSessions } from "@/features/sessions/DeleteSessions"
 
 const tabs = [
@@ -34,11 +35,12 @@ function RecordedText({ url, conversation }: { url: string; conversation: boolea
         <QueryState query={query}>
             {(text) =>
                 text ? (
-                    conversation ? (
-                        <Markdown text={text} base={url} />
-                    ) : (
-                        <CodeBlock text={text} filter />
-                    )
+                    <div className="space-y-3">
+                        <div className="flex justify-end">
+                            <CopyButton text={text} label="Copy all" what={conversation ? "Conversation" : "Text"} />
+                        </div>
+                        {conversation ? <Markdown text={text} base={url} /> : <CodeBlock text={text} filter />}
+                    </div>
                 ) : (
                     <EmptyState />
                 )

@@ -6,6 +6,7 @@ import { Heading } from "@/app/heading"
 import { QueryState, EmptyState } from "@/components/states"
 import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow } from "@/components/ui/table"
 import { count, date, duration, money } from "@/lib/format"
+import { CurrentLimits } from "./Limits"
 function UsageTable({ rows, by }: { rows: AgentRow[]; by: string }) {
     if (!rows.length) return <EmptyState>No requests in this period.</EmptyState>
     return (
@@ -73,7 +74,6 @@ export function Usage() {
         queryFn: () => api.agents(since, by),
         refetchInterval: 10000,
     })
-    const limits = useQuery({ queryKey: ["limits", since], queryFn: () => api.limits(since), refetchInterval: 10000 })
     return (
         <>
             <Heading title="Usage" description="Model requests, token consumption and estimated API cost.">
@@ -99,37 +99,11 @@ export function Usage() {
                     </select>
                 </div>
             </Heading>
+            <section className="space-y-3" aria-label="Account limits now">
+                <h2 className="text-lg font-semibold">Account limits now</h2>
+                <CurrentLimits since={since} />
+            </section>
             <QueryState query={agents}>{(v) => <UsageTable rows={v.rows} by={by} />}</QueryState>
-            <h2 className="text-lg font-semibold">Subscription limits</h2>
-            <QueryState query={limits}>
-                {(v) =>
-                    Object.keys(v.summary).length ? (
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            {Object.entries(v.summary).flatMap(([agent, windows]) =>
-                                Object.entries(windows).map(([window, w]) => (
-                                    <div key={agent + window} className="space-y-2 rounded-lg border p-4">
-                                        <p className="text-sm font-medium">
-                                            {agent} · {window.replaceAll("_", " ")}
-                                        </p>
-                                        <div className="text-xl font-semibold">{w.used_pct}% used</div>
-                                        <progress
-                                            className="w-full accent-primary"
-                                            max={100}
-                                            value={w.used_pct}
-                                            aria-label={agent + " " + window}
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            Resets {date(w.resets_at)} · Period {w.period_used ?? "—"}%
-                                        </p>
-                                    </div>
-                                )),
-                            )}
-                        </div>
-                    ) : (
-                        <EmptyState>No subscription readings.</EmptyState>
-                    )
-                }
-            </QueryState>
         </>
     )
 }

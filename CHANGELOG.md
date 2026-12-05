@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Admin Usage shows what is left of each subscription window now, with its reset time and the reading's age; Copy all buttons on conversations, journals and command logs.
 - FastAPI and PostgreSQL administration services with Argon2 users, revocable sessions, program keys typed `mcp` or `api`, IP restrictions and administrative audit; users and keys are managed in the admin's Settings and by `manage` commands.
 - Stats filters: date presets, a custom From–To range and the API key; `/monitor/stats` accepts `until` and `key` and lists the keys of the period.
 - Deployment owner password recovery and versioned API session listing; init, start and upgrade install the service contexts and secrets.
