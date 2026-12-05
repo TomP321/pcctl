@@ -36,12 +36,14 @@ services:
     restart: unless-stopped
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-monitor"]
     environment:
+      SANDBOX_PRICES: /etc/sandbox/pricing/prices.json
       PCCTL_GATEWAY_KEYS: /etc/sandbox/keys/api_keys
       SANDBOX_ADMIN_KEYS: ${SANDBOX_ADMIN_KEYS-admin,admin-ui}
       SANDBOX_MONITOR_KEEP_GB: ${SANDBOX_MONITOR_KEEP_GB:-50}
       SANDBOX_MONITOR_SESSIONS: /var/lib/sandbox-sessions
       TZ: ${TZ:-UTC}
     volumes:
+      - ./pricing:/etc/sandbox/pricing:ro
       - home:/sandbox-home:ro
       - tasks:/tasks                         # read for downloads, written only when a session is deleted
       - workers:/workers:ro                   # the homes of the tasks' containers
@@ -139,6 +141,7 @@ services:
       postgres:
         condition: service_healthy
     volumes:
+      - ./pricing:/pricing
       - ./secrets/postgres_password:/run/sandbox/postgres_password:ro
       - ./secrets/api_secret:/run/sandbox/api_secret:ro
       - ./secrets/admin_password:/run/sandbox/admin_password:ro

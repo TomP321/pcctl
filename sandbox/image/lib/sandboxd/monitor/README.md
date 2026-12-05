@@ -20,6 +20,8 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `machines`: per-worker mirrored stores and polling.
 - `records`: access to stored records and task/session state.
 - `limits`: subscription limit readings and summaries.
+- `prices`: cached price table, content digest and update date.
+- `repricing`: bounded recomputation of stale completed usage reports.
 - `tokens`: token aggregation and estimated API costs.
 - `usage`: resource usage aggregation and text reports.
 - `session_usage`: shared session/task report intervals and JSON usage summaries.
@@ -49,7 +51,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 | `SANDBOX_MONITOR_TASKS` | `/tasks` | Task folders, read for downloads and removed on session deletion. |
 | `SANDBOX_MONITOR_WORKERS` | `/workers` | Worker home mount; copies go to `<store>/workers`. |
 | `SANDBOX_MONITOR_SESSION_QUIET_S` | `120` | Session completion quiet period. |
-| `SANDBOX_PRICES` | `/usr/local/share/sandbox/prices.json` | Model price table. |
+| `SANDBOX_PRICES` | `/usr/local/share/sandbox/prices.json` | Model price table; Compose points to the deployment-owned `/etc/sandbox/pricing/prices.json`, refreshed through the API. |
 | `PCCTL_ROOT` | `/opt/pcctl` | Installed pcctl package. |
 | `PCCTL_GATEWAY_KEYS`, `PCCTL_GATEWAY_KEY` | unset | Gateway authentication configuration. |
 
@@ -76,9 +78,10 @@ External paths retain their spelling for the historical literal prefix checks in
 - Session folders retain the gateway metadata and transcript, copied screenshots and logs. The source mirror copies only ordinary single-link files through checked descriptors. Completion waits
   for active calls and the session/task container to finish. Use the exact session span for requests and
   limit observations; subscription windows include usage by other tasks on the same account.
-  Both usage formats use the same task/session windows and token pricing. `log/usage.json` is written atomically
-  at completion and provides cached duration, cost and distinct run identities for session listings; the
-  source mirror does not replace this generated file.
+  Both usage formats use the same task/session windows and token pricing at completion. `log/usage.txt`
+  remains the completion-time human-readable report. `log/usage.json` is written atomically at completion
+  and repriced against the current table; it provides cached duration, cost and distinct run identities
+  for session listings. The source mirror does not replace this generated file.
   The session usage endpoint also computes reports for active sessions. A task or transcript run uses its
   latest recorded model and effort if those change; price estimates include every request.
   A run lasts from its container's start to its last model request, and a finished session up to its last
@@ -113,7 +116,13 @@ External paths retain their spelling for the historical literal prefix checks in
   the key filter. Without a period, `since` is null and all dates are included.
   A generated `log/usage.json` is the completion snapshot; a session can be completed again if it
   resumes. If newer session metadata shows resumed activity, its stale report is excluded until completion. Older sessions with a completion marker (`monitor.json`) or explicit end but without a usable
-  usage cache count only in `sessions_without_usage`. No usage is recomputed. Parsed snapshots and
+  usage cache count only in `sessions_without_usage`. Stats requests do not recompute usage.
+  Each report records `prices`, the SHA-256 of the table used for its costs. A shared snapshot
+  is refreshed by file stat and hashed only when the file changes; all runs of one report use
+  that snapshot. The session poll rewrites up to 20 completed stale reports atomically, rotating
+  past failures. Missing digests are stale too. `prices.updated` is the table's update date from
+  `_about` or its UTC file mtime; `prices.pending` counts stale completed reports across all
+  periods and keys. Agent usage requests use the current snapshot immediately. Parsed snapshots and
   fallback metadata are memoized by folder and nanosecond mtime, under a dedicated statistics lock.
   The next request drops cached entries for deleted or vanished folders.
   `sessions` counts usable reports; overall duration, requests and tokens come from their totals.

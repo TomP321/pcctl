@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..common import Document
 from .context import Monitor, say
+from .prices import current_prices
 from .stats_records import CachedStart, CachedUsage, SessionUsage, Tokens, Usage, number, read_usage
 
 
@@ -277,6 +278,8 @@ def session_stats(state: Monitor, period: Period) -> Document:
         The JSON answer of /monitor/stats.
     """
     stats = Statistics()
+    snapshot = current_prices(state.price_cache, Path(state.config.prices))
+    pending = 0
     with state.stats_lock:
         seen = set()
         try:
@@ -291,6 +294,8 @@ def session_stats(state: Monitor, period: Period) -> Document:
             start = completed_start(state, folder, usage)
             if start is None or folder.name in state.deleted:
                 continue
+            if snapshot and usage is not None and usage.prices != snapshot.digest:
+                pending += 1
             if (period.start is not None and start < period.start) or (period.end is not None and start >= period.end):
                 continue
             key = session_key(state, folder, usage)
@@ -303,4 +308,7 @@ def session_stats(state: Monitor, period: Period) -> Document:
                 add_session(stats, folder.name, usage)
         state.stats_cache = {folder: cached for folder, cached in state.stats_cache.items() if folder in seen}
         state.stats_starts = {folder: cached for folder, cached in state.stats_starts.items() if folder in seen}
-    return stats_document(stats, period)
+    return {
+        **stats_document(stats, period),
+        "prices": {"updated": snapshot.updated if snapshot else "unknown", "pending": pending},
+    }

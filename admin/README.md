@@ -4,7 +4,7 @@ A React interface to review the sandbox monitor's records and delete inactive se
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
 HttpOnly session cookie. The sidebar displays the signed-in user, Sign out, and a Settings group with
-**API keys** and **Users**.
+**API keys**, **Users** and **Prices**.
 
 ## API keys and users
 
@@ -15,6 +15,14 @@ value is shown once, with a Copy button. Each key can be disabled, enabled, edit
 revoked; programs lose access within seconds. **Users** creates users (password of 12 or more characters,
 typed twice), changes passwords, disables and deletes them; the signed-in user cannot disable or delete
 themselves. Both pages call `/api/admin/` with the session cookie and the CSRF header.
+
+## Prices
+
+Settings → **Prices** lists the deployment's model prices in USD per million tokens, with a model
+filter and the table's update date. **Update prices** refreshes the table from LiteLLM, lists added
+models and old/new rates, and shows the number of sessions still being recomputed. The page polls
+every three seconds while recomputation is pending and every thirty seconds otherwise. The Stats
+price note links here. The update uses the same authenticated API and CSRF header as the other settings.
 
 ## Sessions and statistics
 

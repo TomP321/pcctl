@@ -429,6 +429,10 @@ class TestDeployment(unittest.TestCase):
                 )
                 golden = ROOT / "tests/golden" / case
                 self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
+                self.assertEqual(
+                    (target / "prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
+                )
+                self.assertTrue((target / "prices.json").is_symlink())
                 for secret in ("postgres_password", "api_secret", "admin_password"):
                     self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o644)
                 self.assertEqual(stat.S_IMODE((target / "secrets").stat().st_mode), 0o700)
@@ -507,6 +511,9 @@ class TestZipapp(unittest.TestCase):
                 "--no-start",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                (target / "prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
+            )
             golden = ROOT / "tests/golden/public"
             self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
             for expected in golden.rglob("*"):
@@ -837,6 +844,7 @@ class OwnershipMigrationTest(unittest.TestCase):
         self.assertEqual(
             [call.args for call in chown.call_args_list],
             [
+                (target / "pricing", 12001, 12002),
                 (target / "log/nginx", 12001, 12002),
                 (target / "log/letsencrypt", 12001, 12002),
                 (target / "secrets/postgres_password", 12001, 12002),
@@ -1218,3 +1226,63 @@ class ApiDeploymentTest(unittest.TestCase):
             published = restrictions.read_text()
             self.assertEqual(published.count("~^restricted$ $sandbox_network_0;"), 2)
             self.assertEqual(published.count("~^new$ 1;"), 2)
+
+
+class PricesTest(unittest.TestCase):
+    def test_routes_through_running_api(self):
+        from sandboxctl.cli import main
+        from sandboxctl import prices
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
+            with (
+                patch.object(prices.shutil, "which", return_value="/bin/docker"),
+                patch.object(prices, "compose", side_effect=[Mock(returncode=0, stdout="api\n"), 0]) as compose,
+            ):
+                self.assertEqual(main(["prices", directory, "--dry-run"]), 0)
+                self.assertEqual(
+                    compose.call_args_list[0].args[1:], (target, "ps", "--status", "running", "--services", "api")
+                )
+                self.assertEqual(
+                    compose.call_args_list[1].args[1:],
+                    (target, "exec", "-T", "api", "docker-entrypoint.sh", "manage", "prices", "--dry-run"),
+                )
+                self.assertTrue(compose.call_args_list[1].kwargs["interactive_io"])
+            with (
+                patch.object(prices.shutil, "which", return_value="/bin/docker"),
+                patch.object(prices, "compose", return_value=Mock(returncode=0, stdout="")),
+                patch("sys.stderr") as errors,
+            ):
+                self.assertEqual(main(["prices", directory]), 1)
+                self.assertIn("start the deployment first", str(errors.write.call_args_list))
+
+    def test_migration_keeps_deployment_prices_and_compose_backup(self):
+        from sandboxctl.price_deployment import migrate_prices, PRICE_ENV, PRICE_MOUNT, API_MOUNT
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
+            compose = target / "compose.yaml"
+            original = template_compose().replace(PRICE_ENV, "").replace(PRICE_MOUNT, "").replace(API_MOUNT, "")
+            compose.write_text(original)
+            path = target / "prices.json"
+            custom = '{"custom": {"input": 1, "output": 2}}'
+            path.write_text(custom)
+            self.assertTrue(migrate_prices(target))
+            self.assertEqual(compose.read_text(), template_compose())
+            self.assertEqual((target / "compose.yaml.before-prices").read_text(), original)
+            self.assertEqual(path.read_text(), custom)
+            self.assertEqual((target / "pricing/prices.json").read_text(), custom)
+            self.assertTrue(path.is_symlink())
+            folder = target / "pricing"
+            if os.getuid() == 0:
+                self.assertEqual(folder.stat().st_uid, 10001)
+            elif os.getuid() != 10001:
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o777)
+                folder.chmod(0o755)
+            mtime = path.stat().st_mtime_ns
+            self.assertFalse(migrate_prices(target))
+            self.assertEqual(path.stat().st_mtime_ns, mtime)
+            if os.getuid() not in (0, 10001):
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o777)

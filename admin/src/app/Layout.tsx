@@ -13,6 +13,7 @@ import {
     ShieldCheck,
     KeyRound,
     Users,
+    BadgeDollarSign,
 } from "lucide-react"
 import {
     Sidebar,
@@ -43,6 +44,7 @@ const nav = [
 const settings = [
     { path: "/settings/keys", label: "API keys", icon: KeyRound },
     { path: "/settings/users", label: "Users", icon: Users },
+    { path: "/settings/prices", label: "Prices", icon: BadgeDollarSign },
 ]
 export function Layout({ identity }: { identity: Identity }) {
     const { pathname } = useLocation()

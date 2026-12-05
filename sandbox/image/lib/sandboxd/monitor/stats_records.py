@@ -47,6 +47,7 @@ class SessionUsage:
     total: Usage
     runs: tuple[Run, ...]
     key: str | None
+    prices: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,10 +115,12 @@ def read_usage(path: Path) -> SessionUsage:
     if not isinstance(started, str):
         raise ValueError("invalid session start")
     key = doc.get("key")
+    prices = doc.get("prices")
     return SessionUsage(
         started,
         iso_timestamp(started),
         usage_record(doc["total"]),
         tuple(map(run_record, doc["runs"])),
         key if isinstance(key, str) else None,
+        prices if isinstance(prices, str) else None,
     )

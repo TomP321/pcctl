@@ -754,7 +754,7 @@ def fixture_home(root):
         "SANDBOX_MONITOR_TASKS": str(root / "tasks"),
         "SANDBOX_MONITOR_SESSIONS": str(root / "sessions"),
         "SANDBOX_DESKTOP": "0",
-        "SANDBOX_PRICES": str(Path(ROOT) / "sandbox/image/share/prices.json"),
+        "SANDBOX_PRICES": str(Path(ROOT) / "tests/fixtures/monitor-prices.json"),
         "PCCTL_ROOT": ROOT,
         "TZ": "UTC",
     }
@@ -1787,3 +1787,100 @@ class StatsTest(unittest.TestCase):
                 self.assertEqual(report["sessions"], 2)
         self.assertTrue(monitor_raw(handler, "/monitor/stats?since=bad").startswith(b"HTTP/1.1 400"))
         self.assertTrue(monitor_raw(handler, "/monitor/stats", key=False).startswith(b"HTTP/1.1 401"))
+
+
+class RepricingTest(unittest.TestCase):
+    def test_reprice_batches_pending_and_agent_summary(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from hashlib import sha256
+        from sandboxd.common import atomic_json
+        from sandboxd.monitor.session_usage import session_usage
+        from sandboxd.monitor.stats import session_stats
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        config = Config.from_env(
+            {
+                "SANDBOX_MONITOR_SOURCE": str(root / "home"),
+                "SANDBOX_MONITOR_STORE": str(root / "store"),
+                "SANDBOX_MONITOR_WORKERS": str(root / "workers"),
+                "PCCTL_ROOT": ROOT,
+            }
+        )
+        prices = root / "prices.json"
+        config = replace(config, prices=str(prices))
+        atomic_json(prices, {"gpt-6.1-terra": {"input": 1, "output": 5}})
+        monitor = Monitor(config)
+        sessions = Sessions(monitor)
+        start = time.time() - 3600
+        agents = Path(config.store) / "agents"
+        agents.mkdir(parents=True)
+        day = time.strftime("%Y%m%d", time.localtime(start))
+        (agents / f"agents-{day}.jsonl").write_text(
+            json.dumps(
+                {
+                    "agent": "codex",
+                    "session": "fixture",
+                    "model": "gpt-6.1-terra",
+                    "t": start + 2,
+                    "input": 1000000,
+                    "output": 0,
+                }
+            )
+            + "\n"
+        )
+        folders = []
+        digest = sha256(prices.read_bytes()).hexdigest()
+        for index in range(23):
+            folder = Path(config.sessions) / f"session-{index:02}"
+            (folder / "log").mkdir(parents=True)
+            atomic_json(folder / "session.json", {"started": start, "last": start + 10})
+            atomic_json(folder / "monitor.json", {"for_last": start + 10, "video": "none"})
+            report = session_usage(monitor, folder)
+            self.assertEqual(report["prices"], digest)
+            self.assertEqual(report["total"]["cost_usd"], 1)
+            if index == 1:
+                report.pop("prices")  # a cache from a previous release
+            atomic_json(folder / "log/usage.json", report)
+            folders.append(folder)
+        (folders[0] / "session.json").write_text("invalid")
+        atomic_json(prices, {"_about": "updated 2026-12-05", "gpt-6.1-terra": {"input": 3, "output": 5}})
+        new_digest = sha256(prices.read_bytes()).hexdigest()
+        self.assertEqual(session_stats(monitor, stats_period())["prices"], {"updated": "2026-12-05", "pending": 23})
+        from sandboxd.monitor.http import make_handler
+        from pcctl import gateway
+
+        handler = make_handler(monitor, gateway.Gateway({"fixture-key-00000000001": "fixture"}))
+        raw = monitor_raw(handler, "/monitor/usage/agents?by=model&format=json")
+        response = json.loads(raw.split(b"\r\n\r\n", 1)[1])
+        self.assertEqual(response["rows"][0]["cost_usd"], 3)
+        poll_sessions(sessions)
+        # One corrupt session must not prevent the rest of the batch from succeeding.
+        self.assertEqual(session_stats(monitor, stats_period())["prices"]["pending"], 4)
+        poll_sessions(sessions)
+        self.assertEqual(session_stats(monitor, stats_period())["prices"]["pending"], 1)
+        for folder in folders[1:]:
+            report = json.loads((folder / "log/usage.json").read_text())
+            self.assertEqual(report["prices"], new_digest)
+            self.assertEqual(report["total"]["cost_usd"], 3)
+
+    def test_digest_cache_reuses_stat_and_observes_replacement(self):
+        from pathlib import Path
+        from hashlib import sha256
+        from unittest.mock import patch
+        from sandboxd.common import atomic_json
+        from sandboxd.monitor.prices import PriceCache, current_prices
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = root / "prices.json"
+        atomic_json(path, {"gpt-6.1-terra": {"input": 1, "output": 5}})
+        cache = PriceCache()
+        with patch("sandboxd.monitor.prices.hashlib.sha256", wraps=sha256) as checksum:
+            first = current_prices(cache, path)
+            self.assertEqual(first.digest, sha256(path.read_bytes()).hexdigest())
+            self.assertIs(current_prices(cache, path), first)
+            self.assertEqual(checksum.call_count, 1)
+            atomic_json(path, {"gpt-6.1-terra": {"input": 2, "output": 5}})
+            second = current_prices(cache, path)
+            self.assertNotEqual(second.digest, first.digest)
+            self.assertEqual(checksum.call_count, 2)

@@ -38,6 +38,13 @@ sandboxctl:
 	python3 -c "import zipapp; zipapp.create_archive('sandbox/src', 'dist/sandboxctl', interpreter='/usr/bin/env python3', main='sandboxctl.__main__:entrypoint', filter=lambda p: '__pycache__' not in p.parts and p.suffix != '.pyc')"
 	python3 -c "import zipfile; from pathlib import Path; root=Path('sandbox/api'); archive=zipfile.ZipFile('dist/sandboxctl', 'a'); [archive.write(p, 'api-source/'+str(p.relative_to(root))) for p in root.rglob('*') if p.is_file() and not any(v.startswith('.') or v in ('tests', '__pycache__') for v in p.relative_to(root).parts)]; archive.close()"
 
+	python3 -c "import zipfile; archive=zipfile.ZipFile('dist/sandboxctl', 'a'); archive.write('sandbox/image/share/prices.json', 'prices.json'); archive.close()"
+
+SOURCE ?= https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
+.PHONY: prices
+prices:
+	PYTHONPATH=sandbox/api python3 -m sandboxapi.pricing sandbox/image/share/prices.json --source "$(SOURCE)"
+
 # Build and audit the four images locally (see sandbox/docs/build).
 images:
 	sandbox/sandboxctl build -t agent-sandbox:cpu --flavor all

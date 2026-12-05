@@ -14,6 +14,7 @@ from sandboxapi.configuration import Settings
 from sandboxapi.database import database
 from sandboxapi.models import load_models
 from sandboxapi.models.api_key import ApiKey, KeyType
+from sandboxapi.models.audit import Audit
 from sandboxapi.models.user import User
 from sandboxapi.security.passwords import hash_password, verify_password
 
@@ -27,7 +28,14 @@ class ManageTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         self.config = Settings(
-            f"sqlite:///{root / 'db'}", "secret", root / "password", root / "legacy", root / "gateway", root / "map"
+            f"sqlite:///{root / 'db'}",
+            "secret",
+            root / "password",
+            root / "legacy",
+            root / "gateway",
+            root / "map",
+            prices=root / "prices.json",
+            prices_source=str(Path(__file__).with_name("litellm-prices.json")),
         )
         load_models()
         self.db = database(self.config)
@@ -86,3 +94,24 @@ class ManageTest(unittest.TestCase):
             self.assertEqual((program.type, program.allowed_ips), (KeyType.api, ["192.0.2.7/32"]))
         self.assertEqual(self.run_command("key", "revoke", "program")[0], 0)
         self.assertEqual(self.run_command("key", "revoke", "admin-ui")[0], 1)
+
+    def test_prices(self) -> None:
+        """Refresh a table through manage, with dry run and source override."""
+        self.config.prices.write_text('{"custom":{"input":1,"output":2},"gpt-6.1-terra":{"input":2,"output":5}}')
+        before = self.config.prices.read_bytes()
+        status, output, errors = self.run_command("prices", "--dry-run", "--source", self.config.prices_source)
+        self.assertEqual((status, errors), (0, ""))
+        self.assertIn("Kept custom", output)
+        self.assertIn("input: 2 → 1.0", output)
+        self.assertIn("2 added, 1 changed, 1 kept", output)
+        self.assertEqual(self.config.prices.read_bytes(), before)
+        self.assertEqual(self.run_command("prices")[0], 0)
+        self.assertIn("Unchanged:", self.run_command("prices")[1])
+        self.assertEqual(self.run_command("prices", "--source", str(self.config.prices.parent / "missing"))[0], 1)
+        with self.db.session() as session:
+            events = session.exec(select(Audit).where(Audit.action == "prices.updated")).all()
+            self.assertEqual(len(events), 4)
+            self.assertEqual(events[0].target, "Dry run: 2 added, 1 changed, 1 kept")
+            self.assertEqual(events[1].target, "2 added, 1 changed, 1 kept")
+            self.assertEqual(events[2].target, "0 added, 0 changed, 4 kept")
+            self.assertIn("Failed:", events[3].target)

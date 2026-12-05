@@ -112,6 +112,17 @@ function StatsContent({ stats }: { stats: StatsReport }) {
                     </div>
                 ))}
             </div>
+            {stats.prices && (
+                <p className="text-sm text-muted-foreground" aria-live="polite">
+                    Prices of {stats.prices.updated.slice(0, 10)} (LiteLLM) ·{" "}
+                    <Link className="underline underline-offset-4" to="/settings/prices">
+                        Update
+                    </Link>
+                    {stats.prices.pending > 0 && (
+                        <> Recomputing {count(stats.prices.pending)} sessions with the new prices…</>
+                    )}
+                </p>
+            )}
             {stats.sessions_without_usage > 0 && (
                 <p className="rounded-md border p-3 text-sm text-muted-foreground">
                     {stats.sessions_without_usage}{" "}

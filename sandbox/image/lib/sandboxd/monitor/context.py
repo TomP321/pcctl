@@ -10,6 +10,7 @@ from ..common import Document
 from ..pcctl_api import GatewayAPI, JournalAPI, gateway, journal
 from .configuration import Config
 from .deletions import Deletion, load_deletions
+from .prices import PriceCache
 from .stats_records import CachedStart, CachedUsage
 
 
@@ -26,6 +27,7 @@ class Monitor:
     deleted: dict[str, Deletion]
     known_machines: frozenset[str]
     stats_lock: threading.Lock
+    price_cache: PriceCache
     stats_cache: dict[Path, CachedUsage]
     stats_starts: dict[Path, CachedStart]
 
@@ -35,6 +37,7 @@ class Monitor:
         self.journal = journal(config.pcctl_root)
         self.state_lock = threading.Lock()
         self.stats_lock = threading.Lock()
+        self.price_cache = PriceCache()
         self.stats_cache = {}
         self.stats_starts = {}
         self.mirror_lock = threading.RLock()

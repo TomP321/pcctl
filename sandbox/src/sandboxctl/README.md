@@ -29,6 +29,8 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 - `api`: administration contexts, secret files and idempotent Compose migration.
 - `admin`: deployment owner password recovery.
 - `connect`: client instructions and local certificate retrieval.
+- `prices`: forward price updates to manage in the running API service.
+- `price_deployment`: install the default table and migrate both price mounts.
 - `lifecycle`: start, stop, status, logs, upgrade and removal.
 - `ownership`: check and migrate persistent owners, update the runtime tmpfs, and remove inaccessible files.
 - `templates`: resources embedded in the zipapp.
@@ -59,6 +61,18 @@ agent IDs (custom images can set `AGENT_UID` and `AGENT_GID`).
 When no settings file and no hostname/local option exist, init writes only the commented `.env` template and exits 1; see the [deploy guide](../../docs/deploy/README.md).
 
 ## Formats and invariants
+
+- `prices.json` is the deployment-owned estimated USD-per-million-token table. Init and
+  migration install the image default (also embedded in the zipapp). The root path links to
+  `pricing/prices.json`; the directory is mounted read-only in the monitor and read-write in the API, because
+  an atomic replacement of a single-file bind mount would not be visible to a running container.
+  Start and upgrade add the directory mount once and save the previous Compose file as
+  `compose.yaml.before-prices`; they preserve existing prices and make the price directory writable by the API account.
+  `sandboxctl prices DIR [--dry-run]` refreshes the first-party
+  Claude and GPT prices from LiteLLM through the running API (also available in Settings → Prices),
+  retains models absent from the source, reports differences
+  and replaces the file only when changed. `make prices SOURCE=...` refreshes the image default.
+
 
 - `manifest.json`: pinned software versions, build switches and audit deny-list. CUDA packages must match
   the selected toolkit; try the image Ubuntu release first, then earlier releases. Hosts must support that

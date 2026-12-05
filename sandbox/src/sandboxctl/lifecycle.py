@@ -16,6 +16,7 @@ from .engine import compose, discover_engine, engine_call, engine_capture
 from .images import IMAGE_TAG, PUBLIC_IMAGE, PUBLIC_REPO, pick_image
 from .options import DirectoryOptions, LogsOptions, RemoveOptions, UpgradeOptions
 from .ownership import check_ownership, migrate_ownership, migrate_proxy_ownership, remove_directory
+from .price_deployment import migrate_prices
 from .proxy import PROXY_SERVICE, migrate_proxy
 
 
@@ -27,6 +28,7 @@ def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
         raise CliError(f"{d} is not initialized: run sandboxctl init {d}")
     migrate_proxy(configuration, d)
     migrate_api(d)
+    migrate_prices(d)
     plan = check_ownership(configuration, d)
     if plan.runtime is not None or any(
         path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")
@@ -192,7 +194,7 @@ def cmd_upgrade(configuration: Configuration, args: UpgradeOptions) -> int:
     pinned = IMAGE_TAG.fullmatch(new.rpartition(":")[2])
     if new == old and pinned and pinned.group("version"):
         out(f"Already on {old}.")
-        if migrate_proxy(configuration, d) | migrate_api(d):
+        if migrate_proxy(configuration, d) | migrate_api(d) | migrate_prices(d):
             return 0 if start(configuration, d) else 1
         return 0
     out(f"{old} -> {new}")

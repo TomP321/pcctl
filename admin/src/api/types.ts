@@ -194,6 +194,7 @@ export interface StatsReport {
     key: string[] | null
     keys: { name: string; sessions: number }[]
     sessions: number
+    prices: { updated: string; pending: number }
     sessions_without_usage: number
     total: Omit<Total, "cost_usd"> & {
         cost_usd: number
@@ -231,4 +232,15 @@ export interface AdminUser {
     enabled: boolean
     created: number
     last_login: number | null
+}
+
+export type PriceField = "input" | "output" | "cache_read" | "cache_write_5m" | "cache_write_1h"
+export type ModelPrice = { model: string } & Record<PriceField, number | null>
+export type PriceTable = { updated: string | null; source: string; models: ModelPrice[] }
+export type PriceReport = {
+    changed: boolean
+    updated: string | null
+    added: string[]
+    changed_models: { model: string; fields: Record<string, [number | null, number | null]> }[]
+    kept: string[]
 }

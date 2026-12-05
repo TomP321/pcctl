@@ -136,3 +136,10 @@ class TestOptions(argparse.Namespace):
     timeout: int
     quick: bool
     list: bool
+
+
+class PricesOptions(argparse.Namespace):
+    """Arguments for the price update command."""
+
+    dir: str
+    dry_run: bool

@@ -122,6 +122,7 @@ const stats: StatsReport = {
     ],
     sessions: 4,
     sessions_without_usage: 2,
+    prices: { updated: "2026-12-05", pending: 21 },
     total: {
         cost_usd: 8,
         duration_s: 1000,
@@ -169,6 +170,11 @@ function statsView(report: StatsReport, path = "/stats") {
 }
 
 describe("Stats", () => {
+    it("omits the recomputation note when prices are current", async () => {
+        statsView({ ...stats, prices: { updated: "2026-12-05", pending: 0 } })
+        expect(await screen.findByText(/Prices of 2026-12-05 \(LiteLLM\)/)).toBeVisible()
+        expect(screen.queryByText(/Recomputing/)).not.toBeInTheDocument()
+    })
     it("renders KPIs, model rankings, formatted averages, chart and links; changes period", async () => {
         statsView(stats)
         expect(await screen.findByText("Average cost per session")).toBeVisible()
@@ -182,6 +188,9 @@ describe("Stats", () => {
             const card = screen.getByText(label, { selector: "p" }).parentElement!
             expect(within(card).getByText(value)).toBeVisible()
         }
+        expect(screen.getByText(/Prices of 2026-12-05 \(LiteLLM\)/)).toHaveTextContent(
+            "Recomputing 21 sessions with the new prices…",
+        )
         const rows = screen.getAllByRole("row")
         expect(rows[1]).toHaveTextContent("model-a")
         expect(rows[2]).toHaveTextContent("model-b")
@@ -196,6 +205,7 @@ describe("Stats", () => {
         expect(screen.getByText(/2 sessions have no cached usage report/)).toBeVisible()
         expect(screen.getByLabelText("2026-12-04: $8.00, 4 sessions")).toBeVisible()
         expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+            "/settings/prices",
             "/sessions/session-cost",
             "/sessions/session-long",
         ])

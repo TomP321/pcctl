@@ -1,6 +1,5 @@
 """Token reports and estimated costs."""
 
-import json
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,6 +7,7 @@ from typing import cast
 
 from ..common import Document
 from .context import Monitor
+from .prices import current_prices
 from .records import stored_lines
 
 
@@ -18,12 +18,8 @@ def tok(n: float) -> str:
 
 def load_prices(state: Monitor) -> dict[str, Document]:
     """Load model prices."""
-    try:
-        with Path(state.config.prices).open(encoding="utf-8") as f:
-            doc = json.load(f)
-        return {k: v for k, v in doc.items() if isinstance(v, dict)}
-    except (OSError, ValueError):
-        return {}
+    snapshot = current_prices(state.price_cache, Path(state.config.prices))
+    return snapshot.models if snapshot else {}
 
 
 def price_of(model: object, prices: dict[str, Document]) -> Document | None:
@@ -54,10 +50,16 @@ def cost(state: Monitor, r: Document, prices: dict[str, Document]) -> float | No
 
 
 def agent_summary(
-    state: Monitor, since: float | None, until: float | None, by: str = "session", stores: Sequence[str] | None = None
+    state: Monitor,
+    since: float | None,
+    until: float | None,
+    by: str = "session",
+    stores: Sequence[str] | None = None,
+    prices: dict[str, Document] | None = None,
 ) -> tuple[list[Document], Document]:
     """Summarize requests and tokens by model or session."""
-    prices = load_prices(state)
+    if prices is None:
+        prices = load_prices(state)
     groups: dict[tuple[object, ...], Document] = {}
     limits: Document = {}
     for r in stored_lines(state, "agents", since, stores):

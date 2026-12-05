@@ -6,6 +6,8 @@ from pathlib import Path
 
 from sqlalchemy import URL
 
+from .pricing import SOURCE
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -19,6 +21,8 @@ class Settings:
     nginx_keys: Path
     monitor_url: str = "http://monitor:8766"
     session_seconds: int = 43200
+    prices: Path = Path("/pricing/prices.json")
+    prices_source: str = SOURCE
 
 
 def settings() -> Settings:
@@ -37,4 +41,6 @@ def settings() -> Settings:
         secrets / "legacy_keys",
         Path("/gateway/api_keys"),
         Path("/nginx/api_keys.map"),
+        prices=Path(os.environ.get("SANDBOX_PRICES", "/pricing/prices.json")),
+        prices_source=os.environ.get("SANDBOX_PRICES_SOURCE", SOURCE),
     )

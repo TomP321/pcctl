@@ -57,6 +57,7 @@ Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 | | |
 |---|---|
 | `compose.yaml`, `.env` | the services and their settings (no secrets) |
+| `prices.json`, `pricing/` | deployment-owned model price table and its mounted directory |
 | `docker/nginx/` | the pinned nginx-certbot image build context, base configuration, server template, routes and log rotation |
 | `log/nginx/`, `log/letsencrypt/` | reverse proxy and certificate logs |
 | `secrets/api_keys` | legacy initial API keys, in clear, mode 600 |
@@ -100,6 +101,29 @@ Delete everything: `sandboxctl remove DIR`; when the invoking user cannot remove
 deployment image removes them as root before the directory is deleted.
 After an abrupt shutdown, `sandboxctl start DIR` also remakes a local-CA certificate the proxy can no longer
 load.
+
+## Model prices
+
+The deployment owns `DIR/pricing/prices.json`, initialized from the image's default table. In the admin,
+open Settings → **Prices** and click **Update prices** to refresh the estimated API rates from LiteLLM.
+The same update can be run from a terminal against the running deployment:
+
+```sh
+sandboxctl prices DIR --dry-run
+sandboxctl prices DIR
+```
+
+The API performs the update; start the deployment first. The owner can use `manage prices --source URL_OR_FILE`
+inside the API container to override the source. The command lists added,
+changed and kept models and does no writing on a dry run. Hand-added models that are absent from the source
+survive; models present in the list take its published prices. Rates are USD per million tokens and are
+estimates, not subscription charges. The monitor sees the atomic update without a restart and recomputes
+completed usage records in batches.
+
+On an existing deployment, `start` or `upgrade` installs the missing table and directory mounts (read-only in the monitor, read-write in the API), preserving
+existing prices and saving the original Compose file as `compose.yaml.before-prices` when changed.
+`DIR/prices.json` links to `DIR/pricing/prices.json`; mounting the containing directory rather than the
+file itself ensures the monitor sees atomic replacements. Upgrades never replace deployment prices. The Prices page displays the recomputation progress until all sessions use the current rates.
 
 ## Accounts
 

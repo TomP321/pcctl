@@ -14,6 +14,8 @@ from .database import database
 from .errors import AdminError
 from .models.api_key import ApiKey, KeyType
 from .models.user import User
+from .price_updates import update_prices
+from .pricing import print_report
 
 ACTOR = "manage"
 
@@ -39,6 +41,9 @@ def parser() -> argparse.ArgumentParser:
     keys.add_argument("--value", help="the key's value instead of a generated one")
     keys.add_argument("--rotate", action="store_true", help="give an existing key a new value")
     keys.add_argument("--show", action="store_true", help="list the full values")
+    prices = groups.add_parser("prices", help="refresh estimated model prices")
+    prices.add_argument("--dry-run", action="store_true")
+    prices.add_argument("--source", metavar="URL_OR_FILE")
     return commands
 
 
@@ -136,6 +141,9 @@ def main() -> int:
                 set_enabled(session, admin, enabled=True, caller=None, actor=ACTOR, ip="")
             elif args.group == "user":
                 user_command(session, args)
+            elif args.group == "prices":
+                report = update_prices(config, session, ACTOR, "", source=args.source, dry_run=args.dry_run)
+                print_report(report, config.prices, dry_run=args.dry_run)
             else:
                 key_command(config, session, args)
     except AdminError as error:

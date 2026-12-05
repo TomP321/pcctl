@@ -11,6 +11,7 @@ from ..common import Document, documents
 from ..records import SessionRecord
 from .configuration import NOT_DESKTOP, TASK_ID
 from .context import Monitor
+from .prices import PriceSnapshot, current_prices
 from .records import session_active, session_tasks, worker_state
 from .tokens import agent_summary
 
@@ -109,7 +110,9 @@ def empty_task_run(window: UsageWindow, identity: Document) -> Document:
     }
 
 
-def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Document:
+def session_usage(
+    state: Monitor, folder: Path, last: float | None = None, snapshot: PriceSnapshot | None = None
+) -> Document:
     """Compute usage for a mirrored session, including an active one."""
     if folder.name in state.deleted or folder.is_symlink():
         raise FileNotFoundError(folder)
@@ -126,10 +129,15 @@ def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Do
         last = max([last, *(worker_state(state, task).removed or last for task in tasks)])
         if not meta.ended and active:
             last = max(last, time.time())
+    if snapshot is None:
+        snapshot = current_prices(state.price_cache, Path(state.config.prices))
+    prices = snapshot.models if snapshot else {}
     runs = []
     identities = task_identities(folder)
     for window in windows(state, meta, sid, last, tasks):
-        rows, unused_limits = agent_summary(state, window.started, window.ended, by="run", stores=[window.store])
+        rows, unused_limits = agent_summary(
+            state, window.started, window.ended, by="run", stores=[window.store], prices=prices
+        )
         if window.task:
             if rows:
                 runs.append(run(window, rows))
@@ -146,6 +154,7 @@ def session_usage(state: Monitor, folder: Path, last: float | None = None) -> Do
         last = max([meta.ended or meta.last or start, *ends])
     return {
         "session": sid,
+        "prices": snapshot.digest if snapshot else "",
         "client": (meta_doc.get("client") or {}).get("name"),
         "key": meta_doc.get("key"),
         "started": timestamp(start),

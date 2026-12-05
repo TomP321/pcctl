@@ -14,7 +14,7 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `security/`: Argon2 passwords, signed session identifiers, the admin dependency and the API-key dependency by key type.
 - `routers/auth.py`: browser JSON login, logout and current identity.
 - `routers/health.py`: database readiness.
-- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`), signed-in users only.
+- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`), signed-in users only.
 - `routers/v1/sessions.py`: read-only session listing for `api` keys; add another module with a router() function for each resource; the v1 package registers it.
 - `credentials.py`: create, change, revoke API keys; the internal key and name rules.
 - `accounts.py`: create, enable, disable, delete users and set passwords; the last-enabled-user and self rules.
@@ -22,7 +22,9 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `audit.py`: append events within the accompanying transaction.
 - `keys_sync.py`: first bootstrap and atomic consumer projections.
 - `monitor_proxy.py`: cookie authentication, CSRF and streamed monitor requests.
-- `manage.py`: the owner's commands for users and keys (below), on the same functions as the admin.
+- `pricing.py`: standard-library price source selection, merge, report and atomic publication.
+- `price_updates.py`: shared administrative price refresh and audit records.
+- `manage.py`: the owner's commands for users, keys and prices (below), on the same functions as the admin.
 - `migrations/`: Alembic environment; revisions `initial` and `key_type` (the scopes list becomes the `type` enum).
 
 ## Settings and storage
@@ -41,6 +43,8 @@ join both networks; the sandbox and launcher remain on the existing inside netwo
 | `/gateway/api_keys` | Digest-only enabled MCP keys |
 | `/nginx/api_keys.map` | Enabled MCP key-to-name map |
 | `/nginx/restrictions.conf` | nginx IP allowlists per key |
+| `SANDBOX_PRICES` (default `/pricing/prices.json`) | Deployment-owned model rates; directory mounted read-write in the API |
+| `SANDBOX_PRICES_SOURCE` (default `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`) | HTTP URL or local source file for refresh |
 | `postgres-data` | Persistent database volume |
 
 The original gateway file holds digests, not usable credentials. Bootstrap reconstructs the old gateway records from their corresponding
@@ -66,6 +70,8 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
 - `GET|POST /api/admin/users`, `PATCH|DELETE /api/admin/users/{id}`: list, create (password of 12 or more
   characters), enable, disable, set the password, delete. Nobody disables or deletes themselves, and one enabled
   user always remains (409).
+- `GET /api/admin/prices`: current update date, source and sorted model rates per million tokens; absent rates are null.
+- `POST /api/admin/prices`: refresh in a worker thread, returning changed flag, update date, added/kept model names and per-field old/new rates; 409 if busy, 502 if the source cannot be read or parsed.
 - `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
 - `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
   `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.
@@ -97,8 +103,17 @@ manage key add NAME [--type mcp|api] [--ip ADDRESS_OR_NETWORK ...] [--value VALU
 manage key add NAME --rotate                  a new value for an existing key
 manage key list [--show]
 manage key enable|disable|revoke NAME
+manage prices [--dry-run] [--source URL_OR_FILE]  refresh estimated prices
 manage password                               the password of the user admin, from standard input
 ```
+
+Price updates from the UI and manage take a nonblocking filesystem lock on the mounted directory,
+so a concurrent update is rejected rather than overwriting a newer table. The source download has a
+60-second timeout. Only changed tables are atomically replaced, with mode 0644; hand-added models
+absent from the source survive. Every attempted refresh (except a busy refusal) records a
+`prices.updated` audit event with counts or failure in its target field. The monitor independently
+detects the new table and recomputes stale sessions. `make prices SOURCE=...` refreshes the image
+default using the same standard-library module.
 
 Administrative events store the UTC epoch time, actor, action, target and originating IP, not credentials.
 The service is built from this directory copied by sandboxctl; no dependencies are added to sandboxctl

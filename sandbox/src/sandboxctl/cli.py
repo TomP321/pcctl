@@ -18,6 +18,7 @@ from .images import DEFAULT_TAG, PUBLIC_IMAGE
 from .init import cmd_init
 from .keys import cmd_key
 from .lifecycle import cmd_logs, cmd_remove, cmd_start, cmd_status, cmd_stop, cmd_upgrade
+from .prices import cmd_prices
 from .snapshot import cmd_snapshot
 from .testing.runner import cmd_test
 
@@ -37,6 +38,7 @@ HELP_TEXT = """sandboxctl - turn the agents' workstation into a Docker image, ch
     sandboxctl key DIR add|list|revoke  manage the API keys of a deployment (sync: take $SANDBOX_API_KEY)
     sandboxctl admin DIR password       show the initial admin password (--reset: change it)
     sandboxctl start DIR | stop DIR | status DIR      switch a deployment on and off (its data is kept), see it
+    sandboxctl prices DIR [--dry-run]  update estimated model prices
     sandboxctl upgrade DIR | logs DIR | remove DIR    newer images, the containers' logs, delete it for good
     sandboxctl connect DIR              how to reach a deployment from Claude Code, Claude Desktop, Codex, curl
     sandboxctl test DIR [--agent claude|codex] [--model M]   check that it works: ten jobs for the agent inside
@@ -195,6 +197,9 @@ def main(argv: list[str]) -> int:
     ):
         s = sub.add_parser(name, help=text)
         s.add_argument("dir")
+    s = sub.add_parser("prices", help="update estimated model prices")
+    s.add_argument("dir")
+    s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("upgrade", help="move a deployment to the images of this sandboxctl's release; data is kept")
     s.add_argument("dir")
     s.add_argument("--image", help="the image to move to instead (any tag)")
@@ -266,6 +271,8 @@ def main(argv: list[str]) -> int:
             return cmd_key(configuration, cast(options.KeyOptions, args))
         if args.cmd == "connect":
             return cmd_connect(configuration, cast(options.ConnectOptions, args))
+        if args.cmd == "prices":
+            return cmd_prices(configuration, cast(options.PricesOptions, args))
         if args.cmd == "upgrade":
             return cmd_upgrade(configuration, cast(options.UpgradeOptions, args))
         if args.cmd == "remove":

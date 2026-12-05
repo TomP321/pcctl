@@ -53,7 +53,15 @@ folder, exclusive worker stores and their task folders under `/tasks`, not the s
 The `session_deleted` event in `records/events.jsonl` records the session ID, key name, task count and bytes.
 
 Session usage JSON uses the launcher task windows and model request records, with UTC timestamps.
-Costs are estimated at API prices and are unknown when a model has no price. Codex effort comes from
+Costs are estimated at API prices and are unknown when a model has no price. The monitor reads
+`SANDBOX_PRICES` (the deployment's read-only price table at `/etc/sandbox/pricing/prices.json`, or the
+image's `/usr/local/share/sandbox/prices.json` by default). A completed `log/usage.json` stores the SHA-256
+digest in `prices`. After Settings → **Prices** → **Update prices** (or `sandboxctl prices DIR`) replaces the table, the monitor recomputes up to 20
+stale completed JSON reports per session poll, from the original request records, without a restart.
+The text `log/usage.txt` remains the report generated at completion.
+The live agent usage endpoint uses current prices on each request. Stats includes a global
+`prices.updated` date and `prices.pending` count of completed reports awaiting recomputation; the
+admin displays both below the KPIs and links to Prices, where the pending count is polled every three seconds until zero. Codex effort comes from
 the rollout's `turn_context` or the configured `model_reasoning_effort`; Claude Code uses an explicit request effort or the configured
 `~/.claude/settings.json` effort level, otherwise unknown.
 

@@ -19,7 +19,9 @@ from .context import Monitor, say
 from .deletions import deleted_machines
 from .limits import limits_summary
 from .models import VideoState
+from .prices import current_prices
 from .records import session_tasks, stored_lines, worker_state
+from .repricing import reprice_sessions
 from .session_delete import retry_deletions
 from .session_media import terminal
 from .session_media import video as make_video
@@ -36,12 +38,14 @@ class Sessions:
     monitor: Monitor
     src: str
     seen: dict[str, tuple[int, int]]
+    price_cursor: str
 
     def __init__(self, monitor: Monitor) -> None:
         self.monitor = monitor
         self.src = str(Path(self.monitor.config.src) / SESSIONS_SRC)
         Path(self.monitor.config.sessions).mkdir(exist_ok=True, parents=True)
         self.seen: dict[str, tuple[int, int]] = {}
+        self.price_cursor = ""
 
 
 def poll_sessions(state: Sessions) -> None:
@@ -49,6 +53,9 @@ def poll_sessions(state: Sessions) -> None:
     with state.monitor.mirror_lock:
         retry_deletions(state.monitor)
         mirror_sessions(state)
+        snapshot = current_prices(state.monitor.price_cache, Path(state.monitor.config.prices))
+        if snapshot:
+            state.price_cursor = reprice_sessions(state.monitor, snapshot, state.price_cursor)
 
 
 def mirror_sessions(state: Sessions) -> None:
@@ -89,43 +96,51 @@ def mirror_sessions(state: Sessions) -> None:
                     continue
                 except OSError as e:
                     say(f"sessions: cannot copy {p}: {e}")
-    for sid in [entry.name for entry in Path(state.monitor.config.sessions).iterdir()]:
-        if sid in state.monitor.deleted:
-            continue
-        d = str(Path(state.monitor.config.sessions) / sid)
+    for session_folder in Path(state.monitor.config.sessions).iterdir():
         try:
-            with (Path(d) / "session.json").open(encoding="utf-8") as f:
-                meta = SessionRecord.read(json.load(f))
-        except (OSError, ValueError):
-            continue
-        last = meta.ended or meta.last or meta.started
-        if not last or time.time() - last < state.monitor.config.session_quiet:
-            continue
-        if meta.busy and not meta.ended and time.time() - (meta.busy_since or last) < BUSY_MAX:
-            continue
-        tids = session_tasks(state.monitor, d)
-        alive = [t for t in tids if not worker_state(state.monitor, t).removed]
-        if alive and time.time() - last < BUSY_MAX:
-            continue
-        ends = [worker_state(state.monitor, t).removed or last for t in tids]
-        last = max([last, *ends])
-        try:
-            with (Path(d) / "monitor.json").open(encoding="utf-8") as f:
-                done = json.load(f)
-        except (OSError, ValueError):
-            done = {}
-        if (
-            done.get("for_last") == last
-            and done.get("video") in ("done", "none")
-            and (Path(d) / "log/usage.json").is_file()
-        ):
-            continue
-        if done.get("for_last") == last and time.time() - done.get("made", 0) < 60:
-            continue
-        try:
-            complete_session(state, d, meta, last, done, tids)
-        except Exception as e:
-            say(f"sessions: {sid}: {type(e).__name__}: {e}")
+            maybe_complete(state, session_folder)
+        except Exception as error:
+            say(f"sessions: {session_folder.name}: {type(error).__name__}: {error}")
+
+
+def maybe_complete(state: Sessions, folder: Path) -> None:
+    """Complete one quiet session if its report is not current."""
+    sid = folder.name
+    if folder.is_symlink():
+        return
+    if sid in state.monitor.deleted:
+        return
+    d = str(Path(state.monitor.config.sessions) / sid)
+    try:
+        with (Path(d) / "session.json").open(encoding="utf-8") as f:
+            meta = SessionRecord.read(json.load(f))
+    except (OSError, ValueError):
+        return
+    last = meta.ended or meta.last or meta.started
+    if not last or time.time() - last < state.monitor.config.session_quiet:
+        return
+    if meta.busy and not meta.ended and time.time() - (meta.busy_since or last) < BUSY_MAX:
+        return
+    tids = session_tasks(state.monitor, d)
+    alive = [t for t in tids if not worker_state(state.monitor, t).removed]
+    if alive and time.time() - last < BUSY_MAX:
+        return
+    ends = [worker_state(state.monitor, t).removed or last for t in tids]
+    last = max([last, *ends])
+    try:
+        with (Path(d) / "monitor.json").open(encoding="utf-8") as f:
+            done = json.load(f)
+    except (OSError, ValueError):
+        done = {}
+    if (
+        done.get("for_last") == last
+        and done.get("video") in ("done", "none")
+        and (Path(d) / "log/usage.json").is_file()
+    ):
+        return
+    if done.get("for_last") == last and time.time() - done.get("made", 0) < 60:
+        return
+    complete_session(state, d, meta, last, done, tids)
 
 
 def complete_session(

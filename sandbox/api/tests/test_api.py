@@ -2,8 +2,10 @@
 
 import socket
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +20,7 @@ from sandboxapi.keys_sync import initialize, sync_keys
 from sandboxapi.models.api_key import ApiKey, KeyType
 from sandboxapi.models.audit import Audit
 from sandboxapi.models.user import LoginSession, User
+from sandboxapi.pricing import read_source
 from sandboxapi.security.passwords import hash_password, verify_password
 
 CSRF = {"X-Requested-With": "sandbox-admin"}
@@ -50,7 +53,11 @@ class ApiTest(unittest.TestCase):
             root / "legacy",
             root / "gateway",
             root / "nginx/map",
+            prices=root / "prices.json",
+            prices_source=str(root / "source.json"),
         )
+        self.config.prices.write_text('{"gpt-6.1-terra":{"input":2,"output":5},"custom":{"input":1,"output":2}}')
+        Path(self.config.prices_source).write_bytes(Path(__file__).with_name("litellm-prices.json").read_bytes())
         self.config.admin_password.write_text("fixture-password")
         self.config.legacy_keys.write_text("legacy:sbx_fixture_12345678901234567890\n")
         self.requests: list[httpx.Request] = []
@@ -252,3 +259,51 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/admin/users/{viewer}", headers=CSRF).status_code, 204)
         with self.state.db.session() as session:
             self.assertEqual([user.username for user in session.exec(select(User))], ["admin"])
+
+    def test_prices(self) -> None:
+        """Protect, list and update prices; reject contention and broken sources."""
+        url = "/api/admin/prices"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.post(url, headers=CSRF).status_code, 401)
+        self.login()
+        listing = self.client.get(url).json()
+        self.assertEqual(listing["updated"], None)
+        self.assertEqual(listing["source"], self.config.prices_source)
+        self.assertEqual([model["model"] for model in listing["models"]], ["custom", "gpt-6.1-terra"])
+        self.assertIsNone(listing["models"][0]["cache_read"])
+        self.assertEqual(self.client.post(url).status_code, 403)
+        started, finish = threading.Event(), threading.Event()
+
+        def delayed_source(source: str) -> dict:
+            if source == self.config.prices_source:
+                started.set()
+                if not finish.wait(5):
+                    raise RuntimeError("test did not release the refresh")
+            return read_source(source)
+
+        with patch("sandboxapi.pricing.read_source", side_effect=delayed_source), ThreadPoolExecutor() as pool:
+            worker = pool.submit(self.client.post, url, headers=CSRF)
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertEqual(self.client.get(url).json(), listing)
+                self.assertEqual(self.client.post(url, headers=CSRF).status_code, 409)
+            finally:
+                finish.set()
+            response = worker.result()
+        self.assertEqual(response.status_code, 200)
+        report = response.json()
+        self.assertTrue(report["changed"])
+        self.assertEqual(report["added"], ["claude-opus-5-5", "gpt-6.2-sol"])
+        self.assertEqual(report["changed_models"][0]["fields"]["input"], [2, 1])
+        self.assertEqual(report["kept"], ["custom"])
+        self.assertEqual(self.client.get(url).json()["updated"], report["updated"])
+        before = self.config.prices.read_bytes(), self.config.prices.stat().st_ino
+        Path(self.config.prices_source).write_text("not JSON")
+        self.assertEqual(self.client.post(url, headers=CSRF).status_code, 502)
+        self.assertEqual((self.config.prices.read_bytes(), self.config.prices.stat().st_ino), before)
+        with self.state.db.session() as session:
+            events = session.exec(select(Audit).where(Audit.action == "prices.updated")).all()
+            self.assertEqual(len(events), 2)
+            self.assertEqual(events[0].user, "admin")
+            self.assertEqual(events[0].target, "2 added, 1 changed, 1 kept")
+            self.assertIn("Failed:", events[1].target)

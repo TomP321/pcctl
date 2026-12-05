@@ -31,6 +31,7 @@ from .images import PUBLIC_IMAGE, pick_image
 from .init_settings import merge_options
 from .options import InitOptions
 from .ownership import output_directory
+from .price_deployment import install_prices
 from .proxy import template, write_proxy
 
 
@@ -147,6 +148,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         overrides["COMPOSE_FILE"] = ":".join(files)
     write_env(deployment, settings, overrides)
     write_file(d / "compose.yaml", template("compose.yaml"))
+    install_prices(d, identity)
     if args.gpu:
         mode = gpu_mode(configuration)
         if mode is None:

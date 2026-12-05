@@ -18,6 +18,8 @@ import type {
     CreatedKey,
     AdminUser,
     KeyType,
+    PriceTable,
+    PriceReport,
 } from "./types"
 
 export const authEvent = "sandbox-auth"
@@ -99,7 +101,7 @@ export function childPath(parent: string, entry: Entry) {
 }
 export const api = {
     status: () => json<Status>("/api/monitor/status"),
-    stats: (query: URLSearchParams) => json<StatsReport>("/api/monitor/stats?" + query.toString()),
+    stats: (query?: URLSearchParams) => json<StatsReport>("/api/monitor/stats" + (query ? "?" + query.toString() : "")),
     sessions: () => json<Session[]>("/api/monitor/sessions"),
     deleteSession: async (id: string) =>
         (await request("/api/monitor/sessions/" + encodeURIComponent(id), "DELETE")).json() as Promise<{
@@ -127,6 +129,8 @@ export const api = {
     },
 }
 export const admin = {
+    prices: () => json<PriceTable>("/api/admin/prices"),
+    updatePrices: () => send<PriceReport>("/api/admin/prices", "POST"),
     keys: () => json<ApiKey[]>("/api/admin/keys"),
     createKey: (body: { name: string; type: KeyType; allowed_ips: string[] }) =>
         send<CreatedKey>("/api/admin/keys", "POST", body),
