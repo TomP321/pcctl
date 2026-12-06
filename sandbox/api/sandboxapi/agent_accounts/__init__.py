@@ -6,6 +6,7 @@ from .model import AGENTS as AGENTS
 from .model import API_KEYS as API_KEYS
 from .model import DEFAULT_MODELS as DEFAULT_MODELS
 from .model import EFFORTS as EFFORTS
+from .model import KNOWN_MODELS as KNOWN_MODELS
 from .model import LOGINS as LOGINS
 from .model import MODEL as MODEL
 from .model import PATTERNS as PATTERNS

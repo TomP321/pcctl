@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Request
 
-from ...account_updates import account_settings, change_accounts, sentence
+from ...account_updates import account_settings, change_accounts, model_choices, sentence
 from ...agent_accounts import AGENTS, AccountsError, change_from_document
 from ...audit import record
 from ...context import Context, client_ip, context
@@ -27,7 +27,8 @@ def account_document(state: Context) -> dict[str, Any]:
         state: The runtime services.
 
     Returns:
-        The settings, the status lines and report of the sandbox (or null) and the error that kept them (or null).
+        The settings with the models to choose per agent, the status lines and report of the sandbox (or null) and
+        the error that kept them (or null).
     """
     document = account_settings(state.settings)
     try:
@@ -40,6 +41,9 @@ def account_document(state: Context) -> dict[str, Any]:
         )
     except AdminError as error:
         document.update(status=None, report=None, status_error=str(error))
+    reported = (document["report"] or {}).get("agents") or {}
+    for agent, entry in document["agents"].items():
+        entry["choices"] = model_choices(agent, entry["model"], reported.get(agent))
     return document
 
 

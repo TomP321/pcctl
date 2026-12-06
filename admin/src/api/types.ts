@@ -232,11 +232,14 @@ export type PriceReport = {
 export type AgentName = "claude" | "codex"
 export type LoginMethod = "subscription" | "api-key" | "none"
 export type StoredSecret = { set: boolean; hint: string | null }
+/** A model the admin can choose: offered by the agent's account, or known to this release. */
+export type ModelChoice = { model: string; label: string | null; description: string | null; offered: boolean }
 export type AgentAccount = {
     login: LoginMethod
     model: string
     effort: string
     secrets: Record<string, StoredSecret>
+    choices?: ModelChoice[]
 }
 /** How an agent logs in: a browser login stored in the home, or what the admin set. */
 export type ReportedMethod = "browser" | "token" | "api-key" | "auth-json" | "none"

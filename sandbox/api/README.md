@@ -88,7 +88,9 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
   user always remains (409).
 - `GET /api/admin/prices`: current update date, source and sorted model rates per million tokens; absent rates are null.
 - `POST /api/admin/prices`: refresh in a worker thread, returning changed flag, update date, added/kept model names and per-field old/new rates; 409 if busy, 502 if the source cannot be read or parsed.
-- `GET /api/admin/accounts`: `autonomous`, per agent `login`, `model`, `effort` and `secrets` (`{set, hint}`, the
+- `GET /api/admin/accounts`: `autonomous`, per agent `login`, `model`, `effort`, `choices` (the models to choose:
+  `{model, label, description, offered}`, those the account offers per the sandbox's report with the ones
+  `agent_accounts.KNOWN_MODELS` lists, Codex's in its catalog order) and `secrets` (`{set, hint}`, the
   hint `…` and the last four characters, null for `codex_auth_json`), `status` (the lines of
   `sandbox-accounts status` in the sandbox) and `report` (its JSON report, null from an older image), or
   `status_error`. Secret values are never returned.

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { LogIn } from "lucide-react"
-import type { AgentAccount, AgentAccountChange, AgentName, LoginMethod, StoredSecret } from "@/api/types"
+import type { AgentAccount, AgentAccountChange, AgentName, LoginMethod, ModelChoice, StoredSecret } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -75,6 +75,25 @@ function SecretInput({
     )
 }
 
+/** The models of the select: the account's choices, and the stored or drafted one when it is not among them. */
+function modelOptions(account: AgentAccount, drafted: string): ModelChoice[] {
+    const choices = account.choices ?? []
+    const extra = [account.model, drafted].filter(
+        (model, index, all) =>
+            model && all.indexOf(model) === index && !choices.some((choice) => choice.model === model),
+    )
+    return [...choices, ...extra.map((model) => ({ model, label: null, description: null, offered: false }))]
+}
+
+/** The choices in two groups, the account's own first, leaving out an empty group. */
+function modelGroups(choices: ModelChoice[]): [string, ModelChoice[]][] {
+    const groups: [string, ModelChoice[]][] = [
+        ["Offered by the account", choices.filter((choice) => choice.offered)],
+        ["Other models", choices.filter((choice) => !choice.offered)],
+    ]
+    return groups.filter(([, items]) => items.length > 0)
+}
+
 /** One agent's login method, secrets, model and effort, saved together. */
 export function AgentCard({
     agent,
@@ -92,6 +111,7 @@ export function AgentCard({
     const [draft, setDraft] = useState(() => draftOf(account))
     const change = changeOf(agent, account, draft)
     const title = agentTitles[agent]
+    const selected = account.choices?.find((choice) => choice.model === draft.model)
     function editSecret(field: SecretField, edit: SecretEdit) {
         // without its key the API key method would be refused: clearing it selects None
         const login = edit.mode === "clear" && !field.optional && draft.login === "api-key" ? "none" : draft.login
@@ -140,12 +160,29 @@ export function AgentCard({
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
                         <Label htmlFor={`${agent}-model`}>Model</Label>
-                        <Input
+                        <select
                             id={`${agent}-model`}
-                            placeholder="The default model"
+                            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
                             value={draft.model}
                             onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                        />
+                        >
+                            {modelGroups(modelOptions(account, draft.model)).map(([group, choices]) => (
+                                <optgroup key={group} label={group}>
+                                    {choices.map((choice) => (
+                                        <option
+                                            key={choice.model}
+                                            value={choice.model}
+                                            title={choice.description ?? undefined}
+                                        >
+                                            {choice.label ? `${choice.label} (${choice.model})` : choice.model}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            ))}
+                        </select>
+                        {selected?.description && (
+                            <p className="text-xs text-muted-foreground">{selected.description}</p>
+                        )}
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor={`${agent}-effort`}>Effort</Label>

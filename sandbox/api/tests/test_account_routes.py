@@ -158,6 +158,9 @@ class AccountRoutesTest(unittest.TestCase):
     def test_show_and_change_without_ever_returning_a_secret(self) -> None:
         shown = self.client.get("/api/admin/accounts").json()
         self.assertEqual(shown["status"], ["Claude Code: no account", "Codex: Not logged in"])
+        codex = [(choice["model"], choice["offered"]) for choice in shown["agents"]["codex"]["choices"]]
+        self.assertEqual(codex[:3], [("gpt-top", True), ("gpt-6.2-sol", True), ("gpt-6.2-astra", False)])
+        self.assertEqual(shown["agents"]["claude"]["choices"][1]["model"], "claude-opus-5-5")
         self.assertIsNone(shown["status_error"])
         self.assertEqual(shown["agents"]["claude"]["model"], "claude-opus-5-5")
         body = {"claude": {"login": "api-key", "effort": "high", "secrets": {"anthropic_api_key": KEY}}}

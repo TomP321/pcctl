@@ -23,6 +23,10 @@ function accounts(): AccountsDocument {
                 model: "gpt-6.2-sol",
                 effort: "high",
                 secrets: { openai_api_key: { set: false, hint: null }, codex_auth_json: { set: false, hint: null } },
+                choices: [
+                    { model: "gpt-6.2-sol", label: "GPT-6.2-Sol", description: "Everyday coding", offered: true },
+                    { model: "gpt-fixture", label: null, description: "Most capable", offered: false },
+                ],
             },
         },
         status: ["Claude Code: API key set in the admin settings", "Codex: Logged in using ChatGPT"],
@@ -85,7 +89,16 @@ describe("Accounts", () => {
         const fetch = view()
         await screen.findByText("Codex: Logged in using ChatGPT")
         const codex = card("Codex")
-        fireEvent.change(within(codex).getByLabelText("Model"), { target: { value: " gpt-fixture " } })
+        const model = within(codex).getByLabelText("Model")
+        expect(
+            within(model)
+                .getAllByRole("option")
+                .map((option) => option.textContent),
+        ).toEqual(["GPT-6.2-Sol (gpt-6.2-sol)", "gpt-fixture"])
+        expect(within(model).getByRole("group", { name: "Offered by the account" })).toBeInTheDocument()
+        expect(within(codex).getByText("Everyday coding")).toBeVisible()
+        fireEvent.change(model, { target: { value: "gpt-fixture" } })
+        expect(within(codex).getByText("Most capable")).toBeVisible()
         fireEvent.change(within(codex).getByLabelText("Effort"), { target: { value: "high" } })
         fireEvent.click(within(codex).getByRole("button", { name: "Save Codex" }))
         await waitFor(() => expect(sent(fetch, "PUT")).toHaveLength(1))

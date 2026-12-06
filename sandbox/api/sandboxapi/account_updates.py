@@ -6,6 +6,7 @@ from sqlmodel import Session
 
 from .agent_accounts import (
     AGENTS,
+    KNOWN_MODELS,
     SECRETS,
     AccountChange,
     AccountsError,
@@ -29,6 +30,40 @@ def sentence(error: Exception) -> str:
     """
     text = str(error).rstrip(".")
     return text[:1].upper() + text[1:] + "."
+
+
+def model_choices(agent: str, stored: str, report: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """List the models the admin can choose for an agent: those its account offers, the known ones, the stored one.
+
+    Args:
+        agent: claude or codex.
+        stored: The model in the settings.
+        report: The agent's entry in the sandbox's report, None when there is none.
+
+    Returns:
+        [{"model", "label", "description", "offered"}], the offered first in the agent's own order for Codex.
+    """
+    offered = [entry for entry in (report or {}).get("models") or [] if isinstance(entry, dict) and entry.get("model")]
+    known = [
+        {"model": model, "label": label, "description": None, "offered": False} for model, label in KNOWN_MODELS[agent]
+    ]
+    listed = [
+        {
+            "model": str(entry["model"]),
+            "label": entry.get("label"),
+            "description": entry.get("description"),
+            "offered": True,
+        }
+        for entry in offered
+    ]
+    # Claude Code lists only the extras of the account, such as a 1M context: its known models come first
+    choices = listed + known if agent == "codex" else known + listed
+    unique: dict[str, dict[str, Any]] = {}
+    for choice in choices:
+        unique.setdefault(str(choice["model"]), choice)
+    if stored and stored not in unique:
+        unique[stored] = {"model": stored, "label": None, "description": None, "offered": False}
+    return list(unique.values())
 
 
 def account_settings(config: Settings) -> dict[str, Any]:
