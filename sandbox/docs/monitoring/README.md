@@ -67,7 +67,9 @@ the rollout's `turn_context` or the configured `model_reasoning_effort`; Claude 
 
 Stats JSON returns the requested `since` period (relative periods such as `7d` and `30d`, an ISO date
 in the monitor's time zone, or null for all time), `sessions`, `sessions_without_usage`, `total`,
-`models`, `harnesses`, `days` and `top_sessions` (`by_cost` and `by_duration`, up to ten each).
+`models`, `harnesses`, `days` and `session_list`: every session of the period, newest first, with its `key`,
+`models`, `harnesses`, `duration_s`, `requests`, `tokens` (input, cache read, cache write, output), `cost_usd`
+and `cost_unknown_runs`.
 Only completed cached usage reports enter the statistics; deleted sessions and older sessions without
 usage are excluded from totals and averages. A model is grouped by harness and model name; sessions
 are counted once per group even if several runs used that model. Costs sum the known run prices.

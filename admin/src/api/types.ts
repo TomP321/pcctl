@@ -160,12 +160,17 @@ export interface DayStats {
     cost_usd: number
     duration_s: number
 }
-export interface TopSession {
+export interface StatsSession {
     id: string
     started: string
+    key: string
     cost_usd: number
+    cost_unknown_runs: number
     duration_s: number
+    requests: number
+    tokens: Tokens
     models: string[]
+    harnesses: string[]
 }
 export interface StatsReport {
     since: string | null
@@ -183,7 +188,7 @@ export interface StatsReport {
     models: ModelStats[]
     harnesses: (StatsGroup & { harness: string })[]
     days: DayStats[]
-    top_sessions: { by_cost: TopSession[]; by_duration: TopSession[] }
+    session_list: StatsSession[]
 }
 
 export const keyTypes = {

@@ -26,14 +26,19 @@ class Aggregate:
 
 
 @dataclass(frozen=True, slots=True)
-class RankedSession:
-    """Session summary for both rankings."""
+class SessionRow:
+    """One session of the period, as a row of the sessions table."""
 
     id: str
     started: str
+    key: str
     cost_usd: float
+    cost_unknown_runs: int
     duration_s: float
+    requests: int
+    tokens: Tokens
     models: tuple[str, ...]
+    harnesses: tuple[str, ...]
 
 
 @dataclass(slots=True)
@@ -44,7 +49,7 @@ class Statistics:
     models: dict[tuple[str, str | None], Aggregate] = field(default_factory=dict)
     harnesses: dict[str, Aggregate] = field(default_factory=dict)
     days: dict[str, Aggregate] = field(default_factory=dict)
-    top: list[RankedSession] = field(default_factory=list)
+    rows: list[SessionRow] = field(default_factory=list)
     sessions_without_usage: int = 0
     keys: dict[str, int] = field(default_factory=dict)
 
@@ -144,8 +149,15 @@ def add_usage(aggregate: Aggregate, sid: str, usage: Usage) -> None:
     )
 
 
-def add_session(stats: Statistics, sid: str, usage: SessionUsage) -> None:
-    """Accumulate session totals and model and harness runs."""
+def add_session(stats: Statistics, sid: str, key: str, usage: SessionUsage) -> None:
+    """Accumulate session totals and model and harness runs.
+
+    Args:
+        stats: The aggregates of the period.
+        sid: The session ID.
+        key: The name of the API key that opened the session.
+        usage: The session's cached usage report.
+    """
     cost = sum(run.usage.cost_usd or 0 for run in usage.runs)
     total = Usage(usage.total.duration_s, usage.total.requests, usage.total.tokens, cost)
     add_usage(stats.total, sid, total)
@@ -163,7 +175,20 @@ def add_session(stats: Statistics, sid: str, usage: SessionUsage) -> None:
             aggregate.runs += 1
             aggregate.cost_unknown_runs += int(run.usage.cost_usd is None)
             aggregate.efforts[run.effort] = aggregate.efforts.get(run.effort, 0) + 1
-    stats.top.append(RankedSession(sid, usage.started, cost, total.duration_s, tuple(sorted(models))))
+    stats.rows.append(
+        SessionRow(
+            sid,
+            usage.started,
+            key,
+            cost,
+            sum(run.usage.cost_usd is None for run in usage.runs),
+            total.duration_s,
+            total.requests,
+            total.tokens,
+            tuple(sorted(models)),
+            tuple(sorted({run.harness for run in usage.runs})),
+        )
+    )
 
 
 def average(total: float, count: float) -> float:
@@ -181,9 +206,21 @@ def group_values(aggregate: Aggregate) -> Document:
     }
 
 
-def ranked_document(session: RankedSession) -> Document:
-    """Serialize the session with its known cost and model names."""
-    return {**asdict(session), "cost_usd": round(session.cost_usd, 4), "models": list(session.models)}
+def row_document(row: SessionRow) -> Document:
+    """Serialize a session row with its known cost, tokens and names.
+
+    Args:
+        row: The session row.
+
+    Returns:
+        The row as JSON.
+    """
+    return {
+        **asdict(row),
+        "cost_usd": round(row.cost_usd, 4),
+        "models": list(row.models),
+        "harnesses": list(row.harnesses),
+    }
 
 
 def stats_document(stats: Statistics, period: Period) -> Document:
@@ -240,15 +277,7 @@ def stats_document(stats: Statistics, period: Period) -> Document:
             }
             for day, group in sorted(stats.days.items())
         ],
-        "top_sessions": {
-            "by_cost": [
-                ranked_document(row)
-                for row in sorted(stats.top, key=lambda row: round(row.cost_usd, 4), reverse=True)[:10]
-            ],
-            "by_duration": [
-                ranked_document(row) for row in sorted(stats.top, key=lambda row: row.duration_s, reverse=True)[:10]
-            ],
-        },
+        "session_list": [row_document(row) for row in sorted(stats.rows, key=lambda row: row.started, reverse=True)],
     }
 
 
@@ -305,7 +334,7 @@ def session_stats(state: Monitor, period: Period) -> Document:
             if usage is None:
                 stats.sessions_without_usage += 1
             else:
-                add_session(stats, folder.name, usage)
+                add_session(stats, folder.name, key, usage)
         state.stats_cache = {folder: cached for folder, cached in state.stats_cache.items() if folder in seen}
         state.stats_starts = {folder: cached for folder, cached in state.stats_starts.items() if folder in seen}
     return {

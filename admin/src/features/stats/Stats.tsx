@@ -1,12 +1,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { api } from "@/api/client"
-import type { DayStats, StatsReport, TopSession } from "@/api/types"
+import type { DayStats, StatsReport } from "@/api/types"
 import { Heading } from "@/app/heading"
 import { EmptyState, QueryState } from "@/components/states"
-import { count, date, duration, money, tokenSum } from "@/lib/format"
+import { count, duration, money } from "@/lib/format"
 import { Filters } from "./Filters"
 import { Models } from "./Models"
+import { SessionTable } from "./SessionTable"
 import { readPeriod, statsQuery, writePeriod } from "./period"
 
 function CostChart({ days }: { days: DayStats[] }) {
@@ -52,47 +53,6 @@ function CostChart({ days }: { days: DayStats[] }) {
     )
 }
 
-function SessionRanking({ title, sessions, by }: { title: string; sessions: TopSession[]; by: "cost" | "duration" }) {
-    return (
-        <section className="min-w-0 space-y-3">
-            <h2 className="text-lg font-semibold">{title}</h2>
-            {sessions.length ? (
-                <ol className="divide-y rounded-xl border">
-                    {sessions.map((session, index) => (
-                        <li key={session.id} className="flex items-center gap-3 p-3 text-sm">
-                            <span className="w-5 shrink-0 text-right text-muted-foreground">{index + 1}</span>
-                            <div className="min-w-0 flex-1">
-                                <Link
-                                    className="font-medium underline-offset-4 hover:underline"
-                                    to={"/sessions/" + encodeURIComponent(session.id)}
-                                >
-                                    {session.id.slice(0, 8)}
-                                </Link>
-                                <div
-                                    className="truncate text-xs text-muted-foreground"
-                                    title={session.models.join(", ")}
-                                >
-                                    {date(session.started)} · {session.models.join(", ") || "No models"}
-                                </div>
-                            </div>
-                            <div className="shrink-0 text-right">
-                                <div className="font-medium tabular-nums">
-                                    {by === "cost" ? money(session.cost_usd) : duration(session.duration_s)}
-                                </div>
-                                <div className="text-xs text-muted-foreground">
-                                    {by === "cost" ? duration(session.duration_s) : money(session.cost_usd)}
-                                </div>
-                            </div>
-                        </li>
-                    ))}
-                </ol>
-            ) : (
-                <EmptyState>No completed sessions in this period.</EmptyState>
-            )}
-        </section>
-    )
-}
-
 function StatsContent({ stats }: { stats: StatsReport }) {
     const total = stats.total
     const cards = [
@@ -100,11 +60,14 @@ function StatsContent({ stats }: { stats: StatsReport }) {
         ["Total cost", money(total.cost_usd)],
         ["Average cost per session", money(total.avg_cost_per_session)],
         ["Average duration", duration(total.avg_duration_s)],
-        ["Total tokens", count(tokenSum(total.tokens))],
+        ["Input tokens", count(total.tokens.input)],
+        ["Output tokens", count(total.tokens.output)],
+        ["Cache read tokens", count(total.tokens.cache_read)],
+        ["Cache write tokens", count(total.tokens.cache_write)],
     ]
     return (
         <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {cards.map(([label, value]) => (
                     <div key={label} className="space-y-2 rounded-xl border bg-card p-4">
                         <p className="text-sm text-muted-foreground">{label}</p>
@@ -141,10 +104,7 @@ function StatsContent({ stats }: { stats: StatsReport }) {
                 <>
                     <Models models={stats.models} />
                     <CostChart days={stats.days} />
-                    <div className="grid gap-6 lg:grid-cols-2">
-                        <SessionRanking title="Most expensive" sessions={stats.top_sessions.by_cost} by="cost" />
-                        <SessionRanking title="Longest" sessions={stats.top_sessions.by_duration} by="duration" />
-                    </div>
+                    <SessionTable sessions={stats.session_list} />
                 </>
             )}
         </>

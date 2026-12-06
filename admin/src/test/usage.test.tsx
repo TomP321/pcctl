@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router"
 import type { Limits } from "@/api/types"
 import { CopyButton } from "@/components/CopyButton"
 import { CurrentLimits } from "@/features/usage/Limits"
+import { Usage } from "@/features/usage/Usage"
 import { windowsNow } from "@/features/usage/limits"
 import { span } from "@/lib/format"
 
@@ -76,5 +77,52 @@ describe("copy all", () => {
         render(<CopyButton text={"line one\nline two"} label="Copy all" />)
         fireEvent.click(screen.getByRole("button", { name: "Copy all" }))
         await waitFor(() => expect(writeText).toHaveBeenCalledWith("line one\nline two"))
+    })
+})
+
+describe("usage table", () => {
+    it("filters the rows by text, harness and model, and sums only the rows left", async () => {
+        const row = {
+            agent: "claude" as const,
+            session: "session-one",
+            model: "model-a",
+            requests: 3,
+            cost_usd: 1,
+            priced: true,
+            first: now - 600,
+            last: now - 300,
+            input: 100,
+            cache_read: 10,
+            cache_write: 5,
+            output: 40,
+            tokens: 155,
+        }
+        const rows = [
+            row,
+            { ...row, agent: "codex" as const, session: "session-two", model: "model-b", requests: 4, output: 60 },
+        ]
+        render_(
+            <Usage />,
+            vi
+                .fn<typeof globalThis.fetch>()
+                .mockImplementation(async (input) =>
+                    String(input).includes("/usage/agents")
+                        ? new Response(JSON.stringify({ rows, limits: {} }))
+                        : new Response(JSON.stringify({ summary: {}, readings: [] })),
+                ),
+        )
+        expect(await screen.findByText("7 requests")).toBeVisible()
+        expect(screen.getByText("100 output")).toBeVisible()
+        fireEvent.change(screen.getByLabelText("Harness"), { target: { value: "codex" } })
+        expect(screen.getByText("4 requests")).toBeVisible()
+        expect(screen.getByText("60 output")).toBeVisible()
+        expect(screen.getByText("1 of 2 rows")).toBeVisible()
+        fireEvent.change(screen.getByLabelText("Harness"), { target: { value: "" } })
+        fireEvent.change(screen.getByLabelText("Filter rows"), { target: { value: "session-one" } })
+        expect(screen.getByText("3 requests")).toBeVisible()
+        expect(screen.getByRole("link", { name: "session-one" })).toHaveAttribute("href", "/sessions/session-one")
+        fireEvent.change(screen.getByLabelText("Filter rows"), { target: { value: "" } })
+        fireEvent.change(screen.getByLabelText("Model"), { target: { value: "model-a" } })
+        expect(screen.getByText("40 output")).toBeVisible()
     })
 })

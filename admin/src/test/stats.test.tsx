@@ -144,14 +144,32 @@ const stats: StatsReport = {
     ],
     harnesses: [],
     days: [{ date: "2026-12-04", sessions: 4, cost_usd: 8, duration_s: 1000 }],
-    top_sessions: {
-        by_cost: [
-            { id: "session-cost", started: "2026-12-04T12:00:00Z", cost_usd: 6, duration_s: 100, models: ["model-a"] },
-        ],
-        by_duration: [
-            { id: "session-long", started: "2026-12-04T12:00:00Z", cost_usd: 2, duration_s: 400, models: ["model-b"] },
-        ],
-    },
+    session_list: [
+        {
+            id: "session-long",
+            started: "2026-12-04T13:00:00Z",
+            key: "ci",
+            cost_usd: 2,
+            cost_unknown_runs: 1,
+            duration_s: 400,
+            requests: 12,
+            tokens: { input: 900, cache_read: 0, cache_write: 0, output: 0 },
+            models: ["model-b"],
+            harnesses: ["claude-code"],
+        },
+        {
+            id: "session-cost",
+            started: "2026-12-04T12:00:00Z",
+            key: "admin",
+            cost_usd: 6,
+            cost_unknown_runs: 0,
+            duration_s: 100,
+            requests: 8,
+            tokens,
+            models: ["model-a"],
+            harnesses: ["codex"],
+        },
+    ],
 }
 
 function statsView(report: StatsReport, path = "/stats") {
@@ -183,7 +201,10 @@ describe("Stats", () => {
             ["Total cost", "$8.00"],
             ["Average cost per session", "$2.00"],
             ["Average duration", "4 min 10 s"],
-            ["Total tokens", "1.1 K"],
+            ["Input tokens", "1 K"],
+            ["Output tokens", "50"],
+            ["Cache read tokens", "20"],
+            ["Cache write tokens", "0"],
         ]) {
             const card = screen.getByText(label, { selector: "p" }).parentElement!
             expect(within(card).getByText(value)).toBeVisible()
@@ -191,7 +212,8 @@ describe("Stats", () => {
         expect(screen.getByText(/Prices of 2026-12-05 \(LiteLLM\)/)).toHaveTextContent(
             "Recomputing 21 sessions with the new prices…",
         )
-        const rows = screen.getAllByRole("row")
+        const models = within(screen.getByRole("heading", { name: "Models" }).closest("section")!)
+        const rows = models.getAllByRole("row")
         expect(rows[1]).toHaveTextContent("model-a")
         expect(rows[2]).toHaveTextContent("model-b")
         expect(rows[1]).toHaveTextContent("$3.00")
@@ -199,9 +221,10 @@ describe("Stats", () => {
         expect(rows[1]).toHaveTextContent("75.0%")
         expect(rows[1]).toHaveTextContent("high (2), unknown (1)")
         expect(rows[1]).toHaveTextContent("1 unpriced")
-        fireEvent.click(screen.getByRole("button", { name: "Cost" }))
-        expect(screen.getAllByRole("row")[1]).toHaveTextContent("model-b")
-        expect(screen.getByRole("columnheader", { name: "Cost" })).toHaveAttribute("aria-sort", "ascending")
+        expect(rows[1]).toHaveTextContent("100")
+        fireEvent.click(models.getByRole("button", { name: "Cost" }))
+        expect(models.getAllByRole("row")[1]).toHaveTextContent("model-b")
+        expect(models.getByRole("columnheader", { name: "Cost" })).toHaveAttribute("aria-sort", "ascending")
         expect(screen.getByText(/2 sessions have no cached usage report/)).toBeVisible()
         expect(screen.getByLabelText("2026-12-04: $8.00, 4 sessions")).toBeVisible()
         expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
@@ -209,6 +232,27 @@ describe("Stats", () => {
             "/sessions/session-cost",
             "/sessions/session-long",
         ])
+    })
+    it("lists every session in a table filtered by text, model and harness", async () => {
+        statsView(stats)
+        const table = within((await screen.findByRole("heading", { name: "Sessions" })).closest("section")!)
+        const ids = () => table.getAllByRole("link").map((link) => link.textContent)
+        expect(ids()).toEqual(["session-", "session-"])
+        expect(table.getAllByRole("row")[1]).toHaveTextContent("$6.00")
+        expect(table.getAllByRole("row")[2]).toHaveTextContent("1 unpriced")
+        expect(table.getAllByRole("row")[2]).toHaveTextContent("900")
+        fireEvent.change(table.getByLabelText("Model"), { target: { value: "model-b" } })
+        expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-long"])
+        expect(table.getByText("1 of 2 sessions")).toBeVisible()
+        fireEvent.change(table.getByLabelText("Model"), { target: { value: "" } })
+        fireEvent.change(table.getByLabelText("Filter sessions"), { target: { value: "admin" } })
+        expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-cost"])
+        fireEvent.change(table.getByLabelText("Filter sessions"), { target: { value: "" } })
+        fireEvent.change(table.getByLabelText("Harness"), { target: { value: "claude-code" } })
+        expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-long"])
+        fireEvent.change(table.getByLabelText("Harness"), { target: { value: "" } })
+        fireEvent.click(table.getByRole("button", { name: "Duration" }))
+        expect(table.getAllByRole("link")[0]).toHaveAttribute("href", "/sessions/session-long")
     })
     it("filters by preset, custom range and API key, keeping them in the address", async () => {
         vi.useFakeTimers({ toFake: ["Date"] })
@@ -249,7 +293,7 @@ describe("Stats", () => {
                 avg_cost_per_session: 0,
                 avg_duration_s: 0,
             },
-            top_sessions: { by_cost: [], by_duration: [] },
+            session_list: [],
         })
         expect(await screen.findByText("No completed sessions with usage in this period.")).toBeVisible()
     })

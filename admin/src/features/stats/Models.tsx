@@ -4,7 +4,7 @@ import { SortHead } from "@/components/SortHead"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState } from "@/components/states"
-import { count, duration, money, tokenSum } from "@/lib/format"
+import { count, duration, money } from "@/lib/format"
 import { compareValues, nextDirection, type Direction, type SortValue } from "@/lib/sort"
 
 function efforts(model: ModelStats) {
@@ -20,7 +20,10 @@ const columns: { label: string; value: (model: ModelStats) => SortValue }[] = [
     { label: "Sessions", value: (m) => m.sessions },
     { label: "Runs", value: (m) => m.runs },
     { label: "Requests", value: (m) => m.requests },
-    { label: "Tokens", value: (m) => tokenSum(m.tokens) },
+    { label: "Input", value: (m) => m.tokens.input },
+    { label: "Output", value: (m) => m.tokens.output },
+    { label: "Cache read", value: (m) => m.tokens.cache_read },
+    { label: "Cache write", value: (m) => m.tokens.cache_write },
     { label: "Cost", value: (m) => m.cost_usd },
     { label: "Share of cost", value: (m) => m.share_of_cost },
     { label: "Avg. cost / session", value: (m) => m.avg_cost_per_session },
@@ -31,7 +34,7 @@ const columns: { label: string; value: (model: ModelStats) => SortValue }[] = [
 export function Models({ models }: { models: ModelStats[] }) {
     const [sort, setSort] = useState("Cost")
     const [direction, setDirection] = useState<Direction>("desc")
-    const value = columns.find((column) => column.label === sort)?.value ?? columns[6].value
+    const value = (columns.find((column) => column.label === sort) ?? columns[0]).value
     const rows = [...models].sort((a, b) => compareValues(value(a), value(b), direction) || b.runs - a.runs)
     return (
         <section className="space-y-3">
@@ -67,7 +70,10 @@ export function Models({ models }: { models: ModelStats[] }) {
                                     <TableCell>{count(model.sessions)}</TableCell>
                                     <TableCell>{count(model.runs)}</TableCell>
                                     <TableCell>{count(model.requests)}</TableCell>
-                                    <TableCell>{count(tokenSum(model.tokens))}</TableCell>
+                                    <TableCell>{count(model.tokens.input)}</TableCell>
+                                    <TableCell>{count(model.tokens.output)}</TableCell>
+                                    <TableCell>{count(model.tokens.cache_read)}</TableCell>
+                                    <TableCell>{count(model.tokens.cache_write)}</TableCell>
                                     <TableCell>
                                         {money(model.cost_usd)}
                                         {model.cost_unknown_runs > 0 && (

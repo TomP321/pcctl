@@ -39,7 +39,8 @@ Usage opens with the account limits now: for each agent's subscription window, t
 it resets and how old the reading is. Agents report their limits only while they work, so a reading can be
 hours old. When a window reset after the last reading, the card says Unknown: the account may also be
 used outside the sandbox, so what is left is not guessed. The share used in the selected
-period follows. The tables below list requests, tokens and estimated cost by session or model.
+period follows. The table below lists requests, input, output and cache tokens and estimated cost by session
+or model; filter it by text, harness and model (the totals above it follow the filters) and sort any column.
 
 The Conversation, Commands and Journal tabs of a session have a
 **Copy all** button that copies the whole text, regardless of the line filter.
@@ -50,7 +51,10 @@ browser's calendar; the monitor groups days in its own time zone). The API key f
 opened sessions in that period, with their count. Period and key stay in the address (`range`, or `from`
 and `to`, and `key`).
 It includes totals and averages, sortable model statistics, a daily cost chart (in the monitor's time
-zone), and links to the ten most expensive and ten longest sessions. Older completed sessions without
+zone), and a table of every session of the period with its key, models, duration, requests, input,
+output and cache tokens and cost, filtered by text, model and harness and sorted by any column (cost first).
+The cards above give the period's input, output, cache read and cache write tokens; the model table splits
+them the same way. Older completed sessions without
 a usable report are counted separately and do not enter any totals or averages. Average session
 duration uses the full session span; average model duration uses the model's runs. A model's average
 cost per session divides its known cost by the distinct sessions in which it ran. Runs with unknown

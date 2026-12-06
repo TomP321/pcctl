@@ -1742,8 +1742,14 @@ class StatsTest(unittest.TestCase):
                     {"date": "2026-12-05", "sessions": 1, "cost_usd": 3, "duration_s": 400},
                 ],
             )
-            self.assertEqual(report["top_sessions"]["by_cost"][0]["models"], ["model-a", "model-b"])
-            self.assertEqual(report["top_sessions"]["by_duration"][0]["id"], "second")
+            second, first = report["session_list"]
+            self.assertEqual((second["id"], first["id"]), ("second", "first"))
+            self.assertEqual(sorted([second["models"], first["models"]]), [["model-a"], ["model-a", "model-b"]])
+            self.assertEqual(second["duration_s"], 400)
+            self.assertEqual(
+                sum(row["tokens"]["input"] for row in report["session_list"]), report["total"]["tokens"]["input"]
+            )
+            self.assertEqual(sum(row["requests"] for row in report["session_list"]), report["total"]["requests"])
             since = self.monitor.journal.parse_when("2026-12-05")
             recent = session_stats(self.monitor, stats_period(since, since_text="2026-12-05"))
             self.assertEqual(recent["sessions"], 1)
@@ -1771,7 +1777,7 @@ class StatsTest(unittest.TestCase):
         self.assertEqual((before["sessions"], before["until"]), (1, "2026-12-05 12:00"))
         self.assertEqual(before["keys"], [{"name": "alpha", "sessions": 2}])
         window = session_stats(self.monitor, stats_period(end, end + 1, {"beta"}))
-        self.assertEqual(window["top_sessions"]["by_cost"][0]["id"], "second")
+        self.assertEqual([(row["id"], row["key"]) for row in window["session_list"]], [("second", "beta")])
         self.assertEqual(session_stats(self.monitor, stats_period(end, end + 1, {"alpha"}))["sessions"], 0)
 
     def test_cache_refresh_and_deleted_pruning(self):
@@ -1805,7 +1811,7 @@ class StatsTest(unittest.TestCase):
             self.assertEqual(session_stats(self.monitor, stats_period())["sessions"], 1)
             self.assertNotIn(self.sessions / "first", self.monitor.stats_cache)
 
-    def test_rankings_capped_and_empty_period(self):
+    def test_session_list_complete_and_empty_period(self):
         from sandboxd.monitor.stats import session_stats
 
         for n in range(12):
@@ -1816,10 +1822,7 @@ class StatsTest(unittest.TestCase):
                 [self.run_usage("codex", "model", None, n, 1)],
             )
         report = session_stats(self.monitor, stats_period())
-        self.assertEqual(
-            [r["id"] for r in report["top_sessions"]["by_cost"]], [f"session-{n}" for n in range(11, 1, -1)]
-        )
-        self.assertEqual([r["id"] for r in report["top_sessions"]["by_duration"]], [f"session-{n}" for n in range(10)])
+        self.assertEqual(sorted(r["id"] for r in report["session_list"]), sorted(f"session-{n}" for n in range(12)))
         self.assertEqual(report["sessions"], 12)
         empty = session_stats(
             self.monitor, stats_period(self.monitor.journal.parse_when("2026-12-06"), since_text="2026-12-06")
@@ -1828,6 +1831,7 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(empty["total"]["avg_cost_per_session"], 0)
         self.assertEqual(empty["models"], [])
         self.assertEqual(empty["days"], [])
+        self.assertEqual(empty["session_list"], [])
 
     def test_resumed_session_waits_for_next_report_and_corrupt_cache_is_skipped(self):
         from sandboxd.monitor.stats import session_stats
