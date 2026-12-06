@@ -2,13 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, Outlet, useLocation } from "react-router"
 import { toast } from "sonner"
 import {
-    Activity,
     Archive,
     ChartNoAxesCombined,
     ChartColumn,
     List,
-    Terminal,
-    Video,
     LogOut,
     ShieldCheck,
     KeyRound,
@@ -35,9 +32,6 @@ import { duration } from "@/lib/format"
 import { Badge } from "@/components/ui/badge"
 const nav = [
     { path: "/", label: "Sessions", icon: List },
-    { path: "/journal", label: "Journal", icon: Activity },
-    { path: "/commands", label: "Commands", icon: Terminal },
-    { path: "/recordings", label: "Recordings", icon: Video },
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
     { path: "/stats", label: "Stats", icon: ChartColumn },
 ]

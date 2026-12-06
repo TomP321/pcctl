@@ -3,8 +3,9 @@
 A React interface to review the sandbox monitor's records and delete inactive sessions.
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
-HttpOnly session cookie. The sidebar displays the signed-in user, Sign out, and a Settings group with
-**API keys**, **Users** and **Prices**.
+HttpOnly session cookie. The sidebar lists **Sessions**, **Usage** and **Stats**, the signed-in user, Sign out,
+and a Settings group with **API keys**, **Users** and **Prices**. A session's journal, commands and
+recordings are tabs of its page, so the sidebar has no separate pages for them.
 
 ## API keys and users
 
@@ -40,7 +41,7 @@ hours old. When a window reset after the last reading, the card says Unknown: th
 used outside the sandbox, so what is left is not guessed. The share used in the selected
 period follows. The tables below list requests, tokens and estimated cost by session or model.
 
-The Conversation, Commands and Journal tabs of a session, and the Journal and Commands pages, have a
+The Conversation, Commands and Journal tabs of a session have a
 **Copy all** button that copies the whole text, regardless of the line filter.
 
 Stats shows completed sessions with cached usage reports. The period is chosen with Today, 7 days,
@@ -106,7 +107,7 @@ uses the sandbox's HTTPS proxy. Media and download links point to `/api/monitor/
 - `src/main.tsx`: router, query cache, tooltip and notification providers.
 - `src/app/`: browser session guard, navigation, theme and status.
 - `src/api/`: the typed monitor client and wire types. All requests go through this module.
-- `src/features/`: session list, session detail, login, journal, commands, recordings, usage and stats.
+- `src/features/`: session list, session detail, login, settings, usage and stats.
 - `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.
 - `src/components/ui/`: shadcn/ui primitives, radix-nova style.
 - `src/lib/`: formatting and pure helpers.

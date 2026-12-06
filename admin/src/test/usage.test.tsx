@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
 import type { Limits } from "@/api/types"
 import { CopyButton } from "@/components/CopyButton"
-import { Trace } from "@/features/journal/Trace"
 import { CurrentLimits } from "@/features/usage/Limits"
 import { windowsNow } from "@/features/usage/limits"
 import { span } from "@/lib/format"
@@ -77,15 +76,5 @@ describe("copy all", () => {
         render(<CopyButton text={"line one\nline two"} label="Copy all" />)
         fireEvent.click(screen.getByRole("button", { name: "Copy all" }))
         await waitFor(() => expect(writeText).toHaveBeenCalledWith("line one\nline two"))
-    })
-    it("copies every journal line, not only the visible ones", async () => {
-        const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue()
-        render_(
-            <Trace kind="log" />,
-            vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response("first\nsecond\n")),
-        )
-        vi.stubGlobal("navigator", { clipboard: { writeText } })
-        fireEvent.click(await screen.findByRole("button", { name: "Copy all" }))
-        await waitFor(() => expect(writeText).toHaveBeenCalledWith("first\nsecond\n"))
     })
 })

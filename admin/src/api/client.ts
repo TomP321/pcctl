@@ -3,13 +3,10 @@ import type {
     Entry,
     Limits,
     Listing,
-    Recording,
     Session,
     SessionUsage,
     Status,
     StatsReport,
-    JournalEntry,
-    ExecEntry,
     SessionReplay,
     SessionMetadata,
     SessionCompletion,
@@ -93,9 +90,6 @@ export function zipPath(id: string, root?: string, path = "") {
     const base = `/api/monitor/zip/${encodeURIComponent(id)}`
     return root ? base + "/" + encodeURIComponent(root) + (path ? "/" + encodedPath(path) : "") : base
 }
-export function recordingPath(path: string) {
-    return "/api/monitor/recordings/" + encodedPath(path)
-}
 export function childPath(parent: string, entry: Entry) {
     return parent.replace(/\/$/, "") + "/" + encodeURIComponent(entry.name)
 }
@@ -115,18 +109,9 @@ export const api = {
     sessionCompletion: (id: string) => optional(json<SessionCompletion>(sessionPath(id, "monitor.json"))),
     workspace: (id: string) => json<WorkspaceRoot[]>(sessionPath(id, "workspace")),
     listing: (path: string) => json<Listing>(path),
-    recordings: () => json<Recording[]>("/api/monitor/recordings"),
     agents: (since: string, by: string) =>
         json<AgentsUsage>(`/api/monitor/usage/agents?since=${since}&by=${by}&format=json`),
     limits: (since: string) => json<Limits>(`/api/monitor/limits?since=${since}&format=json`),
-    trace: async (kind: "log" | "exec", params: URLSearchParams) => {
-        const query = new URLSearchParams(params)
-        query.set("format", "json")
-        const response = await request(`/api/monitor/${kind}?${query}`)
-        return response.headers.get("content-type")?.includes("json")
-            ? ((await response.json()) as (JournalEntry | ExecEntry)[])
-            : response.text()
-    },
 }
 export const admin = {
     prices: () => json<PriceTable>("/api/admin/prices"),

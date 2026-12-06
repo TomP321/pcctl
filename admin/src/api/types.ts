@@ -53,11 +53,6 @@ export interface Listing {
     path: string
     entries: Entry[]
 }
-export interface Recording {
-    path: string
-    bytes: number
-    modified: string
-}
 export interface Status {
     can_delete?: boolean
     started: number
@@ -96,22 +91,6 @@ export interface LimitWindow {
 export interface Limits {
     summary: Record<string, Record<string, LimitWindow>>
     readings: ({ t: number; agent: string } & Record<string, unknown>)[]
-}
-export interface JournalEntry {
-    t: number
-    op: string
-    agent?: string
-    key?: string
-    d?: unknown
-    [field: string]: unknown
-}
-export interface ExecEntry {
-    t: number
-    pid: number
-    ppid: number
-    uid: number
-    cwd: string
-    cmd: string
 }
 export interface ReplaySegment {
     start: number

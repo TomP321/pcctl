@@ -3,6 +3,7 @@
 ## Unreleased
 
 Changed
+- The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
 - `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
 
 Fixed

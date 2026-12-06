@@ -5,9 +5,6 @@ import { authEvent, me, type Identity } from "@/api/client"
 import { Login } from "@/features/login/Login"
 import { Sessions } from "@/features/sessions/Sessions"
 import { SessionDetail } from "@/features/session/Session"
-import { Trace } from "@/features/journal/Trace"
-import { Commands } from "@/features/commands/Commands"
-import { Recordings } from "@/features/recordings/Recordings"
 import { Stats } from "@/features/stats/Stats"
 import { Usage } from "@/features/usage/Usage"
 import { Keys } from "@/features/settings/Keys"
@@ -59,9 +56,6 @@ export function App() {
             <Route element={<Layout identity={identity} />}>
                 <Route index element={<Sessions />} />
                 <Route path="sessions/:id" element={<SessionDetail />} />
-                <Route path="journal" element={<Trace kind="log" />} />
-                <Route path="commands" element={<Commands />} />
-                <Route path="recordings" element={<Recordings />} />
                 <Route path="usage" element={<Usage />} />
                 <Route path="stats" element={<Stats />} />
                 <Route path="settings/keys" element={<Keys />} />
