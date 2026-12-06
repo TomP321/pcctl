@@ -1,8 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Maximize, Minimize, RectangleHorizontal, Square } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import type { ReplayEvent, ReplayVideo, SessionReplay } from "@/api/types"
 import { api, sessionPath } from "@/api/client"
 import { EmptyState, QueryState } from "@/components/states"
+import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ActionFilters, ActionList } from "./Actions"
 import { initialFilters, matches } from "./filters"
@@ -45,6 +48,9 @@ export function ReplayView({ replay }: { replay: SessionReplay }) {
     )
 }
 
+/** Where the cinema choice is kept, as video sites keep it between visits. */
+const CINEMA_KEY = "replay-cinema"
+
 function videoLabel(video: ReplayVideo) {
     return video.task ?? (video.name === "screen.mp4" ? "Session desktop" : video.name)
 }
@@ -81,6 +87,41 @@ function ReplayPlayer({
             observer?.disconnect()
         }
     }, [])
+    const [fullscreen, setFullscreen] = useState(false)
+    useEffect(() => {
+        const update = () => setFullscreen(!!panel.current && document.fullscreenElement === panel.current)
+        document.addEventListener("fullscreenchange", update)
+        return () => document.removeEventListener("fullscreenchange", update)
+    }, [])
+    // the whole panel goes full screen, so the timeline and the event list stay next to the video
+    const toggleFullscreen = useCallback(() => {
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+        else void panel.current?.requestFullscreen().catch(() => {})
+    }, [])
+    const [cinema, setCinema] = useState(() => localStorage.getItem(CINEMA_KEY) === "1")
+    const toggleCinema = useCallback(() => {
+        setCinema((value) => {
+            localStorage.setItem(CINEMA_KEY, value ? "0" : "1")
+            return !value
+        })
+    }, [])
+    useEffect(() => {
+        function onKey(event: KeyboardEvent) {
+            // shortcuts as on video sites, but never while typing in a field
+            const target = event.target
+            if (
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                (target instanceof Element && target.closest("input, textarea, select, [contenteditable]"))
+            )
+                return
+            if (event.key === "t") toggleCinema()
+            else if (event.key === "f") toggleFullscreen()
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [toggleCinema, toggleFullscreen])
     const [elapsed, setElapsed] = useState(0)
     const [length, setLength] = useState(0)
     const [rate, setRate] = useState("1")
@@ -111,7 +152,12 @@ function ReplayPlayer({
     return (
         <div
             ref={panel}
-            className="grid min-w-0 gap-4 lg:h-[max(24rem,calc(100dvh-var(--replay-top,20rem)-2rem))] lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]"
+            data-cinema={cinema && !fullscreen ? "" : undefined}
+            className={cn(
+                "grid min-w-0 gap-4 [&:fullscreen]:h-dvh [&:fullscreen]:grid-cols-[minmax(0,3fr)_minmax(19rem,1fr)] [&:fullscreen]:bg-background [&:fullscreen]:p-4",
+                !cinema &&
+                    "lg:h-[max(24rem,calc(100dvh-var(--replay-top,20rem)-2rem))] lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)]",
+            )}
         >
             <section className="flex min-h-0 min-w-0 flex-col gap-3 rounded-lg border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -158,14 +204,42 @@ function ReplayPlayer({
                                 ))}
                             </SelectContent>
                         </Select>
+                        {!fullscreen && (
+                            <Button
+                                variant="outline"
+                                size="icon-sm"
+                                onClick={toggleCinema}
+                                aria-label={cinema ? "Default view" : "Cinema mode"}
+                                aria-pressed={cinema}
+                                title={cinema ? "Default view (t)" : "Cinema mode: a larger video, events below (t)"}
+                            >
+                                {cinema ? <Square /> : <RectangleHorizontal />}
+                            </Button>
+                        )}
+                        <Button
+                            variant="outline"
+                            size="icon-sm"
+                            onClick={toggleFullscreen}
+                            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+                            title={fullscreen ? "Exit full screen (Esc or f)" : "Full screen, with the events (f)"}
+                        >
+                            {fullscreen ? <Minimize /> : <Maximize />}
+                        </Button>
                     </div>
                 </div>
-                <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-black">
+                <div
+                    className={cn(
+                        "flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-black",
+                        cinema && !fullscreen && "h-[max(20rem,calc(100dvh-var(--replay-top,20rem)-10rem))] flex-none",
+                    )}
+                >
                     <video
                         aria-label="Session screen video"
                         ref={media}
                         src={sessionPath(id, video.path)}
                         controls
+                        controlsList="nofullscreen"
+                        onDoubleClick={toggleFullscreen}
                         preload="metadata"
                         className="max-h-full w-full object-contain"
                         onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
@@ -194,7 +268,12 @@ function ReplayPlayer({
                     </p>
                 )}
             </section>
-            <section className="flex h-[28rem] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border lg:h-full">
+            <section
+                className={cn(
+                    "flex h-[28rem] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border",
+                    (!cinema || fullscreen) && "lg:h-full",
+                )}
+            >
                 <ActionFilters
                     events={relevant}
                     filters={filters}

@@ -85,6 +85,10 @@ Symlinks, special files and multiply-linked regular files are excluded.
 Sessions with a screen recording open on the Replay tab. Select a task's recording, play at 1×–8× speed,
 or seek using the timeline or activity rows. The list follows the current frame until you scroll manually;
 use Follow to resume. Filter journal actions, client calls, program starts (off by default), errors and text.
+**Cinema mode** (button or `t`) gives the video the page's width and most of its height, with the timeline
+under it and the events below; the choice is remembered in the browser. **Full screen** (button, `f` or a
+double click on the video) puts the video, the timeline and the event list in full screen together, so you
+can still jump from one event to the next; the video's own full-screen button is hidden for that reason.
 The timeline uses the monitor's segment map to skip recording gaps; when original segments have been removed,
 the earliest event in the selected window minus two seconds provides an approximate start. The Video tab
 still provides the original recordings and downloads. Replay refreshes every ten seconds until completion.

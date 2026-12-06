@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Added
+- Session replay: cinema mode (a larger video with the events below, remembered) and a full screen that keeps the timeline and the event list next to the video; keys `t` and `f`.
+
 Changed
 - The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
 - `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
