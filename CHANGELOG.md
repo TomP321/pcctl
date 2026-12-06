@@ -12,6 +12,7 @@ Added
 - A one-shot `init` service (`bootstrap`, in the api image) creates what `data/` lacks before the other services start, and never overwrites; `sandboxctl init` runs the same code.
 
 Changed
+- The image ships Claude Code 2.1.337 (was 2.1.332) and Codex 0.174.0 (was 0.172.0).
 - The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
 - The sandbox runs from the repository with docker compose: `cd sandbox && docker compose -f compose.yaml -f compose.local.yaml up -d --build`, with no `.env` on your own computer (`compose.prod.yaml` on a public host). The compose files, `env.example` and the build contexts (`sandbox/docker/`) left `sandboxctl`'s templates; the runtime state moved to `data/`.
 - `.env` holds eight settings (`SANDBOX_USER`, `SANDBOX_GROUP`, `SANDBOX_UID`, `SANDBOX_GID`, `SERVER_NAME`, `CERTBOT_EMAIL`, `NGINX_STAGING`, `NGINX_USE_LOCAL_CA`); the others have their defaults in the compose files, listed commented in `env.example`. No `COMPOSE_FILE`: `sandboxctl` keeps the `-f` files in `data/compose-files`.

@@ -140,7 +140,7 @@ RUN set -eux; export HOME=/tmp/claude-install; mkdir -p "$HOME"; \
     ln -s /opt/claude/claude /usr/local/bin/claude; rm -rf "$HOME"; \
     HOME=/tmp/claude-home /usr/local/bin/claude --version; rm -rf /tmp/claude-home
 
-ARG CODEX_VERSION=0.172.0
+ARG CODEX_VERSION=0.174.0
 # The whole package, not the lone binary: Codex runs its tools through codex-code-mode-host and codex-exec-server,
 # which it looks for next to itself (without them it answers but cannot run a single command).
 RUN set -eux; cd /tmp; f="codex-package-$(uname -m)-unknown-linux-musl.tar.gz"; \
