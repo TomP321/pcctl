@@ -13,6 +13,7 @@ import {
     BadgeDollarSign,
     UserRoundCog,
     ArrowUpCircle,
+    BookOpen,
 } from "lucide-react"
 import {
     Sidebar,
@@ -37,6 +38,7 @@ const nav = [
     { path: "/", label: "Sessions", icon: List },
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
     { path: "/stats", label: "Stats", icon: ChartColumn },
+    { path: "/docs", label: "Docs", icon: BookOpen },
 ]
 const settings = [
     { path: "/settings/accounts", label: "Accounts", icon: UserRoundCog },

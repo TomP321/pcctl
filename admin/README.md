@@ -3,23 +3,41 @@
 A React interface to review the sandbox monitor's records and delete inactive sessions.
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
-HttpOnly session cookie. The sidebar lists **Sessions**, **Usage** and **Stats**, the signed-in user, Sign out,
-and a Settings group with **Accounts**, **API keys**, **Users** and **Prices**. A session's journal, commands and
+HttpOnly session cookie. The sidebar lists **Sessions**, **Usage**, **Stats** and **Docs**, the signed-in user, Sign
+out, and a Settings group with **Accounts**, **API keys**, **Users**, **Prices** and **Updates** (with the number of
+suggestions). A session's journal, commands and
 recordings are tabs of its page, so the sidebar has no separate pages for them.
 
 ## Accounts
 
 Settings → **Accounts** chooses how Claude Code and Codex log in and with which model; a change applies to the
-task and session containers created after it. The page shows what the sandbox reports about each account
-(Refresh asks again; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
+task and session containers created after it. The page shows a card per agent with what the sandbox reports about its
+login (logged in, expiring within 3 days, expired or not; how: browser subscription login, token, API key; the
+account, plan, expiry, last refresh, version with a link to Updates when a newer one is out; the plain lines under
+"What the sandbox printed"; Refresh asks again; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
 asking for permission**, and a card per agent: the login method (Subscription, API key, None), the API key as
 `set (…abcd)` with Replace and Clear (clearing the key of the API key method selects None), Claude's optional
-long-lived token, the model and the effort (default, low, medium, high, xhigh, max). Save sends only the fields
+long-lived token, the model (a select: the models the account offers, then the others this release knows, with
+the chosen one's description) and the effort (default, low, medium, high, xhigh, max). Save sends only the fields
 that changed, with the CSRF header; secret values are never shown again. **Log in with the browser** (Subscription)
 first saves that method if it is not the stored one, then starts the login in the sandbox container and opens a
 dialog that polls every two seconds: the sign-in link (new tab), Codex's one-time code with a Copy button, and for
 Claude the field "Paste the code shown after you approve". The dialog ends with success (and refreshes the status)
 or the last lines of the output; Cancel stops the login.
+
+## Updates
+
+Settings → **Updates** lists the suggestions of `GET /api/admin/updates`: a newer sandbox image or agent with the
+command that takes it (Copy), and the models an account offers above the one in use (**Use** saves it, **Dismiss**
+stops suggesting it); then the installed and published versions, and the sources that did not answer. **Check
+now** reads the sources again; otherwise the page and the sidebar ask at most every ten minutes.
+
+## Docs
+
+**Docs** shows how to connect a client: the connection sections of `sandbox/docs/clients/README.md`, imported as text at build time
+(`src/features/docs/guides.ts`), so a change to it needs `make admin`, which CI checks. Its links to other files
+open them on GitHub. In code HOST and KEY become the address and the key typed above the guide (the address starts
+as this page's host; cloud clients need the public one); the key stays in the page. Each block has Copy.
 
 ## API keys and users
 

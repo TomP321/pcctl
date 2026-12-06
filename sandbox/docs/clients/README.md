@@ -4,35 +4,27 @@
 
 ## From a MacBook, from scratch
 
-Docker Desktop (Settings > Resources: 8 GB of memory or more), then:
+Docker Desktop with 8 GB of memory or more, then:
 
 ```
 git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
 docker compose -f compose.yaml -f compose.local.yaml up -d --build
-docker compose -f compose.yaml -f compose.local.yaml logs init                    # admin password, first API key
+docker compose -f compose.yaml -f compose.local.yaml logs init                                # admin password
 docker compose -f compose.yaml -f compose.local.yaml exec api manage key add mac --type mcp   # KEY
 docker compose -f compose.yaml -f compose.local.yaml cp proxy:/etc/local_ca/caCert.pem data/local-ca.pem
 cat /etc/ssl/cert.pem data/local-ca.pem > data/local-ca-bundle.pem
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain data/local-ca.pem  # browsers
 ```
 
-The admin is at `https://localhost/admin/`; the agents log in from its Settings > Accounts. Port 443 taken:
-`HTTPS_PORT=8443 docker compose ...` and `localhost:8443` below. `HOST` is `localhost`, `KEY` the key above,
-`DIR` the `sandbox` folder.
+Admin: `https://localhost/admin/`, Settings > Accounts to log the agents in. `DIR` is the `sandbox` folder.
 
-## Which client reaches what
+## Where each client connects from
 
-| Client | Reaches `localhost` | The key goes in |
-|---|---|---|
-| Claude Code, Codex | yes | a header |
-| Claude Desktop, configuration file | yes | a header, through `mcp-remote` |
-| claude.ai, Claude Desktop and mobile connectors | no: public address | the connector's request header |
-| ChatGPT | no: public address | nowhere: OAuth only (below) |
-| Anthropic API, OpenAI API | no: public address | `authorization_token`, `authorization` |
+| Client | HOST |
+|---|---|
+| Claude Code, Codex, Claude Desktop (config file) | `localhost` |
+| claude.ai connectors, Anthropic API, OpenAI API | a public address |
 
-A public address is a VPS with its domain (`deploy.sh`, Let's Encrypt) or, from the Mac, a tunnel:
-`cloudflared tunnel --url https://localhost --no-tls-verify` prints `https://....trycloudflare.com`, the `HOST`
-while it runs. The admin is public too then, behind its password.
+Public address: a VPS (`deploy.sh`) or, from the Mac, `cloudflared tunnel --url https://localhost --no-tls-verify`.
 
 ## Claude Code and Codex
 
@@ -41,61 +33,49 @@ NODE_EXTRA_CA_CERTS=DIR/data/local-ca.pem claude mcp add --transport http sandbo
 SANDBOX_API_KEY=KEY codex mcp add sandbox --url https://HOST/mcp --bearer-token-env-var SANDBOX_API_KEY
 ```
 
-Start them with the same CA: `NODE_EXTRA_CA_CERTS=DIR/data/local-ca.pem claude`,
-`SSL_CERT_FILE=DIR/data/local-ca-bundle.pem SANDBOX_API_KEY=KEY codex`; neither is needed with a public
-certificate. For `codex exec` add `default_tools_approval_mode = "approve"` under `[mcp_servers.sandbox]` in
-`~/.codex/config.toml`. A `sandboxctl` deployment prints these filled in: `sandboxctl connect DIR --show`.
+On `localhost` start them with `NODE_EXTRA_CA_CERTS=DIR/data/local-ca.pem claude` and
+`SSL_CERT_FILE=DIR/data/local-ca-bundle.pem codex`. `codex exec`: `default_tools_approval_mode = "approve"` under
+`[mcp_servers.sandbox]`. With `sandboxctl`: `sandboxctl connect DIR --show`.
 
 ## Claude Desktop
 
-From the configuration file it reaches `localhost` (Settings > Developer > Edit Config, Node.js installed), then
-restart the app:
+Settings > Developer > Edit Config, then restart:
 
 ```json
 {"mcpServers": {"sandbox": {
   "command": "/opt/homebrew/bin/npx",
-  "args": ["-y", "mcp-remote@0.16.6", "https://localhost/mcp", "--header", "Authorization:${SANDBOX_AUTH}"],
-  "env": {"SANDBOX_AUTH": "Bearer KEY", "NODE_EXTRA_CA_CERTS": "/Users/YOU/pcctl/sandbox/data/local-ca.pem"}}}}
+  "args": ["-y", "mcp-remote@0.16.6", "https://HOST/mcp", "--header", "Authorization:${SANDBOX_AUTH}"],
+  "env": {"SANDBOX_AUTH": "Bearer KEY", "NODE_EXTRA_CA_CERTS": "DIR/data/local-ca.pem"}}}}
 ```
 
-`command` is the full path of `npx` (`which npx`).
+## claude.ai connectors
 
-## claude.ai, and connectors in Claude Desktop and mobile
-
-Settings > Connectors > Add custom connector, with the public address:
-
-| Field | Value |
-|---|---|
-| URL | `https://HOST/mcp` |
-| Sign-in | API key `KEY`, sent as `Authorization: Bearer`; or No sign-in and the request header `authorization` = `Bearer KEY` |
-
-They connect from Anthropic's cloud. On Team and Enterprise an Owner adds the connector (Organization settings,
-Connectors). [Anthropic's guide](https://claude.com/docs/connectors/custom/remote-mcp).
+Settings > Connectors > Add custom connector: URL `https://HOST/mcp`, sign-in API key `KEY` sent as
+`Authorization: Bearer`. Also in Claude Desktop and mobile.
 
 ## ChatGPT
 
-Its custom MCP servers (chatgpt.com/plugins > + > Add custom MCP server) sign in with OAuth or not at all: no
-API key header. The sandbox requires a key, so ChatGPT cannot connect to it.
-[OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode).
+Not supported: ChatGPT's MCP servers sign in only with OAuth, the sandbox wants a key.
 
-## From the Anthropic or OpenAI API
-
-Both call the sandbox from their own cloud: a public address, not the local CA.
+## Anthropic API
 
 ```python
-import anthropic  # Messages API, MCP connector (beta)
+import anthropic
 
 r = anthropic.Anthropic().beta.messages.create(
     model="claude-opus-5-5",
     max_tokens=16000,
-    betas=["mcp-client-2025-11-20", "server-side-fallback-2026-07-01"],
-    fallbacks="default",
-    mcp_servers=[{"type": "url", "name": "sandbox", "url": "https://HOST/mcp", "authorization_token": KEY}],
+    betas=["mcp-client-2025-11-20"],
+    mcp_servers=[{"type": "url", "name": "sandbox", "url": "https://HOST/mcp", "authorization_token": "KEY"}],
     tools=[{"type": "mcp_toolset", "mcp_server_name": "sandbox"}],
     messages=[{"role": "user", "content": "Run `uname -a` in the sandbox."}],
 )
+```
 
-from openai import OpenAI  # Responses API, remote MCP tool
+## OpenAI API
+
+```python
+from openai import OpenAI
 
 r = OpenAI().responses.create(
     model="gpt-6.2-sol",
@@ -104,15 +84,13 @@ r = OpenAI().responses.create(
             "type": "mcp",
             "server_label": "sandbox",
             "server_url": "https://HOST/mcp",
-            "authorization": KEY,
+            "authorization": "KEY",
             "require_approval": "never",
         }
     ],
     input="Run `uname -a` in the sandbox.",
 )
 ```
-
-`authorization_token` and `authorization` reach the sandbox as `Authorization: Bearer KEY`.
 
 ## The tools
 
