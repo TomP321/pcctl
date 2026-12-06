@@ -151,6 +151,6 @@ fonts/scripts. Recorded Markdown is rendered without raw HTML or external resour
 | `check`                  | Types, lint, formatting and tests |
 
 From the repository root, `make admin` installs locked dependencies if needed, checks and builds the
-application, and replaces `sandbox/src/sandboxctl/templates/nginx/admin/` with the production bundle.
+application, and replaces `sandbox/docker/nginx/admin/` with the production bundle.
 The bundle is tracked and included in the sandboxctl zipapp; deployment init, start and upgrade install it
-under `docker/nginx/admin/` for the proxy image. Generated assets are replaced, not backed up.
+under `docker/nginx/admin/` for the proxy image; `compose.dev.yaml` mounts the committed one into the proxy. Generated assets are replaced, not backed up.

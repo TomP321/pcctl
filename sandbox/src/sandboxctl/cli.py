@@ -29,8 +29,8 @@ HELP_TEXT = """sandboxctl - turn the agents' workstation into a Docker image, ch
                  [--flavor desktop|headless|all]   with the GNOME desktop (default), without it, or both
                  [--platform linux/amd64,linux/arm64]  for PCs and for Apple Silicon Macs under one tag
     sandboxctl audit IMAGE              prove that no account, key or personal trace is inside an image
-    sandboxctl init DIR                 write .env to fill, or prepare it from the existing settings: compose, nginx
-                                        (jonasal/nginx-certbot) with API-key authentication, secrets
+    sandboxctl init DIR                 write .env to fill, or prepare it from the existing settings: the compose
+                                        files, build contexts and data/ (secrets, the first API key) of sandbox/
     sandboxctl init DIR --local         the same for a test on this machine: https://localhost, local CA
                                         (run in a terminal, init asks how Claude
                                         Code and Codex log in: subscription or API key)
@@ -105,7 +105,7 @@ def main(argv: list[str]) -> int:
     s.add_argument("image")
     s.add_argument("--platform", help="the platform to check in a multi-platform image, e.g. linux/arm64")
     s.add_argument("--deny", action="append", metavar="WORD", help="one more name that must not appear (repeatable)")
-    s = sub.add_parser("init", help="write a deployment directory: compose, nginx reverse proxy, secrets")
+    s = sub.add_parser("init", help="write a deployment directory: compose files, build contexts, data/")
     s.add_argument("dir")
     s.add_argument("--domain", help="public host name of the sandbox, e.g. sandbox.example.org")
     s.add_argument(

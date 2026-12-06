@@ -1,0 +1,10 @@
+# A test on this machine: https://localhost, certificate from the sandbox's local CA, reachable from here only.
+services:
+  proxy:
+    environment:
+      SERVER_NAME: ${SERVER_NAME:-localhost}
+      CERTBOT_EMAIL: ${CERTBOT_EMAIL:-nobody@example.org}
+      USE_LOCAL_CA: ${NGINX_USE_LOCAL_CA:-1}
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-80}:80"
+      - "127.0.0.1:${HTTPS_PORT:-443}:443"

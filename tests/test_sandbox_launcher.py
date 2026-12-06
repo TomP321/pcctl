@@ -36,7 +36,8 @@ class FakeDocker:
     def do_GET(self):
         st, path = self.state, unquote(urlsplit(self.path).path)[len("/v1.45") :]
         if path == "/containers/json" and "com.docker.compose.service" in unquote(self.path):
-            return self.reply(200, [{"Id": "main-container"}])
+            labels = {"com.docker.compose.project.working_dir": "/srv/checkout/sandbox"}
+            return self.reply(200, [{"Id": "main-container", "Labels": labels}])
         if path == "/containers/json":
             return self.reply(
                 200,
@@ -286,6 +287,30 @@ class LauncherTest(LauncherFixture):
         st = json.load(open(os.path.join(self.workers, ".launcher", tid + ".json")))
         self.assertEqual(st["last_turn"], 1)
         self.assertEqual(st["container"], answer["container"])
+
+    def test_the_checkout_is_mounted_only_with_a_dev_source(self):
+        for source, root in (("..", "/srv/checkout"), ("/opt/src", "/opt/src")):
+            with self.subTest(source=source):
+                self.state["created"].clear()
+                self.m = Launcher(replace(self.m.config, dev_source=source))
+                tid = "t-20261201-002731-ab0" + str(len(source))
+                self.task(tid)
+                run_turn(self.m, tid, 1)
+                binds = [m for m in self.state["created"][0]["HostConfig"]["Mounts"] if m["Type"] == "bind"]
+                self.assertEqual(
+                    binds,
+                    [
+                        {"Type": "bind", "Source": f"{root}/pcctl", "Target": "/opt/pcctl/pcctl", "ReadOnly": True},
+                        {
+                            "Type": "bind",
+                            "Source": f"{root}/sandbox/image/lib/sandboxd",
+                            "Target": "/opt/sandbox/lib/sandboxd",
+                            "ReadOnly": True,
+                        },
+                    ],
+                )
+        self.assertEqual(Config.from_env({"SANDBOX_DEV_SOURCE": " .. "}).dev_source, "..")
+        self.assertEqual(Config.from_env({}).dev_source, "")
 
     def test_a_new_worker_reads_its_accounts_from_the_folder(self):
         folder = os.path.join(self.tmp, "accounts")

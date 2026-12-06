@@ -11,11 +11,12 @@ from functools import partial
 from typing import cast
 
 from ..common import Document
-from .containers import HOME_IN, main_container
+from .containers import HOME_IN
 from .context import Launcher, say
 from .docker import DockerError, attach_exec, demultiplex
 from .login_output import device_code, first_url, plain_text
 from .models import LoginSession, LoginState
+from .project import main_container
 
 # codex login drops the stored login when it starts: log in to a fresh CODEX_HOME, keep the result only on success
 CODEX_LOGIN = (

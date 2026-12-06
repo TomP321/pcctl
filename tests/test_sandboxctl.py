@@ -22,7 +22,6 @@ from sandboxctl.deployment import (
     Deployment,
     edit_env,
     keys_path,
-    launcher_token,
     read_env,
     read_keys,
     write_keys,
@@ -218,6 +217,11 @@ class TestJobs(unittest.TestCase):
 
         self.assertEqual(VERSION, __version__)
         self.assertEqual(PUBLIC_IMAGE, f"tomp32/agent-sandbox:{__version__}-cpu")
+        # docker compose run from the checkout pulls the release's image by default
+        for name in ("compose.yaml", "env.example"):
+            text = (ROOT / "sandbox" / name).read_text()
+            self.assertIn(f"tomp32/agent-sandbox:{__version__}-cpu", text, name)
+            self.assertNotRegex(text.replace(f"{__version__}-cpu", ""), r"agent-sandbox:\d", name)
 
     def test_sales_file_is_always_the_same(self):
         a, b = sales_csv(), sales_csv()
@@ -259,10 +263,10 @@ class TestDeployment(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "sandbox/api"))
         from sandboxapi.agent_accounts import import_environment
 
-        import_environment(self.path / "accounts", values)
+        import_environment(self.path / "data/accounts", values)
 
     def read_secret(self, name):
-        path = self.path / "accounts" / name
+        path = self.path / "data/accounts" / name
         return path.read_text().strip() if path.exists() else ""
 
     def test_login_none_clears_only_selected_credentials(self) -> None:
@@ -284,10 +288,10 @@ class TestDeployment(unittest.TestCase):
             self.assertEqual(self.read_secret("openai_api_key"), "sk-fixture-" + "b" * 30)
             cmd_login(Configuration({}), LoginOptions(dir=str(self.path), agent="codex", method="none", status=False))
         self.assertEqual(self.read_secret("openai_api_key"), "")
-        settings = json.loads((self.path / "accounts/settings.json").read_text())
+        settings = json.loads((self.path / "data/accounts/settings.json").read_text())
         self.assertEqual((settings["claude"]["login"], settings["codex"]["login"]), ("none", "none"))
-        self.assertEqual(stat.S_IMODE((self.path / "accounts").stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE((self.path / "accounts/settings.json").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((self.path / "data/accounts").stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((self.path / "data/accounts/settings.json").stat().st_mode), 0o600)
 
     def test_login_api_key_writes_the_folder(self) -> None:
         from sandboxctl.accounts import cmd_login
@@ -300,7 +304,7 @@ class TestDeployment(unittest.TestCase):
             args = LoginOptions(dir=str(self.path), agent="claude", method="api-key", status=False)
             cmd_login(Configuration({"ANTHROPIC_API_KEY": key}), args)
             self.assertEqual(self.read_secret("anthropic_api_key"), key)
-            self.assertEqual(stat.S_IMODE((self.path / "accounts/anthropic_api_key").stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE((self.path / "data/accounts/anthropic_api_key").stat().st_mode), 0o600)
             with self.assertRaises(CliError) as error:
                 cmd_login(Configuration({"ANTHROPIC_API_KEY": "not-a-key"}), args)
             self.assertIn("expected format", str(error.exception))
@@ -337,7 +341,7 @@ class TestDeployment(unittest.TestCase):
 
         (self.path / ".env").touch()
         path = keys_path(self.deployment)
-        path.parent.mkdir()
+        path.parent.mkdir(parents=True)
         config = Configuration({"SANDBOX_API_KEY": "a" * 24})
         args = KeyOptions(dir=str(self.path), action="sync", name="admin")
         with patch("sandboxctl.keys.reload_proxy") as reload:
@@ -347,7 +351,7 @@ class TestDeployment(unittest.TestCase):
                     with self.assertRaises(CliError):
                         cmd_key(config, args)
                     self.assertEqual(path.read_text(), malformed + "\n")
-                    self.assertFalse((self.path / "nginx").exists())
+                    self.assertFalse((self.path / "data/nginx").exists())
             path.write_text("valid:" + "b" * 24 + "\n")
             args.name = "bad name"
             with self.assertRaises(CliError):
@@ -382,27 +386,24 @@ class TestDeployment(unittest.TestCase):
             "# name:key, managed by `sandboxctl key`. These keys open the sandbox: keep them private.\na:synthetic_a\nz:synthetic_z\n",
         )
         self.assertEqual(
-            (self.path / "nginx/keys/api_keys.map").read_text(),
+            (self.path / "data/nginx/keys/api_keys.map").read_text(),
             '# Written by sandboxctl: do not edit.\n"synthetic_a" "a";\n"synthetic_z" "z";\n',
         )
         self.assertEqual(
-            (self.path / "secrets/gateway/api_keys").read_text(),
+            (self.path / "data/secrets/gateway/api_keys").read_text(),
             "# Written by sandboxctl: do not edit.\n"
             + "".join(
                 f"{name}:sha256:{hashlib.sha256(keys[name].value.encode()).hexdigest()}\n" for name in sorted(keys)
             ),
         )
         for path, mode in (
-            ("secrets/api_keys", 0o644),
-            ("nginx/keys/api_keys.map", 0o644),
-            ("secrets/gateway/api_keys", 0o644),
+            ("data/secrets/api_keys", 0o644),
+            ("data/nginx/keys/api_keys.map", 0o644),
+            ("data/secrets/gateway/api_keys", 0o644),
+            ("data/secrets", 0o700),
+            ("data/nginx", 0o700),
         ):
             self.assertEqual(stat.S_IMODE((self.path / path).stat().st_mode), mode)
-        launcher_token(self.deployment)
-        token = self.path / "secrets/launcher/token"
-        before = token.read_bytes()
-        launcher_token(self.deployment)
-        self.assertEqual(token.read_bytes(), before)
 
     def test_worker_limits(self):
         for gb, expected in (
@@ -474,36 +475,57 @@ class TestDeployment(unittest.TestCase):
                     capture_output=True,
                 )
                 golden = ROOT / "tests/golden" / case
-                self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
+                assert_bundle(self, target)
+                data = target / "data"
                 self.assertEqual(
-                    (target / "prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
+                    (data / "pricing/prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
                 )
-                self.assertTrue((target / "prices.json").is_symlink())
-                token = target / "secrets/control/token"
+                self.assertFalse((target / "prices.json").exists())
+                token = data / "secrets/control/token"
                 self.assertGreaterEqual(len(token.read_text().strip()), 43)
-                self.assertNotEqual(token.read_text(), (target / "secrets/launcher/token").read_text())
-                self.assertEqual(stat.S_IMODE((target / "accounts").stat().st_mode), 0o700)
-                self.assertFalse((target / "secrets/accounts.env").exists())
+                self.assertNotEqual(token.read_text(), (data / "secrets/launcher/token").read_text())
+                self.assertEqual(stat.S_IMODE((data / "accounts").stat().st_mode), 0o700)
+                self.assertFalse((data / "secrets/accounts.env").exists())
                 for secret in ("postgres_password", "api_secret", "admin_password"):
-                    self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o644)
-                self.assertEqual(stat.S_IMODE((target / "secrets").stat().st_mode), 0o700)
-                self.assertTrue((target / "docker/api/sandboxapi/app.py").is_file())
-                for expected in golden.rglob("*"):
-                    if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
-                        self.assertEqual(
-                            (target / expected.relative_to(golden)).read_bytes(),
-                            expected.read_bytes(),
-                            str(expected.relative_to(golden)),
-                        )
+                    self.assertEqual(stat.S_IMODE((data / "secrets" / secret).stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE((data / "secrets").stat().st_mode), 0o700)
+                self.assertEqual(read_keys(Deployment(target))["admin"].value, "sbx_fixture_12345678901234567890")
+                assert_golden(self, target, golden)
+
+
+def assert_golden(test, target, golden):
+    """The deployment's .env, .gitignore and data/compose-files equal the golden case's."""
+    # the case's own .gitignore ignores data/: its list of compose files is kept next to it
+    names = {".env": ".env", ".gitignore": ".gitignore", "compose-files": "data/compose-files"}
+    test.assertEqual(sorted(path.name for path in golden.iterdir()), sorted(names))
+    for name, written in names.items():
+        test.assertEqual((target / written).read_bytes(), (golden / name).read_bytes(), name)
+
+
+def assert_bundle(test, target):
+    """The deployment folder holds the same compose files, build contexts and sources as sandbox/."""
+    sandbox = ROOT / "sandbox"
+    names = [p.relative_to(sandbox) for p in sandbox.glob("compose*.yaml")]
+    names += [
+        Path("env.example"),
+        Path("image/share/prices.json"),
+        Path("api/sandboxapi/bootstrap.py"),
+        Path("api/sandboxapi/key_files.py"),
+    ]
+    names += [p.relative_to(sandbox) for p in (sandbox / "docker").rglob("*") if p.is_file()]
+    test.assertGreater(len(names), 20)
+    for name in names:
+        test.assertEqual((target / name).read_bytes(), (sandbox / name).read_bytes(), str(name))
+    test.assertFalse((target / "api/tests").exists())
 
 
 class ComposeVolumesTest(unittest.TestCase):
-    def test_every_volume_has_a_name_or_a_deployment_path(self):
+    def test_every_volume_has_a_name_or_a_data_path(self):
         import re
 
-        compose = (ROOT / "sandbox/src/sandboxctl/templates/compose.yaml").read_text()
-        services, unused_separator, tail = compose.partition("\nvolumes:\n")
-        declared = set(re.findall(r"^  ([a-z_-]+):", tail.partition("\nnetworks:")[0], re.M))
+        compose = (ROOT / "sandbox/compose.yaml").read_text()
+        services, unused_separator, tail = compose.partition("\nvolumes:\n  postgres-data:")
+        declared = set(re.findall(r"^  ([a-z_-]+):", "  postgres-data:" + tail.partition("\nnetworks:")[0], re.M))
         mounts = re.findall(r"^      - ([^:#\s]+(?::[^#\s]+)?)", services, re.M)
         sources = [mount.split(":")[0] for mount in mounts if ":/" in mount]
         self.assertTrue(sources)
@@ -512,7 +534,9 @@ class ComposeVolumesTest(unittest.TestCase):
             if mount.startswith("/") and ":" not in mount:
                 self.fail(f"anonymous volume {mount}")
         for source in sources:
-            if not source.startswith(("./", "/", "${")):
+            if source.startswith("./"):
+                self.assertTrue(source == "./data" or source.startswith("./data/"), source)
+            elif not source.startswith(("/", "${")):
                 self.assertIn(source, declared, f"volume {source} is not declared")
         self.assertIn("postgres-data:/var/lib/postgresql\n", compose)
 
@@ -562,14 +586,8 @@ class TestZipapp(unittest.TestCase):
                 "--no-start",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                (target / "prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
-            )
-            golden = ROOT / "tests/golden/public"
-            self.assertTrue((target / "docker/nginx/admin/index.html").is_file())
-            for expected in golden.rglob("*"):
-                if expected.is_file() and not expected.relative_to(golden).is_relative_to("docker/nginx/admin"):
-                    self.assertEqual((target / expected.relative_to(golden)).read_bytes(), expected.read_bytes())
+            assert_bundle(self, target)
+            assert_golden(self, target, ROOT / "tests/golden/public")
 
     def test_checkout_required(self):
         for cmd in ("build", "snapshot"):
@@ -629,9 +647,11 @@ class OwnershipMigrationTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.d = Path(self.tmp.name)
         (self.d / ".env").write_text("SANDBOX_NAME=fixture\nSANDBOX_IMAGE=fixture:cpu\n")
-        (self.d / "compose.yaml").write_text("tmpfs:\n  - /run/user/1000:uid=1000,gid=1000,mode=0700\n")
+        (self.d / "compose.yaml").write_text((ROOT / "sandbox/compose.yaml").read_text())
+        (self.d / "compose.local.yaml").write_text((ROOT / "sandbox/compose.local.yaml").read_text())
         for folder in ("records", "sessions", "test-results"):
-            (self.d / folder).mkdir()
+            (self.d / "data" / folder).mkdir(parents=True)
+        (self.d / "data/compose-files").write_text("compose.yaml\ncompose.local.yaml\n")
         self.configuration = Configuration({})
         from sandboxctl import ownership
 
@@ -673,11 +693,11 @@ class OwnershipMigrationTest(unittest.TestCase):
             "--volume",
             "fixture_workers:/workers",
             "--volume",
-            f"{self.d}/records:/ownership/records",
+            f"{self.d}/data/records:/ownership/records",
             "--volume",
-            f"{self.d}/sessions:/ownership/sessions",
+            f"{self.d}/data/sessions:/ownership/sessions",
             "--volume",
-            f"{self.d}/test-results:/ownership/test-results",
+            f"{self.d}/data/test-results:/ownership/test-results",
         )
         self.assertEqual(calls[0][: len(prefix)], prefix)
         self.assertEqual(
@@ -707,12 +727,11 @@ class OwnershipMigrationTest(unittest.TestCase):
             ),
         )
         out.assert_called_once()
-        self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
 
     def test_matching_owners_do_not_trigger_chown(self):
         from sandboxctl import ownership
 
-        (self.d / "test-results").rmdir()
+        (self.d / "data/test-results").rmdir()
         for owner in ("10001:10001", "1000:1000"):
             with self.subTest(owner=owner):
                 uid, gid = owner.split(":")
@@ -725,7 +744,6 @@ class OwnershipMigrationTest(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertNotIn("/ownership/test-results", calls[0])
                 out.assert_not_called()
-                self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
 
     def test_custom_owners_and_image_mismatch(self):
         from sandboxctl import ownership
@@ -781,7 +799,6 @@ class OwnershipMigrationTest(unittest.TestCase):
                 lifecycle.start(self.configuration, self.d)
         up.assert_not_called()
         self.assertEqual(len(calls), 2)
-        self.assertIn("/run/user/1000:", (self.d / "compose.yaml").read_text())
 
     def test_upgrade_migrates_before_up(self):
         from sandboxctl import lifecycle, ownership
@@ -794,6 +811,8 @@ class OwnershipMigrationTest(unittest.TestCase):
             if args[0] == "run" and "--entrypoint" in args and "sh" in args:
                 self.assertIn("SANDBOX_IMAGE=new:cpu", (directory / ".env").read_text())
                 return subprocess.CompletedProcess(args, 0, "10001:10001\n" + "1000:1000\n" * 6, "")
+            if args[0] == "run" and "stat" in args:
+                return subprocess.CompletedProcess(args, 0, "10001:10001\n" * 2, "")
             if kwargs.get("interactive_io"):
                 return 0
             return subprocess.CompletedProcess(args, 0, "sandbox healthy", "")
@@ -809,10 +828,9 @@ class OwnershipMigrationTest(unittest.TestCase):
             self.assertEqual(
                 lifecycle.cmd_upgrade(self.configuration, UpgradeOptions(dir=str(self.d), image="new:cpu")), 0
             )
-        self.assertEqual([call[0] for call in calls], ["run", "stop", "run", "up", "ps"])
+        self.assertEqual([call[0] for call in calls], ["run", "stop", "run", "run", "up", "ps"])
         self.assertEqual(calls[1], ("stop", "sandbox", "monitor", "launcher"))
         self.assertIn("chown", calls[2])
-        self.assertIn(ownership.RUNTIME_ENTRY, (self.d / "compose.yaml").read_text())
 
     def test_remove_uses_image_only_if_normal_removal_fails(self):
         from sandboxctl import lifecycle, ownership
@@ -867,12 +885,10 @@ class OwnershipMigrationTest(unittest.TestCase):
         (target / ".env").write_text(
             "SANDBOX_USER=worker\nSANDBOX_GROUP=workers\nSANDBOX_UID=12001\nSANDBOX_GID=12002\n"
         )
-        from sandboxctl import ownership
-
         with (
             patch.dict(os.environ, {"SANDBOX_DOCKER": "/bin/false"}),
-            patch("sandboxctl.ownership.os.getuid", return_value=0),
-            patch("sandboxctl.ownership.os.chown") as chown,
+            patch("os.getuid", return_value=0),
+            patch("os.chown") as chown,
         ):
             self.assertEqual(
                 main(
@@ -892,45 +908,44 @@ class OwnershipMigrationTest(unittest.TestCase):
                 ),
                 0,
             )
-        self.assertEqual(
-            [call.args for call in chown.call_args_list],
-            [
-                (target / "pricing", 12001, 12002),
-                (target / "log/nginx", 12001, 12002),
-                (target / "log/letsencrypt", 12001, 12002),
-                (target / "accounts", 12001, 12002),
-                (target / "secrets/control", 12001, 12002),
-                (target / "secrets/control/token", 12001, 12002),
-                (target / "secrets/postgres_password", 12001, 12002),
-                (target / "secrets/api_secret", 12001, 12002),
-                (target / "secrets/admin_password", 12001, 12002),
-                (target / "log/api", 12001, 12002),
-                (target / "log/postgres", 12001, 12002),
-                (target / "secrets/api_keys", 12001, 12002),
-                (target / "nginx/keys", 12001, 12002),
-                (target / "secrets/gateway", 12001, 12002),
-                (target / "records", 12001, 12002),
-                (target / "sessions", 12001, 12002),
-                # each agent's choice is written, then the folder and its files are given to the host user
-                (target / "accounts", 12001, 12002),
-                (target / "accounts/settings.json", 12001, 12002),
-                (target / "accounts", 12001, 12002),
-                (target / "accounts/settings.json", 12001, 12002),
-            ],
-        )
-        self.assertEqual(stat.S_IMODE((target / "secrets/control/token").stat().st_mode), 0o600)
-        contents = (target / "compose.yaml").read_text()
-        self.assertIn(ownership.RUNTIME_ENTRY, contents)
-        self.assertIn(ownership.LAUNCHER_IDS, contents)
+        data = target / "data"
+        given = [call.args for call in chown.call_args_list]
+        self.assertEqual({args[1:] for args in given}, {(12001, 12002)})
+        made = {path.relative_to(data).as_posix() for path, *unused_ids in given}
+        for path in (
+            "records",
+            "sessions",
+            "pricing",
+            "log/api",
+            "log/postgres",
+            "log/nginx",
+            "log/letsencrypt",
+            "secrets",
+            "nginx",
+            "nginx/keys",
+            "secrets/gateway",
+            "secrets/postgres_password",
+            "secrets/api_secret",
+            "secrets/admin_password",
+            "secrets/api_keys",
+            "nginx/keys/api_keys.map",
+            "secrets/gateway/api_keys",
+            "secrets/launcher",
+            "secrets/launcher/token",
+            "secrets/control",
+            "secrets/control/token",
+            "nginx/keys/restrictions.conf",
+            "pricing/prices.json",
+            "accounts",
+            "accounts/settings.json",
+        ):
+            self.assertIn(path, made)
+        self.assertEqual(stat.S_IMODE((data / "secrets/control/token").stat().st_mode), 0o600)
         env = read_env(Deployment(target))
-        for key in ("SANDBOX_USER", "SANDBOX_GROUP", "SANDBOX_UID", "SANDBOX_GID"):
-            default = "agent" if key in ("SANDBOX_USER", "SANDBOX_GROUP") else "10001"
-            self.assertIn(f"        {key}: ${{{key}:-{default}}}", contents)
-            contents = contents.replace(f"${{{key}:-{default}}}", env[key])
-        self.assertIn("/run/user/12001:uid=12001,gid=12002", contents)
-        self.assertIn("      SANDBOX_UID: 12001\n      SANDBOX_GID: 12002", contents)
-        self.assertIn("        SANDBOX_USER: worker", contents)
-        self.assertIn("        SANDBOX_GROUP: workers", contents)
+        self.assertEqual(
+            [env[key] for key in ("SANDBOX_USER", "SANDBOX_GROUP", "SANDBOX_UID", "SANDBOX_GID")],
+            ["worker", "workers", "12001", "12002"],
+        )
 
 
 class ProxyEnvTest(unittest.TestCase):
@@ -955,16 +970,15 @@ class ProxyEnvTest(unittest.TestCase):
         self.assertIn("CERTBOT_EMAIL", result.stderr)
         self.assertIn("NGINX_USE_LOCAL_CA=1", result.stderr)
         self.assertEqual(list(self.d.iterdir()), [self.d / ".env"])
-        from sandboxctl.proxy import template
-
-        self.assertEqual((self.d / ".env").read_text(), template("env.example"))
+        example = (ROOT / "sandbox/env.example").read_text()
+        self.assertEqual((self.d / ".env").read_text(), example)
         for key, value in (
             ("SANDBOX_USER", "agent"),
             ("SANDBOX_GROUP", "agent"),
             ("SANDBOX_UID", "10001"),
             ("SANDBOX_GID", "10001"),
         ):
-            self.assertIn(f"{key}={value}\n", template("env.example"))
+            self.assertIn(f"\n{key}={value}\n", example)
 
     def test_account_defaults_and_boundaries(self):
         from sandboxctl.configuration import HostIdentity, host_identity
@@ -997,6 +1011,7 @@ class ProxyEnvTest(unittest.TestCase):
                 self.assertFalse((self.d / "compose.yaml").exists())
 
     def test_env_and_cli_overrides(self):
+        from sandboxctl.compose_files import deployment_settings
         from sandboxctl.connect import base_url
         from sandboxctl.deployment import deployment_from_dir, read_env
 
@@ -1014,7 +1029,7 @@ class ProxyEnvTest(unittest.TestCase):
         self.assertIn("# Keep this comment", path.read_text())
         # an older .env names the logins: init takes them, the command line first, then drops the lines
         self.assertNotIn("_LOGIN=", path.read_text())
-        settings = json.loads((self.d / "accounts/settings.json").read_text())
+        settings = json.loads((self.d / "data/accounts/settings.json").read_text())
         self.assertEqual((settings["claude"]["login"], settings["codex"]["login"]), ("none", "none"))
         self.assertIn("SERVER_NAME=private.example # Keep this too", path.read_text())
         self.assertIn("HTTPS_PORT=9443 # preferred port", path.read_text())
@@ -1032,9 +1047,14 @@ class ProxyEnvTest(unittest.TestCase):
             ("CUSTOM", "keep"),
         ):
             self.assertEqual(env[key], value)
-        self.assertEqual(base_url(env), "https://private.example:9443")
-        self.assertTrue((self.d / "compose.gpu.yaml").is_file())
-        self.assertFalse((self.d / "nginx/user_conf.d").exists())
+        self.assertNotIn("COMPOSE_FILE", env)
+        self.assertEqual(
+            base_url(deployment_settings(deployment_from_dir(str(self.d)))), "https://private.example:9443"
+        )
+        self.assertEqual(
+            (self.d / "data/compose-files").read_text(), "compose.yaml\ncompose.local.yaml\ncompose.gpu.yaml\n"
+        )
+        self.assertFalse((self.d / "data/nginx/user_conf.d").exists())
         self.assertIn("ENVSUBST_VARS: SERVER_NAME", (self.d / "compose.yaml").read_text())
         proxy = self.d / "docker/nginx"
         self.assertIn("listen 443 ssl default_server;", (proxy / "nginx.conf.template").read_text())
@@ -1042,150 +1062,26 @@ class ProxyEnvTest(unittest.TestCase):
         self.assertIn("USER ${SANDBOX_USER}:${SANDBOX_GROUP}", (proxy / "Dockerfile").read_text())
         self.assertIn("include /etc/nginx/sandbox_keys/api_keys.map", (proxy / "nginx.conf").read_text())
         for folder in ("log/nginx", "log/letsencrypt"):
-            self.assertTrue((self.d / folder).is_dir())
-        self.assertEqual(stat.S_IMODE((self.d / "nginx").stat().st_mode), 0o700)
+            self.assertTrue((self.d / "data" / folder).is_dir())
+        self.assertEqual(stat.S_IMODE((self.d / "data/nginx").stat().st_mode), 0o700)
         # the api service, running as another account than the test, rewrites the map
-        self.assertEqual(stat.S_IMODE((self.d / "nginx/keys").stat().st_mode), 0o755 if os.getuid() == 10001 else 0o777)
+        keys = self.d / "data/nginx/keys"
+        self.assertEqual(stat.S_IMODE(keys.stat().st_mode), 0o755 if os.getuid() == 10001 else 0o777)
 
-    def test_migration_preserves_other_compose_services_and_is_idempotent(self):
-        from sandboxctl import lifecycle, ownership, proxy
-        from sandboxctl.options import DirectoryOptions
-
-        self.d.mkdir()
-        env = self.d / ".env"
-        env.write_text("# user comment\nSANDBOX_NAME=fixture\nSANDBOX_DOMAIN=example.org\nSTAGING=1\nUSE_LOCAL_CA=0\n")
-        original = (
-            "name: fixture\nservices:\n  sandbox:\n    image: custom:cpu\n\n"
-            "  proxy:\n    image: old-proxy\n    volumes:\n"
-            "      - ./nginx/user_conf.d:/etc/nginx/user_conf.d:ro\n\n"
-            "volumes:\n  letsencrypt:\n  local_ca:\n"
-        )
-        compose = self.d / "compose.yaml"
-        compose.write_text(original)
-        keys = self.d / "nginx/keys"
-        keys.mkdir(parents=True)
-        (keys / "api_keys.map").write_text("# key map\n")
-        old_config = self.d / "nginx/user_conf.d"
-        old_config.mkdir()
-        (old_config / "sandbox.conf").write_text("old")
-        completed = subprocess.CompletedProcess([], 0, "", "")
-        healthy = subprocess.CompletedProcess([], 0, "sandbox healthy", "")
-        with (
-            patch.object(
-                ownership,
-                "compose",
-                side_effect=[
-                    subprocess.CompletedProcess([], 0, "0:0\n0:0\n", ""),
-                    completed,
-                    0,
-                ],
-            ) as call,
-            patch.object(
-                lifecycle, "check_ownership", return_value=ownership.OwnershipPlan("10001:10001", (), (), None)
-            ),
-            patch.object(lifecycle, "compose", side_effect=[0, healthy]),
-            patch.object(lifecycle, "repair_proxy_certificate"),
-            patch.object(lifecycle, "out") as out,
-        ):
-            self.assertEqual(lifecycle.cmd_start(Configuration({}), DirectoryOptions(dir=str(self.d))), 0)
-            self.assertFalse(proxy.migrate_proxy(Configuration({}), self.d))
-            self.assertIn("https://example.org/mcp", out.call_args.args[0])
-        self.assertEqual(call.call_count, 3)
-        self.assertEqual(call.call_args_list[1].args[-2:], ("stop", "proxy"))
-        self.assertEqual(
-            call.call_args_list[2].args[-5:], ("proxy", "-hR", "10001:10001", "/etc/letsencrypt", "/etc/local_ca")
-        )
-        self.assertEqual((self.d / "compose.yaml.before-proxy").read_text(), original)
-        self.assertIn("  sandbox:\n    image: custom:cpu", compose.read_text())
-        self.assertIn("  api:", compose.read_text())
-        self.assertIn("  postgres:", compose.read_text())
-        self.assertTrue((self.d / "compose.yaml.before-api").is_file())
-        self.assertIn("context: ./docker/nginx", compose.read_text())
-        self.assertEqual(
-            env.read_text(),
-            "# user comment\nSANDBOX_NAME=fixture\nSERVER_NAME=example.org\nNGINX_STAGING=1\nNGINX_USE_LOCAL_CA=0\nSANDBOX_ADMIN_KEYS=admin,admin-ui\n",
-        )
-        self.assertFalse(old_config.exists())
-
-    def test_current_layout_proxy_migration_and_backups(self):
-        from sandboxctl import lifecycle, ownership, proxy
-        from sandboxctl.options import DirectoryOptions
-
-        self.d.mkdir()
-        (self.d / ".env").write_text("SANDBOX_NAME=fixture\nSERVER_NAME=example.org\n")
-        context = self.d / "docker/nginx"
-        originals = {
-            "Dockerfile": "FROM old\nUSER legacy:legacy\n",
-            "logrotate": "create 600 legacy legacy\n",
-            "routes/monitor.conf": "old monitor route\n",
-        }
-        for name in proxy.PROXY_FILES:
-            if name == "routes/admin.conf":
-                continue
-            path = context / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(originals.get(name, proxy.proxy_contents(name)))
-        compose = self.d / "compose.yaml"
-        original = (
-            proxy.template("compose.yaml")
-            .replace(
-                proxy.PROXY_BUILD.search(proxy.PROXY_SERVICE.search(proxy.template("compose.yaml")).group()).group(),
-                "    build: ./docker/nginx\n",
-            )
-            .replace(ownership.RUNTIME_ENTRY, "/run/user/10001:uid=10001,gid=10001,mode=0700")
-            .replace(ownership.LAUNCHER_IDS, "")
-        )
-        compose.write_text(original)
-        healthy = subprocess.CompletedProcess([], 0, "sandbox healthy", "")
-        with (
-            patch.object(
-                lifecycle,
-                "check_ownership",
-                side_effect=lambda configuration, d: ownership.OwnershipPlan(
-                    "10001:10001", (), (), ownership.updated_runtime(d)
-                ),
-            ),
-            patch.object(lifecycle, "stop_old_identity"),
-            patch.object(lifecycle, "compose", side_effect=[0, healthy, 0, healthy]),
-            patch.object(lifecycle, "repair_proxy_certificate"),
-            patch.object(
-                ownership, "compose", return_value=subprocess.CompletedProcess([], 0, "10001:10001\n" * 4, "")
-            ) as call,
-            patch.object(proxy, "out") as out,
-        ):
-            for unused in range(2):
-                self.assertEqual(lifecycle.cmd_start(Configuration({}), DirectoryOptions(dir=str(self.d))), 0)
-            self.assertEqual(call.call_count, 2)
-            self.assertTrue(all("stat" in c.args for c in call.call_args_list))
-            out.assert_called_once()
-        self.assertTrue((context / "admin/index.html").is_file())
-        self.assertNotIn("$cookie_sandbox_key", (context / "nginx.conf").read_text())
-        self.assertIn("Content-Security-Policy", (context / "routes/admin.conf").read_text())
-        self.assertEqual(compose.read_text(), proxy.template("compose.yaml"))
-        self.assertEqual((self.d / "compose.yaml.before-host-user").read_text(), original)
-        for name in proxy.PROXY_FILES:
-            path = context / name
-            self.assertEqual(path.read_text(), proxy.proxy_contents(name))
-            backup = path.with_name(path.name + ".before-host-user")
-            if name in originals:
-                self.assertEqual(backup.read_text(), originals[name])
-            else:
-                self.assertFalse(backup.exists())
-
-    def test_pinned_upgrade_still_migrates_old_proxy(self):
+    def test_pinned_upgrade_still_migrates_an_old_layout(self):
         from sandboxctl import lifecycle
         from sandboxctl.options import UpgradeOptions
 
         self.d.mkdir()
         (self.d / ".env").write_text(f"SANDBOX_IMAGE={PUBLIC_IMAGE}\n")
         with (
-            patch.object(lifecycle, "migrate_proxy", return_value=True) as migrate,
-            patch.object(lifecycle, "migrate_api", return_value=False),
+            patch.object(lifecycle, "migrate_layout", return_value=True) as migrate,
+            patch.object(lifecycle, "write_bundle", return_value=False),
             patch.object(lifecycle, "start", return_value=True) as start,
             patch.object(lifecycle, "engine_call") as pull,
         ):
             self.assertEqual(lifecycle.cmd_upgrade(Configuration({}), UpgradeOptions(dir=str(self.d), image=None)), 0)
-        migrate.assert_called_once_with(Configuration({}), self.d)
+        migrate.assert_called_once_with(self.d)
         start.assert_called_once_with(Configuration({}), self.d)
         pull.assert_not_called()
 
@@ -1199,52 +1095,7 @@ class OwnershipMountsTest(unittest.TestCase):
         self.assertEqual((mounts, paths), ([], ["/home/agent", "/home/agent/work/tasks"]))
 
 
-def template_compose():
-    from sandboxctl.proxy import template
-
-    return template("compose.yaml")
-
-
 class ApiDeploymentTest(unittest.TestCase):
-    def test_migration_is_idempotent(self):
-        from sandboxctl.api import migrate_api
-        from sandboxctl.proxy import template
-
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory)
-            (target / ".env").write_text("SANDBOX_NAME=fixture\nSANDBOX_ADMIN_KEYS=admin\n")
-            original = template("compose.yaml")
-            old = original[: original.index("  postgres:\n")] + original[original.index("  proxy:\n") :]
-            old = old.replace("  postgres-data:\n", "").replace("networks: [inside, default]", "networks: [inside]")
-            old = old.replace("depends_on: [sandbox, monitor, api]", "depends_on: [sandbox, monitor]")
-            old = old.replace("${SANDBOX_ADMIN_KEYS-admin,admin-ui}", "${SANDBOX_ADMIN_KEYS-admin}")
-            (target / "compose.yaml").write_text(old)
-            self.assertTrue(migrate_api(target))
-            self.assertEqual((target / "compose.yaml.before-api").read_text(), old)
-            self.assertEqual((target / "compose.yaml").read_text(), original)
-            password = (target / "secrets/admin_password").read_text()
-            self.assertFalse(migrate_api(target))
-            self.assertEqual((target / "secrets/admin_password").read_text(), password)
-
-    def test_build_context_drops_removed_sources(self):
-        from sandboxctl.api import migrate_api
-
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory)
-            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
-            (target / "compose.yaml").write_text(template_compose())
-            stale = (target / "docker/api/sandboxapi/views.py", target / "docker/api/build/lib/x.py")
-            for path in stale:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("removed from the sources\n")
-            self.assertTrue(migrate_api(target))
-            for path in stale:
-                self.assertFalse(path.exists(), path)
-            self.assertFalse((target / "docker/api/build").exists())
-            for name in ("Dockerfile", "logrotate", "docker-entrypoint.sh", "sandboxapi/app.py", "pyproject.toml"):
-                self.assertTrue((target / "docker/api" / name).is_file(), name)
-            self.assertFalse(migrate_api(target))
-
     def test_key_routes_through_running_api(self):
         from sandboxctl.keys import cmd_key
         from sandboxctl.options import KeyOptions
@@ -1269,7 +1120,7 @@ class ApiDeploymentTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)
-            restrictions = target / "nginx/keys/restrictions.conf"
+            restrictions = target / "data/nginx/keys/restrictions.conf"
             restrictions.parent.mkdir(parents=True)
             text = "# Written by sandboxapi: do not edit.\n"
             for suffix in ("a", "b"):
@@ -1288,105 +1139,6 @@ class ApiDeploymentTest(unittest.TestCase):
             published = restrictions.read_text()
             self.assertEqual(published.count("~^restricted$ $sandbox_network_0;"), 2)
             self.assertEqual(published.count("~^new$ 1;"), 2)
-
-
-OLD_COMPOSE = """name: fixture
-services:
-  sandbox:
-    image: ${SANDBOX_IMAGE}
-    env_file:
-      - ./secrets/accounts.env          # the Claude / OpenAI account of this sandbox (see the file)
-    environment:
-      SANDBOX_NAME: fixture
-    volumes:
-      - home:/home/agent
-    networks: [inside]
-
-  launcher:
-    image: ${SANDBOX_IMAGE}
-    env_file:
-      - ./secrets/accounts.env          # handed on to the tasks' containers
-    volumes:
-      - ./secrets/launcher:/etc/sandbox/launcher:ro
-    networks: [inside]
-
-  api:
-    image: fixture-api
-    volumes:
-      - ./pricing:/pricing
-    healthcheck:
-      retries: 10
-
-volumes:
-  home:
-
-networks:
-  inside:
-"""
-
-
-class AccountMigrationTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.d = Path(self.tmp.name)
-
-    def test_accounts_env_and_logins_move_to_the_folder_once(self):
-        from sandboxctl.account_migration import migrate_accounts, migrate_compose
-
-        (self.d / ".env").write_text("SANDBOX_NAME=fixture\nCLAUDE_LOGIN=api-key\nCODEX_LOGIN=subscription\nTZ=UTC\n")
-        (self.d / "secrets").mkdir()
-        legacy = self.d / "secrets/accounts.env"
-        key = "sk-ant-api03-" + "e" * 30
-        legacy.write_text(
-            f"# comment\nCLAUDE_CODE_OAUTH_TOKEN=\nANTHROPIC_API_KEY={key}\nOPENAI_API_KEY=\n"
-            'CODEX_AUTH_JSON={"tokens": {}}\nSANDBOX_AUTONOMOUS=0\nSANDBOX_CLAUDE_MODEL=claude-fixture\n'
-            "SANDBOX_CLAUDE_EFFORT=high\n#SANDBOX_CODEX_MODEL=gpt-commented\n"
-        )
-        legacy.chmod(0o600)
-        compose = self.d / "compose.yaml"
-        compose.write_text(OLD_COMPOSE)
-        with patch("sandboxctl.account_migration.out"):
-            self.assertTrue(migrate_accounts(self.d))
-        folder = self.d / "accounts"
-        settings = json.loads((folder / "settings.json").read_text())
-        self.assertEqual(
-            settings,
-            {
-                "autonomous": False,
-                "claude": {"login": "api-key", "model": "claude-fixture", "effort": "high"},
-                "codex": {"login": "subscription"},
-            },
-        )
-        self.assertEqual((folder / "anthropic_api_key").read_text().strip(), key)
-        self.assertEqual((folder / "codex_auth_json").read_text().strip(), '{"tokens": {}}')
-        self.assertEqual(
-            sorted(p.name for p in folder.iterdir()), ["anthropic_api_key", "codex_auth_json", "settings.json"]
-        )
-        for path in (folder / "settings.json", folder / "anthropic_api_key", self.d / "secrets/accounts.env.migrated"):
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
-        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
-        self.assertFalse(legacy.exists())
-        self.assertEqual((self.d / ".env").read_text(), "SANDBOX_NAME=fixture\nTZ=UTC\n")
-        self.assertEqual((self.d / "compose.yaml.before-accounts").read_text(), OLD_COMPOSE)
-        contents = compose.read_text()
-        self.assertNotIn("env_file", contents)
-        for line in (
-            "      - ./accounts:/run/secrets:ro\n",
-            "      - ./accounts:/etc/sandbox/accounts:ro\n",
-            "      - ./secrets/control:/etc/sandbox/control:ro\n",
-            "      - ./accounts:/accounts\n",
-            "      - ./secrets/control/token:/run/sandbox/control_token:ro\n",
-            "      retries: 10\n    networks: [inside, default]\n",
-        ):
-            self.assertIn(line, contents)
-        self.assertTrue((self.d / "secrets/control/token").is_file())
-        with patch("sandboxctl.account_migration.out"):
-            self.assertFalse(migrate_accounts(self.d))
-        self.assertEqual(compose.read_text(), contents)
-        self.assertEqual((self.d / "compose.yaml.before-accounts").read_text(), OLD_COMPOSE)
-        compose.write_text((ROOT / "sandbox/src/sandboxctl/templates/compose.yaml").read_text())
-        self.assertFalse(migrate_compose(self.d))
 
 
 class PricesTest(unittest.TestCase):
@@ -1417,33 +1169,3 @@ class PricesTest(unittest.TestCase):
             ):
                 self.assertEqual(main(["prices", directory]), 1)
                 self.assertIn("start the deployment first", str(errors.write.call_args_list))
-
-    def test_migration_keeps_deployment_prices_and_compose_backup(self):
-        from sandboxctl.price_deployment import migrate_prices, PRICE_ENV, PRICE_MOUNT, API_MOUNT
-
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory)
-            (target / ".env").write_text("SANDBOX_NAME=fixture\n")
-            compose = target / "compose.yaml"
-            original = template_compose().replace(PRICE_ENV, "").replace(PRICE_MOUNT, "").replace(API_MOUNT, "")
-            compose.write_text(original)
-            path = target / "prices.json"
-            custom = '{"custom": {"input": 1, "output": 2}}'
-            path.write_text(custom)
-            self.assertTrue(migrate_prices(target))
-            self.assertEqual(compose.read_text(), template_compose())
-            self.assertEqual((target / "compose.yaml.before-prices").read_text(), original)
-            self.assertEqual(path.read_text(), custom)
-            self.assertEqual((target / "pricing/prices.json").read_text(), custom)
-            self.assertTrue(path.is_symlink())
-            folder = target / "pricing"
-            if os.getuid() == 0:
-                self.assertEqual(folder.stat().st_uid, 10001)
-            elif os.getuid() != 10001:
-                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o777)
-                folder.chmod(0o755)
-            mtime = path.stat().st_mtime_ns
-            self.assertFalse(migrate_prices(target))
-            self.assertEqual(path.stat().st_mtime_ns, mtime)
-            if os.getuid() not in (0, 10001):
-                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o777)

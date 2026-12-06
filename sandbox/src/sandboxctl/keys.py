@@ -7,9 +7,10 @@ import shutil
 from pathlib import Path
 
 from .common import CliError, out
+from .compose_files import command_line, deployment_settings
 from .configuration import Configuration
-from .deployment import KEY_RE, NAME_RE, ApiKey, deployment_from_dir, new_key, read_env, read_keys, write_keys
-from .engine import compose, discover_engine, engine_capture
+from .deployment import KEY_RE, NAME_RE, ApiKey, deployment_from_dir, new_key, read_keys, write_keys
+from .engine import compose
 from .options import KeyOptions
 
 
@@ -17,14 +18,14 @@ def reload_proxy(configuration: Configuration, d: Path) -> None:
     """Reload the deployment proxy configuration."""
     if not shutil.which("docker") and not configuration.environ.get("SANDBOX_DOCKER"):
         return
-    r = engine_capture(discover_engine(configuration), "compose", "kill", "-s", "HUP", "proxy", cwd=d)
+    r = compose(configuration, d, "kill", "-s", "HUP", "proxy")
     if r.returncode == 0:
         out("  proxy reloaded: the change is in effect")
     else:
         why = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["unknown error"]
         out(
             f"  the proxy was NOT reloaded ({why[0][:160]}).\n"
-            f"  If it is running, the change takes effect after:  cd {shlex.quote(str(d))} && docker compose kill -s HUP proxy"
+            f"  If it is running, the change takes effect after:  cd {shlex.quote(str(d))} && {command_line(d)} kill -s HUP proxy"
         )
 
 
@@ -32,7 +33,7 @@ def cmd_key(configuration: Configuration, args: KeyOptions) -> int:
     """Dispatch the API key command."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    read_env(deployment)
+    deployment_settings(deployment)
     if (d / "docker/api/Dockerfile").is_file() and args.name and args.name.lower() == "admin-ui":
         raise CliError("admin-ui is reserved for the administration service")
     if (d / "docker/api/Dockerfile").is_file() and (

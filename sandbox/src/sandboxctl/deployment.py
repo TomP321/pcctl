@@ -1,16 +1,16 @@
-"""Read and write deployment records."""
+"""Read and write deployment records: the data folder, the API keys and .env."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import re
-import secrets as secrets_mod
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bundle import backend_on_path
 from .common import CliError, write_file
-from .configuration import HostIdentity, host_identity
+from .configuration import host_identity
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24,}$")
 
@@ -20,45 +20,10 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
 
 def new_key() -> str:
     """Generate a deployment API key."""
-    return "sbx_" + secrets_mod.token_urlsafe(32)
+    backend_on_path()
+    from sandboxapi.key_files import new_key as generate
 
-
-@dataclass(frozen=True)
-class DeploymentSettings:
-    """Settings rendered into a deployment environment."""
-
-    name: str
-    image: str
-    domain: str
-    resolution: str
-    timezone: str
-    email: str
-    staging: bool
-    local_ca: bool
-    bind: str
-    http_port: int
-    https_port: int
-    gpu: bool
-    identity: HostIdentity
-
-    def environment(self) -> dict[str, str]:
-        """Render settings as environment variables."""
-        files = ["compose.yaml", "compose.gpu.yaml"] if self.gpu else ["compose.yaml"]
-        return {
-            "SANDBOX_NAME": self.name,
-            "SANDBOX_IMAGE": self.image,
-            **self.identity.environment(),
-            "SERVER_NAME": self.domain,
-            "SANDBOX_RESOLUTION": self.resolution,
-            "TZ": self.timezone,
-            "CERTBOT_EMAIL": self.email,
-            "NGINX_STAGING": "1" if self.staging else "0",
-            "NGINX_USE_LOCAL_CA": "1" if self.local_ca else "0",
-            "BIND_ADDRESS": self.bind,
-            "HTTP_PORT": str(self.http_port),
-            "HTTPS_PORT": str(self.https_port),
-            "COMPOSE_FILE": ":".join(files),
-        }
+    return generate()
 
 
 @dataclass(frozen=True)
@@ -86,14 +51,29 @@ def deployment_from_dir(directory: str) -> Deployment:
     return Deployment(Path(os.path.abspath(directory)))  # noqa: PTH100 - preserve lexical paths, not symlink targets
 
 
+def data_path(d: Path) -> Path:
+    """Name the folder of a deployment's runtime state.
+
+    Args:
+        d: The deployment directory.
+
+    Returns:
+        DIR/data; DIR itself for a deployment not yet moved to that layout (secrets/ at the top).
+    """
+    return d if (d / "secrets").is_dir() and not (d / "data").is_dir() else d / "data"
+
+
 def keys_path(state: Deployment) -> Path:
     """Return the path of the API key list."""
-    return state.path / "secrets" / "api_keys"
+    return data_path(state.path) / "secrets" / "api_keys"
 
 
 def read_keys(state: Deployment, *, validate: bool = False) -> dict[str, ApiKey]:
     """Read the named deployment API keys."""
-    map_path = state.path / "nginx/keys/api_keys.map"
+    backend_on_path()
+    from sandboxapi.key_files import key_lines
+
+    map_path = data_path(state.path) / "nginx/keys/api_keys.map"
     if map_path.is_file():
         lines = map_path.read_text(encoding="utf-8").splitlines()
         if lines and lines[0] == "# Written by sandboxapi: do not edit.":
@@ -109,14 +89,10 @@ def read_keys(state: Deployment, *, validate: bool = False) -> dict[str, ApiKey]
             return keys
     keys = {}
     try:
-        with keys_path(state).open(encoding="utf-8") as f:
-            for number, line in enumerate(f, 1):
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    name, unused_separator, key = line.partition(":")
-                    if validate and (not NAME_RE.fullmatch(name) or not KEY_RE.fullmatch(key)):
-                        raise CliError(f"{keys_path(state)}: invalid API key record on line {number}")
-                    keys[name] = ApiKey(name, key)
+        for number, name, key in key_lines(keys_path(state).read_text(encoding="utf-8")):
+            if validate and (not NAME_RE.fullmatch(name) or not KEY_RE.fullmatch(key)):
+                raise CliError(f"{keys_path(state)}: invalid API key record on line {number}")
+            keys[name] = ApiKey(name, key)
     except FileNotFoundError:
         pass
     except UnicodeError as e:
@@ -128,7 +104,7 @@ def read_keys(state: Deployment, *, validate: bool = False) -> dict[str, ApiKey]
 
 def preserve_restrictions(state: Deployment, keys: dict[str, ApiKey]) -> None:
     """Retain published IP rules during legacy offline file operations."""
-    path = state.path / "nginx/keys/restrictions.conf"
+    path = data_path(state.path) / "nginx/keys/restrictions.conf"
     if not path.exists():
         return
     contents = path.read_text(encoding="utf-8")
@@ -146,71 +122,21 @@ def preserve_restrictions(state: Deployment, keys: dict[str, ApiKey]) -> None:
 
 def write_keys(state: Deployment, keys: dict[str, ApiKey]) -> None:
     """Write the deployment key files."""
+    backend_on_path()
+    from sandboxapi.key_files import key_files
+
+    data = data_path(state.path)
+    # a key folder made by the bootstrap may be open to the api's account: only a new one gets 0755
+    new = [folder for folder in ("secrets/gateway", "nginx/keys") if not (data / folder).exists()]
     preserve_restrictions(state, keys)
-    write_file(
-        keys_path(state),
-        "# name:key, managed by `sandboxctl key`. These keys open the sandbox: keep them private.\n"
-        + "".join(f"{k.name}:{k.value}\n" for unused_name, k in sorted(keys.items())),
-        # the api service imports it as the configured account; secrets/ (0700) keeps it private on the host
-        0o644,
-    )
-    (state.path / "nginx").mkdir(parents=True, exist_ok=True)
-    (state.path / "nginx").chmod(0o700)
-    write_file(
-        state.path / "nginx" / "keys" / "api_keys.map",
-        "# Written by sandboxctl: do not edit.\n"
-        + "".join(f'"{k.value}" "{k.name}";\n' for unused_name, k in sorted(keys.items())),
-        0o644,
-    )
-    write_file(
-        state.path / "secrets" / "gateway" / "api_keys",
-        "# Written by sandboxctl: do not edit.\n"
-        + "".join(f"{k.name}:sha256:{k.digest}\n" for unused_name, k in sorted(keys.items())),
-        0o644,
-    )
-    (state.path / "secrets").chmod(0o700)
-    (state.path / "secrets" / "gateway").chmod(0o755)
-    prepare_proxy_keys(state)
-
-
-def prepare_proxy_keys(state: Deployment) -> None:
-    """Allow the proxy to read its bind mount without exposing keys on the host."""
-    parent = state.path / "nginx"
-    parent.chmod(0o700)
-    (parent / "keys").chmod(0o755)
-    (parent / "keys" / "api_keys.map").chmod(0o644)
-
-
-def launcher_token(state: Deployment) -> None:
-    """Ensure the deployment has a launcher token."""
-    path = state.path / "secrets" / "launcher" / "token"
-    if not path.exists():
-        write_file(path, secrets_mod.token_urlsafe(32) + "\n", 0o644)
-    (path.parent).chmod(0o755)
-
-
-def control_token(state: Deployment, identity: HostIdentity) -> bool:
-    """Ensure the token that opens the launcher's account routes to the api, and to nobody else.
-
-    Args:
-        state: The deployment.
-        identity: The deployment's host user, who owns the token.
-
-    Returns:
-        Whether the token was created.
-    """
-    path = state.path / "secrets" / "control" / "token"
-    if path.exists():
-        return False
-    owned = os.getuid() in (0, identity.uid)
-    # without its owner's account the api could not read a private file: secrets/ (0700) still hides it on the host
-    write_file(path, secrets_mod.token_urlsafe(32) + "\n", 0o600 if owned else 0o644)
-    path.parent.chmod(0o700)
-    (state.path / "secrets").chmod(0o700)
-    if os.getuid() == 0:
-        os.chown(path.parent, identity.uid, identity.gid)
-        os.chown(path, identity.uid, identity.gid)
-    return True
+    for relative, text in key_files({name: key.value for name, key in keys.items()}).items():
+        # the api service imports the clear list as the configured account; secrets/ (0700) keeps it private
+        write_file(data / relative, text, 0o644)
+    for folder in new:
+        (data / folder).chmod(0o755)
+    # the proxy's account reads the bind mount, the host's other users cannot reach it through nginx/
+    (data / "secrets").chmod(0o700)
+    (data / "nginx").chmod(0o700)
 
 
 def env_value(raw: str) -> tuple[str, str]:
@@ -223,7 +149,7 @@ def env_value(raw: str) -> tuple[str, str]:
 
 
 def read_env(state: Deployment) -> dict[str, str]:
-    """Read the deployment environment file."""
+    """Read the values written in the deployment's .env, which a folder with compose.yaml may lack."""
     env = {}
     try:
         with (state.path / ".env").open(encoding="utf-8") as f:
@@ -232,9 +158,11 @@ def read_env(state: Deployment) -> dict[str, str]:
                     k, v = line.rstrip("\n").split("=", 1)
                     env[k.strip()] = env_value(v)[0]
     except FileNotFoundError:
-        raise CliError(
-            f"{state.path} is not a deployment (no .env): create it with `sandboxctl init {state.path} ...`"
-        ) from None
+        if not (state.path / "compose.yaml").is_file():
+            raise CliError(
+                f"{state.path} is not a deployment (no .env, no compose.yaml): create it with "
+                f"`sandboxctl init {state.path} ...`"
+            ) from None
     host_identity(env)
     return env
 
@@ -259,27 +187,27 @@ def edit_env(state: Deployment, values: dict[str, str]) -> None:
     write_file(path, "\n".join(lines) + "\n")
 
 
-def write_env(state: Deployment, settings: DeploymentSettings, limits: dict[str, str]) -> None:
-    """Render the deployment environment file."""
-    env = {**settings.environment(), **limits}
-    if (state.path / ".env").exists():
-        if "SANDBOX_ADMIN_KEYS" not in read_env(state):
-            env["SANDBOX_ADMIN_KEYS"] = "admin,admin-ui"
-        edit_env(state, env)
+def drop_env(state: Deployment, names: list[str]) -> None:
+    """Remove settings from the deployment environment file, so that the compose files' defaults apply.
+
+    Args:
+        state: The deployment.
+        names: The settings.
+    """
+    path = state.path / ".env"
+    if not path.is_file():
         return
-    write_file(
-        state.path / ".env",
-        "# Written by sandboxctl init: settings of this deployment (no secrets here).\n"
-        + "".join(f"{k}={v}\n" for k, v in env.items())
-        + "SANDBOX_ADMIN_KEYS=admin,admin-ui\n",
-    )
+    lines = path.read_text(encoding="utf-8").splitlines()
+    kept = [line for line in lines if line.partition("=")[0].strip() not in names or "=" not in line]
+    if kept != lines:
+        write_file(path, "\n".join(kept) + "\n")
 
 
 def read_accounts(state: Deployment) -> dict[str, str]:
     """Read the former account settings, secrets/accounts.env, for their move to the accounts folder."""
     vals = {}
     try:
-        with (state.path / "secrets" / "accounts.env").open(encoding="utf-8") as f:
+        with (data_path(state.path) / "secrets" / "accounts.env").open(encoding="utf-8") as f:
             for line in f:
                 if "=" in line and not line.lstrip().startswith("#"):
                     k, v = line.rstrip("\n").split("=", 1)
@@ -303,4 +231,5 @@ def rename_proxy_env(state: Deployment) -> None:
             contents = re.sub(rf"(?m)^[ \t]*{old}[ \t]*=[^\n]*\n?", "", contents)
         else:
             contents = re.sub(rf"(?m)^([ \t]*){old}([ \t]*=)", rf"\g<1>{new}\g<2>", contents)
-    write_file(path, contents)
+    if contents != path.read_text(encoding="utf-8"):
+        write_file(path, contents)

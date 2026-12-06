@@ -58,18 +58,17 @@ Review the sandbox’s audit record in its browser [admin](admin/README.md) at `
 The same as a Docker machine for agents, with its own commands ([sandbox/](sandbox/README.md)):
 
 ```
-curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/sandboxctl
-curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/setup.sh
-curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/deploy.sh
-python3 sandboxctl init ~/sandbox --local                  # this computer: Apple Silicon or x86_64; --cuda with an NVIDIA card
-bash setup.sh root@VPS                                    # prepare a VPS once (optional --env .env)
-bash deploy.sh agent@VPS      # first run creates .env; fill it on the VPS, then repeat
+git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
+docker compose -f compose.yaml -f compose.local.yaml up -d --build     # this computer, https://localhost
+bash ../scripts/setup.sh root@VPS                                    # prepare a VPS once (optional --env .env)
+bash ../scripts/deploy.sh agent@VPS      # first run creates ~/pcctl/sandbox/.env there; fill it, then repeat
 ```
 
 On a VPS, prepare the host as root once, then deploy as `agent` by default. The deployment’s `.env`
 sets `SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`, `SANDBOX_UID=10001`, `SANDBOX_GID=10001`. The IDs
 must match the containers’ `agent` account; pass the same settings to setup with `--env .env` for a custom
-account. See the [deployment guide](sandbox/docs/deploy/README.md).
+account. `sandboxctl` (a release file) creates and manages the same deployment in a folder of its own. See the
+[deployment guide](sandbox/docs/deploy/README.md).
 
 How its two default agents, Claude Code with Opus 5.5 and Codex with GPT-6.2 Sol, do on ten real jobs (time,
 cost, quality, and each job sped up): [benchmark/](benchmark/README.md).
@@ -122,7 +121,7 @@ What happens:
 
 1. `deploy.sh` (or `sandboxctl start`) starts only the six services above; no session exists yet. Each keeps its
    data in a named volume (`home`, `tasks`, `workers`, `postgres-data`, `letsencrypt`, `local_ca`) or in a folder
-   of the deployment (`records/`, `sessions/`, `secrets/`, `log/`): never in an anonymous volume.
+   of the deployment's `data/` (`records/`, `sessions/`, `secrets/`, `log/`): never in an anonymous volume.
 2. A client calls `https://SERVER_NAME/mcp` with its API key. The proxy checks the key and passes the request to
    the gateway, which gives the client a session (`Mcp-Session-Id`). A client that sends no session id shares one
    with the other requests of the same key and address. `initialize` and `tools/list` need no container.

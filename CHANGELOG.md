@@ -7,9 +7,16 @@ Added
 - Admin tables (Sessions, Stats sessions, Usage): every column has a filter listing its values with their row counts, searchable, as in spreadsheets; each column lists the values left by the others' filters.
 - Session replay: full screen keeps the timeline and the event list next to the video (button, `f`, double click).
 - Admin Settings → Accounts: choose how Claude Code and Codex log in (subscription, API key or none), their model and effort and the unattended mode, and log in to a subscription from the browser; `manage accounts show|set` does the same from a terminal.
+- `sandbox/compose.dev.yaml`: the checkout's pcctl, sandboxd and admin bundle mounted read-only in the services and, through the launcher's `SANDBOX_DEV_SOURCE`, in the containers of tasks and sessions.
+- `manage` is on the api image's `PATH`: `docker compose ... exec api manage key add laptop --type mcp`.
+- A one-shot `init` service (`bootstrap`, in the api image) creates what `data/` lacks before the other services start, and never overwrites; `sandboxctl init` runs the same code.
 
 Changed
 - The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
+- The sandbox runs from the repository with docker compose: `cd sandbox && docker compose -f compose.yaml -f compose.local.yaml up -d --build`, with no `.env` on your own computer (`compose.prod.yaml` on a public host). The compose files, `env.example` and the build contexts (`sandbox/docker/`) left `sandboxctl`'s templates; the runtime state moved to `data/`.
+- `.env` holds eight settings (`SANDBOX_USER`, `SANDBOX_GROUP`, `SANDBOX_UID`, `SANDBOX_GID`, `SERVER_NAME`, `CERTBOT_EMAIL`, `NGINX_STAGING`, `NGINX_USE_LOCAL_CA`); the others have their defaults in the compose files, listed commented in `env.example`. No `COMPOSE_FILE`: `sandboxctl` keeps the `-f` files in `data/compose-files`.
+- Breaking: `deploy.sh` clones the latest release into `~/pcctl` and runs `docker compose` in `~/pcctl/sandbox` (`--gpu`, `--ref TAG`); `--dir` names the clone. `setup.sh` also installs git.
+- `sandboxctl start` and `upgrade` move an older deployment to this layout once: its folders under `data/`, the compose files of the release (the former ones saved as `*.before-layout`, others kept and listed), `.env` reduced; nothing is deleted. They replace the former proxy, api, prices and accounts compose migrations.
 - The agents' accounts moved from `secrets/accounts.env` and the `CLAUDE_LOGIN`/`CODEX_LOGIN` lines of `.env` to the folder `accounts/`, read whenever a container is created (no restart); `start` and `upgrade` move them once and update `compose.yaml` (backup `compose.yaml.before-accounts`).
 - `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
 

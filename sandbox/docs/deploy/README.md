@@ -1,40 +1,49 @@
 # Deploying
 
 The proxy serves the browser admin at `https://<host>[:port]/admin/`. Sign in as `admin` with the
-initial password printed by init. **Settings → API keys** and **Settings → Users** in the sidebar create,
-disable and revoke program keys and users; the same operations exist as management commands.
-Program keys are not browser login credentials. The admin uses a signed, revocable session cookie;
-monitor downloads and media go through `/api/monitor/`. Recorded HTML opens in an isolated browser
-origin. The static bundle and API build context are refreshed on init, start and upgrade.
+initial password printed once by the `init` service (`docker compose ... logs init`) or by `sandboxctl init`.
+**Settings → API keys** and **Settings → Users** in the sidebar create, disable and revoke program keys and
+users; the same operations exist as management commands. Program keys are not browser login credentials. The
+admin uses a signed, revocable session cookie; monitor downloads and media go through `/api/monitor/`.
+Recorded HTML opens in an isolated browser origin.
 
 [Quick start](../../README.md) · [guides](../README.md)
 
 ```
 bash setup.sh root@VPS                 # prepare the VPS once (optional --env .env)
-bash deploy.sh agent@VPS             # writes ~/sandbox/.env and exits 1
-# On the VPS as agent: edit ~/sandbox/.env
-bash deploy.sh agent@VPS             # init, start, checks
+bash deploy.sh agent@VPS               # clones the latest release into ~/pcctl, writes ~/pcctl/sandbox/.env, exits 1
+# On the VPS as agent: fill SERVER_NAME and CERTBOT_EMAIL in ~/pcctl/sandbox/.env
+bash deploy.sh agent@VPS               # docker compose up, checks, the admin's commands
+bash deploy.sh agent@VPS --gpu         # the same with compose.gpu.yaml; run again later to update to a new release
 # Or on the VPS as agent: bash deploy.sh (same flow)
-sandboxctl init DIR                    # by hand: write .env, fill it, then run init DIR --start
+cd ~/pcctl/sandbox && docker compose -f compose.yaml -f compose.prod.yaml up -d --build    # by hand
+sandboxctl init DIR                    # a folder of its own: writes .env, fill it, then run init DIR --start
 sandboxctl init DIR --local            # this computer only, https://localhost
 ```
 
 Set `SERVER_NAME` to the public hostname and `CERTBOT_EMAIL` to your contact address.
-For an IP or private hostname without public DNS, set `NGINX_USE_LOCAL_CA=1` instead; clients must trust
-the local CA. `NGINX_STAGING=1` selects Let's Encrypt's staging server. All deployment settings are in
-`.env`; edit `SERVER_NAME` and run `sandboxctl start DIR` (or deploy again) to change the domain.
+For an IP or private hostname without public DNS, set `NGINX_USE_LOCAL_CA=1` as well; clients must trust
+the local CA. `NGINX_STAGING=1` selects Let's Encrypt's staging server. These four and the four account
+settings below are the whole `.env`; every other setting has its default in the compose files and is listed,
+commented, in [`env.example`](../../env.example): add a line to `.env` only to change one. Edit
+`SERVER_NAME` and run `sandboxctl start DIR` (or deploy again) to change the domain.
 
 A public domain needs: the name pointing to the host, ports 80 and 443 reachable (Let's Encrypt).
 The command-line options of `init` override `.env` when creating a deployment: `--cuda`, `--headless`, `--image`, `--name`, `--https-port`, `--bind`, `--claude`, `--codex` (`--help`).
 
-Download both scripts. Run [`setup.sh`](../../../scripts/setup.sh) as root once (Docker, user and group
-`agent` with UID/GID 10001, root's SSH keys, the firewall open to SSH, 80 and 443).
-Then run [`deploy.sh`](../../../scripts/deploy.sh) as `agent`, from your computer or on the VPS, to deploy
-in `/home/agent/sandbox`. The first run creates only `.env` and exits 1; fill it and deploy again.
-Neither script calls the other. Deploy refuses root and warns if the user's UID
-does not match `SANDBOX_UID`. The image's `agent` user and group have the same numeric IDs, so the host user owns the files
-the containers write. Run deploy again to start the sandbox and repeat the checks; it ends with a summary
-and exits 1 when a check failed.
+Download both scripts, or use them from a clone. Run [`setup.sh`](../../../scripts/setup.sh) as root once
+(Docker, git, user and group `agent` with UID/GID 10001, root's SSH keys, the firewall open to SSH, 80 and 443).
+Then run [`deploy.sh`](../../../scripts/deploy.sh) as `agent`, from your computer or on the VPS. It clones the
+latest release tag into `~/pcctl` (on later runs it fetches and checks out the newest tag; `--ref` chooses
+one), and runs the sandbox from `~/pcctl/sandbox` with `compose.yaml` and `compose.prod.yaml` (and
+`compose.gpu.yaml` with `--gpu`), recorded in `data/compose-files` for `sandboxctl`. The first run creates
+only `.env` and exits 1; fill it and deploy again. Neither script calls the other. Deploy refuses root, refuses
+a checkout with local changes and a project name already used by another folder (an older deployment in
+`~/sandbox`: upgrade it in place with `sandboxctl upgrade ~/sandbox`, or give the new one another
+`SANDBOX_NAME`), and warns if the user's UID does not match `SANDBOX_UID`. The image's `agent` user and group
+have the same numeric IDs, so the host user owns the files the containers write. It waits for the sandbox to be
+healthy, checks HTTPS and the containers, runs `sandboxctl test --quick`, prints the admin password (first run)
+and the `manage` commands, and ends with a summary; it exits 1 when a check failed.
 
 | Account setting in `.env` | Default | Meaning |
 |---|---|---|
@@ -54,58 +63,80 @@ Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 
 ## The folder
 
+The repository's `sandbox/` folder, or a folder written by `sandboxctl init`:
+
 | | |
 |---|---|
-| `compose.yaml`, `.env` | the services and their settings (no secrets) |
-| `prices.json`, `pricing/` | deployment-owned model price table and its mounted directory |
+| `compose.yaml`, `compose.local.yaml`, `compose.prod.yaml`, `compose.dev.yaml`, `compose.gpu*.yaml` | the services, and the override files that choose where they run |
+| `.env`, `env.example` | the deployment's eight settings (no secrets); every other setting with its default |
 | `docker/nginx/` | the pinned nginx-certbot image build context, base configuration, server template, routes and log rotation |
-| `log/nginx/`, `log/letsencrypt/` | reverse proxy and certificate logs |
-| `secrets/api_keys` | legacy initial API keys, in clear, mode 600 |
-| `docker/api/`, `docker/postgres/` | administration and PostgreSQL build contexts |
-| `secrets/postgres_password`, `secrets/api_secret`, `secrets/admin_password` | random file-mounted secrets, mode 600 |
-| `log/api/`, `log/postgres/` | rotated service logs |
+| `docker/api/`, `docker/postgres/` | administration and PostgreSQL build contexts; the api's sources come from `api/` |
+| `data/compose-files` | the `-f` files `sandboxctl` passes to `docker compose`, one per line (without it: `compose.yaml`, `compose.local.yaml`) |
+| `data/pricing/` | deployment-owned model price table |
+| `data/log/nginx/`, `data/log/letsencrypt/`, `data/log/api/`, `data/log/postgres/` | rotated service logs |
+| `data/secrets/api_keys` | legacy initial API keys, in clear, mode 644 inside `secrets/` (700) |
+| `data/secrets/postgres_password`, `data/secrets/api_secret`, `data/secrets/admin_password` | random file-mounted secrets, mode 644 inside `secrets/` (700) |
+| `data/nginx/keys/`, `data/secrets/gateway/` | the key files the proxy and the gateway read, written by the api |
 | `postgres-data` (volume) | users, keys, sessions and administrative audit |
-| `accounts/` | the agents' accounts: `settings.json` and one file per secret, folder 700, files 600 |
-| `secrets/control/token` | opens the launcher's account routes to the API only; mode 600, or 644 inside the 700 `secrets/` when `sandboxctl` runs as another user than the services |
-| `records/` | the monitor's copies: journal, program starts, usage, tokens, videos |
-| `sessions/` | one folder per MCP session |
-| `test-results/` | what `sandboxctl test` got |
-| `local-ca.pem` | `--local` only: the CA clients must trust (`connect` saves it) |
+| `data/accounts/` | the agents' accounts: `settings.json` and one file per secret, folder 700, files 600 |
+| `data/secrets/control/token` | opens the launcher's account routes to the API only; mode 600, or 644 inside the 700 `secrets/` when it was made by another user than the services |
+| `data/records/` | the monitor's copies: journal, program starts, usage, tokens, videos |
+| `data/sessions/` | one folder per MCP session |
+| `data/test-results/` | what `sandboxctl test` got |
+| `local-ca.pem` | local CA only: the CA clients must trust (`connect` saves it) |
 
-Configure `SANDBOX_IMAGE` for the image variant (including CUDA or headless), `COMPOSE_FILE` for
-the GPU override (`compose.yaml:compose.gpu.yaml`), `SANDBOX_NAME` for the project name,
-`BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT`, `SANDBOX_RESOLUTION` and `TZ`.
-The generated template describes every default. The agents' accounts are not in `.env`: change them in the
-admin (Settings → **Accounts**) or with `sandboxctl login` (see [Accounts](#accounts)).
+The one-shot `init` service (the api's image, as root, without network) runs `bootstrap` before every other
+service starts: it creates what `data/` lacks and never changes what exists, then gives what it made to
+`SANDBOX_UID:SANDBOX_GID`. `sandboxctl init` runs the same code. So a fresh checkout needs no step before
+`docker compose up`, and deleting a secret file makes `init` write a new one on the next start.
+
+Configure `SANDBOX_IMAGE` for the image variant (including CUDA or headless), `SANDBOX_NAME` for the project
+name, `BIND_ADDRESS` (`compose.prod.yaml` only; `compose.local.yaml` binds `127.0.0.1`), `HTTP_PORT`,
+`HTTPS_PORT`, `SANDBOX_RESOLUTION` and `TZ` in `.env` when their defaults do not suit. The GPU is chosen by
+adding `compose.gpu.yaml` or `compose.gpu-cdi.yaml` to the `-f` files. The agents' accounts are not in `.env`:
+change them in the admin (Settings → **Accounts**) or with `sandboxctl login` (see [Accounts](#accounts)).
+
+`compose.dev.yaml` mounts the checkout's `pcctl`, `sandboxd` and committed admin bundle read-only over the
+image's, and sets `SANDBOX_DEV_SOURCE=..` for the launcher, which mounts the same two folders into the
+containers of tasks and sessions (a relative path is taken from the Compose project's folder).
 
 Compose builds the reverse proxy from `docker/nginx/`; the image runs as the configured user and group (default `agent`, UID/GID 10001).
 The upstream image expands only `SERVER_NAME` in the server template and uses that name for certificate
 paths. The logs are rotated weekly and the certificate and local CA volumes persist across starts.
-On the first start or upgrade of an older deployment, the old proxy configuration is replaced, the three
-settings (`SANDBOX_DOMAIN`, `STAGING`, `USE_LOCAL_CA`) are renamed in place, and the certificate volumes
-are transferred to the configured IDs when mismatched. The old Compose file is saved as `compose.yaml.before-proxy`.
-For existing deployments using the generated proxy build context, start and upgrade update differing
-files and the proxy build block, saving originals with the suffix `.before-host-user`.
-The monitor's session file downloads need `tasks:/tasks` in its Compose service volumes; the home and
-worker home mounts stay read-only. For an existing deployment created before this mount was added,
-add it to the monitor service in `compose.yaml` before starting the upgraded image.
-The original certificate files are preserved; if their old folder was named for the Compose project
-rather than the host, the proxy needs to issue a certificate in the new host-named folder.
 
-Newer images: `sandboxctl upgrade DIR`. When starting a deployment with the new image, `sandboxctl start`
-and `upgrade` check the owners of persistent volumes and existing output directories, migrate mismatched
-trees from the old UID/GID 1000 (or another owner) to the configured IDs, and update the runtime tmpfs
-and launcher environment in Compose.
-When the identity changes, the old services and worker containers are stopped before changing ownership.
-Worker homes keep their data. Start refuses IDs that do not match the selected image.
-Delete everything: `sandboxctl remove DIR`; when the invoking user cannot remove the output files, the
-deployment image removes them as root before the directory is deleted.
+### An older deployment
+
+`sandboxctl start DIR` and `sandboxctl upgrade DIR` move a folder written by an older `sandboxctl init` to this
+layout, once, and never delete data:
+
+1. the proxy's former settings in `.env` (`SANDBOX_DOMAIN`, `STAGING`, `USE_LOCAL_CA`) are renamed;
+2. `compose.yaml`, the GPU file, every other compose file the deployment ran with (`COMPOSE_FILE`, else
+   `compose.override.yaml`) and any `compose*.yaml` the release replaces are saved with the suffix `.before-layout`;
+3. `secrets/`, `nginx/`, `pricing/`, `accounts/`, `records/`, `sessions/`, `log/` and `test-results/` move
+   under `data/` (renames: nothing is copied; it stops before moving anything when `data/` already holds one
+   of them, or when a folder cannot be moved); the `prices.json` link goes;
+4. the other compose files are kept, under `compose.custom-<name>.yaml` when the release has a file of that
+   name, with their `./secrets`-style paths turned into `./data/...`;
+5. the release's compose files, `env.example`, `docker/` and `api/` are written (stale files of `docker/` and
+   `api/` go);
+6. `data/compose-files` lists `compose.yaml`, `compose.local.yaml` when `BIND_ADDRESS` was a loopback address
+   (else `compose.prod.yaml`), the GPU file the deployment used, then the kept files;
+7. `.env` keeps the eight settings, the lines whose value differs from the compose files' defaults, and the
+   comments above them; `COMPOSE_FILE` goes; `data/` is added to `.gitignore`;
+8. a former `secrets/accounts.env` becomes `data/accounts/`, as below.
+
+When starting a deployment with a new image, `sandboxctl start` and `upgrade` also check the owners of
+persistent volumes and existing output directories, and migrate mismatched trees from the old UID/GID 1000
+(or another owner) to the configured IDs. When the identity changes, the old services and worker containers
+are stopped before changing ownership. Worker homes keep their data. Start refuses IDs that do not match the
+selected image. Delete everything: `sandboxctl remove DIR` (of the repository's `sandbox/`, only `data/`);
+when the invoking user cannot remove the output files, the deployment image removes them as root first.
 After an abrupt shutdown, `sandboxctl start DIR` also remakes a local-CA certificate the proxy can no longer
 load.
 
 ## Model prices
 
-The deployment owns `DIR/pricing/prices.json`, initialized from the image's default table. In the admin,
+The deployment owns `DIR/data/pricing/prices.json`, initialized from the image's default table. In the admin,
 open Settings → **Prices** and click **Update prices** to refresh the estimated API rates from LiteLLM.
 The same update can be run from a terminal against the running deployment:
 
@@ -121,10 +152,8 @@ survive; models present in the list take its published prices. Rates are USD per
 estimates, not subscription charges. The monitor sees the atomic update without a restart and recomputes
 completed usage records in batches.
 
-On an existing deployment, `start` or `upgrade` installs the missing table and directory mounts (read-only in the monitor, read-write in the API), preserving
-existing prices and saving the original Compose file as `compose.yaml.before-prices` when changed.
-`DIR/prices.json` links to `DIR/pricing/prices.json`; mounting the containing directory rather than the
-file itself ensures the monitor sees atomic replacements. Upgrades never replace deployment prices. The Prices page displays the recomputation progress until all sessions use the current rates.
+The `pricing/` folder is mounted read-only in the monitor and read-write in the API; mounting the folder
+rather than the file itself ensures the monitor sees atomic replacements. Upgrades never replace deployment prices. The Prices page displays the recomputation progress until all sessions use the current rates.
 
 ## Accounts
 
@@ -140,11 +169,11 @@ The same from a terminal:
 sandboxctl login DIR                  # shows the accounts, asks which to set up again (one or both)
 sandboxctl login DIR codex --method api-key
 sandboxctl login DIR --status
-docker compose exec api manage accounts show
-printf %s "$KEY" | docker compose exec -T api manage accounts set --agent claude --login api-key --secret anthropic_api_key=-
+docker compose -f compose.yaml -f compose.prod.yaml exec api manage accounts show
+printf %s "$KEY" | docker compose -f compose.yaml -f compose.prod.yaml exec -T api manage accounts set --agent claude --login api-key --secret anthropic_api_key=-
 ```
 
-Everything is written to `DIR/accounts/`:
+Everything is written to `DIR/data/accounts/`:
 
 | In `accounts/` | |
 |---|---|
@@ -159,9 +188,8 @@ it: new tasks and sessions; containers already running keep the environment they
 subscription login made in the browser is stored in the sandbox's home and copied to new workers as before.
 
 On the first `start` or `upgrade` of an older deployment, `secrets/accounts.env` and the `CLAUDE_LOGIN` and
-`CODEX_LOGIN` lines of `.env` are moved to `accounts/`, the old file is kept as
-`secrets/accounts.env.migrated`, `compose.yaml` gets the new mounts (the original is saved as
-`compose.yaml.before-accounts`) and `secrets/control/token` is created.
+`CODEX_LOGIN` lines of `.env` are moved to `data/accounts/` and the old file is kept as
+`data/secrets/accounts.env.migrated`.
 
 The agents inside can read the login they use: give a sandbox an account you accept to lend them.
 
@@ -173,11 +201,11 @@ sandboxctl admin DIR password --reset
 sandboxctl key DIR add laptop [--rotate]
 sandboxctl key DIR list [--show]
 sandboxctl key DIR revoke laptop
-docker compose exec api docker-entrypoint.sh manage user add NAME
-docker compose exec api docker-entrypoint.sh manage key add NAME --type api --ip 203.0.113.7
+docker compose -f compose.yaml -f compose.prod.yaml exec api manage user add NAME
+docker compose -f compose.yaml -f compose.prod.yaml exec api manage key add NAME --type api --ip 203.0.113.7
 ```
 
-The `manage` commands are listed in the [api's README](../../api/README.md#management-commands).
+`manage` is on the api image's `PATH`; the commands are listed in the [api's README](../../api/README.md#management-commands).
 
 The secret files mounted into the api and postgres are mode 644 inside `secrets/` (mode 700), so the
 containers' account reads them while other host users cannot reach them. PostgreSQL 18 uses SCRAM-SHA-256 and is never published outside the Compose network. The API runs
@@ -197,9 +225,8 @@ the legacy file operations remain available, but after database bootstrap the da
 API starts again. Use the running service for permanent key changes. `SANDBOX_API_KEY` can select the
 initial key before init; later use `sandboxctl key DIR sync` while the API is running.
 
-Existing deployments: `sandboxctl upgrade DIR` or `sandboxctl start DIR` installs missing contexts,
-services, secrets and log directories, keeping the old Compose file as `compose.yaml.before-api`.
-No existing database or secret is reset by upgrade. The API's OpenAPI documentation is available at
+The `init` service and `sandboxctl start` create missing secrets and log directories; no existing database
+or secret is reset by an upgrade. The API's OpenAPI documentation is available at
 `/api/docs` to signed-in administrators.
 
 ### Admin permissions

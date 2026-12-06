@@ -5,3 +5,6 @@ dist/
 .ruff_cache/
 build/
 *.egg-info/
+sandbox/data/
+sandbox/.env
+sandbox/local-ca*.pem

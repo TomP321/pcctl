@@ -1,0 +1,20 @@
+# Development from the checkout: its code, read-only, over the image's, in the services and in the containers
+# the launcher makes (SANDBOX_DEV_SOURCE, relative to this folder); the admin bundle that `make admin` writes.
+services:
+  sandbox:
+    volumes:
+      - ../pcctl:/opt/pcctl/pcctl:ro
+      - ./image/lib/sandboxd:/opt/sandbox/lib/sandboxd:ro
+  monitor:
+    volumes:
+      - ../pcctl:/opt/pcctl/pcctl:ro
+      - ./image/lib/sandboxd:/opt/sandbox/lib/sandboxd:ro
+  launcher:
+    environment:
+      SANDBOX_DEV_SOURCE: ..
+    volumes:
+      - ../pcctl:/opt/pcctl/pcctl:ro
+      - ./image/lib/sandboxd:/opt/sandbox/lib/sandboxd:ro
+  proxy:
+    volumes:
+      - ./docker/nginx/admin:/usr/share/nginx/admin:ro

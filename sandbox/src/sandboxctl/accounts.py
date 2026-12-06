@@ -8,12 +8,13 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .account_folder import change_accounts, stored_login
-from .account_migration import migrate_accounts
-from .api import backend_on_path
+from .bundle import backend_on_path
 from .common import CliError, ask, ask_text, interactive, out
+from .compose_files import deployment_settings
 from .configuration import Configuration, host_identity
-from .deployment import Deployment, deployment_from_dir, read_env
+from .deployment import Deployment, deployment_from_dir
 from .engine import compose
+from .layout_migration import migrate_layout
 from .lifecycle import show_status, start
 from .options import LoginOptions
 
@@ -170,7 +171,7 @@ def choose_login(
             out("  Codex logs in once the sandbox has started: a link and a one-time code for your browser.")
         pending = "codex"
     change = AccountChange(agents={agent: AgentChange(login=login, secrets=secrets)})
-    change_accounts(deployment.path, host_identity(read_env(deployment)), change)
+    change_accounts(deployment.path, host_identity(deployment_settings(deployment)), change)
     return pending
 
 
@@ -233,13 +234,13 @@ def cmd_login(configuration: Configuration, args: LoginOptions) -> int:
     """Dispatch the account login command."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    read_env(deployment)
+    deployment_settings(deployment)
     if args.status:
         show_status(configuration, d)
         return 0
     if not args.method and not interactive():
         raise CliError("give --method subscription|api-key|none (or run it in a terminal to be asked)")
-    migrated = migrate_accounts(d)
+    migrated = migrate_layout(d)
     if args.agent:
         agents = [args.agent]
     elif args.method:

@@ -14,6 +14,7 @@ Functions call the injected Docker client and the persistent record helpers.
 - `docker`: Docker HTTP transport and request protocol, and the attached exec stream (hijack).
 - `models`: typed container listing.
 - `containers`: container, exec and network operations.
+- `project`: the Compose project's main container, and the read-only mounts of `SANDBOX_DEV_SOURCE`.
 - `logins`: prepare homes and synchronize renewed credentials.
 - `account_logins`: account status and subscription logins run in the sandbox container for the backend.
 - `login_output`: plain text, link and device code from a login's terminal output.
@@ -48,6 +49,7 @@ Let `project` be the configured project name.
 | `SANDBOX_WORKER_RUNTIME`, `SANDBOX_WORKER_GPU` | empty | Optional runtime and GPU request. |
 | `SANDBOX_WORKER_START_S` | `180` | Readiness deadline. |
 | `SANDBOX_MAIN_SERVICE` | `sandbox` | Main Compose service. |
+| `SANDBOX_DEV_SOURCE` | empty | A checkout whose `pcctl` and `sandbox/image/lib/sandboxd` are mounted read-only over the image's in every new container; a relative path is taken from the Compose project's folder (the main container's `com.docker.compose.project.working_dir`). Set by `compose.dev.yaml`. |
 
 The worker environment forwards only configured entries from `PASS_ENV` in `configuration.py`:
 account credentials, unattended mode, agent model/effort and watch settings (see [image settings](../README.md#settings)),

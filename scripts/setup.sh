@@ -42,7 +42,7 @@ packages() {
     sec "Packages"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -q >/dev/null
-    apt-get install -y -q ca-certificates curl python3 ufw >/dev/null
+    apt-get install -y -q ca-certificates curl git python3 ufw >/dev/null
     ok "ca-certificates curl python3 ufw"
     if ! command -v docker >/dev/null; then
         inf "installing Docker from get.docker.com (log: /var/log/sandbox-setup-docker.log)"
@@ -201,8 +201,8 @@ main() {
     firewall
     printf "\n%sReady.%s Deploy as %s from your computer:\n" "$B$GRN" "$R" "$USER_NAME"
     printf "  bash deploy.sh %s@VPS\n" "$USER_NAME"
-    printf "Fill ~/sandbox/.env on the VPS (including the four SANDBOX account settings if customized) and run deploy.sh again.\n"
-    printf "Or on the VPS:\n  su - %s\n  bash deploy.sh\n  # fill ~/sandbox/.env\n  bash deploy.sh\n" "$USER_NAME"
+    printf "Fill ~/pcctl/sandbox/.env on the VPS (including the four SANDBOX account settings if customized) and run deploy.sh again.\n"
+    printf "Or on the VPS:\n  su - %s\n  bash deploy.sh\n  # fill ~/pcctl/sandbox/.env\n  bash deploy.sh\n" "$USER_NAME"
 }
 
 main "$@"

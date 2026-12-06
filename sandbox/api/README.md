@@ -28,6 +28,8 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `account_updates.py`: the accounts as the admin shows them, and a change with its audit row.
 - `launcher_control.py`: calls to the launcher's account routes with the control token.
 - `manage.py`: the owner's commands for users, keys, accounts and prices (below), on the same functions as the admin.
+- `bootstrap.py`: the `init` service's role and `sandboxctl init`'s: create what a deployment's `data/` lacks (secrets, tokens, the first API key and its three key files, `restrictions.conf`, the price table, the default accounts), never overwriting, and give it to `SANDBOX_UID:SANDBOX_GID` when run as root. Standard library and Python 3.9 syntax, like `agent_accounts/`, because the zipapp imports it.
+- `key_files.py`: the first API key and the three files of the keys (`secrets/api_keys` in clear, `nginx/keys/api_keys.map`, the gateway's digests), shared by the bootstrap and `sandboxctl key`; standard library.
 - `migrations/`: Alembic environment; revisions `initial` and `key_type` (the scopes list becomes the `type` enum).
 
 ## Settings and storage
@@ -106,7 +108,7 @@ revocable from the admin or the management commands.
 
 ## Management commands
 
-Run inside the api container: `docker compose exec api docker-entrypoint.sh manage ...`. Without
+Run inside the api container, where `manage` is on the `PATH`: `docker compose -f compose.yaml -f compose.local.yaml exec api manage ...` (`compose.prod.yaml` on a public host). Without
 `--password-stdin` a password is generated and printed once. `sandboxctl key DIR ...` and
 `sandboxctl admin DIR password` call these when the api runs.
 

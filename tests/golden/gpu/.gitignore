@@ -1,8 +1,2 @@
-secrets/
-accounts/
-nginx/keys/
+data/
 local-ca*.pem
-records/
-sessions/
-test-results/
-log/

@@ -10,6 +10,7 @@ from ..common import Document, size
 from .context import Launcher, say
 from .docker import DockerError
 from .models import Worker
+from .project import dev_mounts, main_container
 
 HOME_IN = "/home/agent"
 
@@ -49,30 +50,6 @@ def name_of(state: Launcher, wid: str) -> str:
 def session_network(state: Launcher, wid: str) -> str:
     """Return the session network name."""
     return f"{state.config.project}_s-{wid[2:].replace('-', '')[:12]}"
-
-
-def main_container(state: Launcher) -> str | None:
-    """Find the main sandbox container."""
-    from urllib.parse import quote
-
-    found = cast(
-        list[Document] | None,
-        state.docker(
-            "GET",
-            "/containers/json?filters="
-            + quote(
-                json.dumps(
-                    {
-                        "label": [
-                            f"com.docker.compose.project={state.config.project}",
-                            f"com.docker.compose.service={state.config.main_service}",
-                        ]
-                    }
-                )
-            ),
-        ),
-    )
-    return found[0]["Id"] if found else None
 
 
 def inspect(state: Launcher, tid: str) -> Document | None:
@@ -154,6 +131,7 @@ def create(state: Launcher, tid: str, key: str | None = None) -> None:
             }
         )
         health = ["CMD-SHELL", f"test -S {runtime}/pcctl/daemon.sock"]
+    mounts += dev_mounts(state)
     host: Document = {
         "Mounts": mounts,
         "Tmpfs": {runtime: f"uid={state.config.uid},gid={state.config.gid},mode=0700", "/tmp": "mode=1777"},

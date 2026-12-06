@@ -13,16 +13,17 @@
 
 ## What it is
 
-Six services, three of them from the same image:
+Six services, three of them from the same image, and `init`, which runs once before them:
 
 | Service | What it does | Source |
 |---|---|---|
 | `sandbox` | GNOME desktop without a screen, pcctl, Claude Code, Codex, Blender, FreeCAD, Firefox, LibreOffice, conda; the MCP gateway | [`sandbox-session`](../image/lib/sandboxd/session/service.py), [`gateway/`](../../pcctl/gateway/README.md) |
 | `launcher` | starts one container per MCP session and per task; the only one that talks to Docker | [`sandbox-launcher`](../image/lib/sandboxd/launcher/service.py) |
 | `monitor` | copies journal, program starts, usage, tokens and video where agents cannot reach | [`sandbox-monitor`](../image/lib/sandboxd/monitor/service.py) |
-| `proxy` | nginx-certbot: TLS (Let's Encrypt or a local CA), API-key check, the admin's pages | [`nginx.conf.template`](../src/sandboxctl/templates/nginx/nginx.conf.template) |
+| `proxy` | nginx-certbot: TLS (Let's Encrypt or a local CA), API-key check, the admin's pages | [`nginx.conf.template`](../docker/nginx/nginx.conf.template) |
 | `api` | FastAPI: admin login with username and password, users and API keys (type `mcp` or `api`), `/api/v1` | [`sandbox/api/`](../api/README.md) |
-| `postgres` | PostgreSQL of the api: users, keys, audit; volume `postgres-data`, no published port | [`postgres/Dockerfile`](../src/sandboxctl/templates/postgres/Dockerfile) |
+| `postgres` | PostgreSQL of the api: users, keys, audit; volume `postgres-data`, no published port | [`postgres/Dockerfile`](../docker/postgres/Dockerfile) |
+| `init` | the api's image, once per `up`: creates what `data/` lacks (secrets, tokens, the first API key, prices, accounts), never overwrites | [`bootstrap.py`](../api/sandboxapi/bootstrap.py) |
 
 ```
 client ── HTTPS, API key ──► proxy ──► gateway (sandbox) ──► launcher ──► a container per session / per task

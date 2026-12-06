@@ -7,41 +7,35 @@ import shlex
 import time
 from pathlib import Path
 
-from .account_migration import migrate_accounts
-from .api import migrate_api
+from .bundle import write_bundle
 from .common import CliError, ask, interactive, out
+from .compose_files import command_line, deployment_settings, differs, file_defaults, known_defaults, listed_files
 from .configuration import Configuration, host_identity
 from .connect import base_url
-from .deployment import deployment_from_dir, edit_env, read_env
+from .deployment import Deployment, deployment_from_dir, drop_env, edit_env
 from .engine import compose, discover_engine, engine_call, engine_capture
 from .images import IMAGE_TAG, PUBLIC_IMAGE, PUBLIC_REPO, pick_image
+from .layout_migration import migrate_layout
 from .options import DirectoryOptions, LogsOptions, RemoveOptions, UpgradeOptions
 from .ownership import check_ownership, migrate_ownership, migrate_proxy_ownership, remove_directory
-from .price_deployment import migrate_prices
-from .proxy import PROXY_SERVICE, migrate_proxy
 
 
 def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
     """Start a deployment and wait for readiness."""
     out("Starting the sandbox (the first time the image is downloaded: a few minutes)...")
-    identity = host_identity(read_env(deployment_from_dir(str(d))))
     if not (d / "compose.yaml").is_file():
         raise CliError(f"{d} is not initialized: run sandboxctl init {d}")
-    migrate_proxy(configuration, d)
-    migrate_api(d)
-    migrate_prices(d)
-    migrate_accounts(d)
+    migrate_layout(d)
+    write_bundle(d)
+    identity = host_identity(deployment_settings(deployment_from_dir(str(d))))
     plan = check_ownership(configuration, d)
-    if plan.runtime is not None or any(
-        path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")
-    ):
+    if any(path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")):
         stop_old_identity(configuration, d)
     migrate_ownership(plan, configuration, d)
-    if PROXY_SERVICE.search((d / "compose.yaml").read_text(encoding="utf-8")):
-        migrate_proxy_ownership(configuration, d, identity)
+    migrate_proxy_ownership(configuration, d, identity)
     if compose(configuration, d, "up", "-d", interactive_io=True) != 0:
         raise CliError(
-            f"docker compose up failed; see above. Retry with: cd {shlex.quote(str(d))} && docker compose up -d"
+            f"docker compose up failed; see above. Retry with: cd {shlex.quote(str(d))} && {command_line(d)} up -d"
         )
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -87,7 +81,7 @@ def repair_proxy_certificate(configuration: Configuration, d: Path) -> None:
     name = broken_certificate(configuration, d)
     if name is None:
         return
-    env = read_env(deployment_from_dir(str(d)))
+    env = deployment_settings(deployment_from_dir(str(d)))
     if env.get("NGINX_USE_LOCAL_CA") != "1":
         out(
             f"The proxy cannot load its certificate {name} (key and certificate do not match): "
@@ -132,7 +126,7 @@ def stop_old_identity(configuration: Configuration, d: Path) -> None:
     stopped = compose(configuration, d, "stop", "sandbox", "monitor", "launcher")
     if stopped.returncode != 0:
         raise CliError(f"cannot stop the old sandbox in {d}: {stopped.stderr.strip()}")
-    workers = worker_containers(configuration, read_env(deployment_from_dir(str(d))))
+    workers = worker_containers(configuration, deployment_settings(deployment_from_dir(str(d))))
     if workers and engine_capture(discover_engine(configuration), "rm", "-f", *workers).returncode != 0:
         raise CliError(f"cannot stop workers using the old identity in {d}")
 
@@ -144,9 +138,9 @@ def cmd_start(configuration: Configuration, args: DirectoryOptions) -> int:
     if not start(configuration, d):
         return 1
     out(
-        f"Reach it at {base_url(read_env(deployment))}/mcp   (key: sandboxctl key {shlex.quote(args.dir)} list --show;   "
-        f"check it: sandboxctl test {shlex.quote(args.dir)})\n"
-        f"Admin: {base_url(read_env(deployment))}/admin/"
+        f"Reach it at {base_url(deployment_settings(deployment))}/mcp   (key: sandboxctl key {shlex.quote(args.dir)} "
+        f"list --show;   check it: sandboxctl test {shlex.quote(args.dir)})\n"
+        f"Admin: {base_url(deployment_settings(deployment))}/admin/"
     )
     return 0
 
@@ -155,7 +149,7 @@ def cmd_stop(configuration: Configuration, args: DirectoryOptions) -> int:
     """Stop the deployment."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    env = read_env(deployment)
+    env = deployment_settings(deployment)
     workers = worker_containers(configuration, env)
     if workers:
         out(f"Stopping {len(workers)} container(s) of tasks and sessions...")
@@ -182,7 +176,8 @@ def cmd_upgrade(configuration: Configuration, args: UpgradeOptions) -> int:
     """Upgrade the deployment image."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    env = read_env(deployment)
+    migrated = migrate_layout(d)
+    env = deployment_settings(deployment)
     old = env.get("SANDBOX_IMAGE", "")
     tag = old.rpartition(":")[2]
     m = IMAGE_TAG.fullmatch(tag)
@@ -196,24 +191,38 @@ def cmd_upgrade(configuration: Configuration, args: UpgradeOptions) -> int:
     pinned = IMAGE_TAG.fullmatch(new.rpartition(":")[2])
     if new == old and pinned and pinned.group("version"):
         out(f"Already on {old}.")
-        if migrate_proxy(configuration, d) | migrate_api(d) | migrate_prices(d) | migrate_accounts(d):
+        if migrated | write_bundle(d):
             return 0 if start(configuration, d) else 1
         return 0
     out(f"{old} -> {new}")
     if engine_call(discover_engine(configuration), "pull", new) != 0:
         raise CliError(f"could not pull {new}")
-    edit_env(deployment, {"SANDBOX_IMAGE": new})
+    set_image(deployment, new)
     workers = worker_containers(configuration, env)
     if workers:
         engine_capture(discover_engine(configuration), "rm", "-f", *workers)
     return 0 if start(configuration, d) else 1
 
 
+def set_image(deployment: Deployment, image: str) -> None:
+    """Write SANDBOX_IMAGE in .env, or remove it when the compose files give that image by default.
+
+    Args:
+        deployment: The deployment.
+        image: The image to run.
+    """
+    defaults = file_defaults(deployment.path, listed_files(deployment.path))
+    if differs("SANDBOX_IMAGE", image, defaults, known_defaults(deployment.path)):
+        edit_env(deployment, {"SANDBOX_IMAGE": image})
+    else:
+        drop_env(deployment, ["SANDBOX_IMAGE"])
+
+
 def cmd_remove(configuration: Configuration, args: RemoveOptions) -> int:
     """Remove the deployment and its volumes."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    env = read_env(deployment)
+    env = deployment_settings(deployment)
     name = env.get("SANDBOX_NAME", "sandbox")
     if not args.yes:
         if not interactive():
@@ -234,9 +243,7 @@ def cmd_remove(configuration: Configuration, args: RemoveOptions) -> int:
     ).stdout.split()
     if nets:
         engine_capture(discover_engine(configuration), "network", "rm", *nets)
-    images = [f"{name}-nginx"]
-    if (d / "docker/api/Dockerfile").exists():
-        images.extend((f"{name}-api", f"{name}-postgres"))
+    images = [f"{name}-nginx", f"{name}-api", f"{name}-postgres"]
     engine_capture(discover_engine(configuration), "image", "rm", *images)
     remove_directory(configuration, d, env.get("SANDBOX_IMAGE", ""))
     out(f"Sandbox '{name}' removed: containers, volumes and {d}.")
@@ -247,7 +254,7 @@ def cmd_logs(configuration: Configuration, args: LogsOptions) -> int:
     """Display deployment service logs."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    read_env(deployment)
+    deployment_settings(deployment)
     return compose(
         configuration,
         d,
@@ -264,7 +271,7 @@ def cmd_status(configuration: Configuration, args: DirectoryOptions) -> int:
     """Display deployment status."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    env = read_env(deployment)
+    env = deployment_settings(deployment)
     out(
         f"Sandbox {env.get('SANDBOX_NAME', 'sandbox')} in {d}\n  image {env.get('SANDBOX_IMAGE', '?')}\n  address {base_url(env)}/mcp"
     )

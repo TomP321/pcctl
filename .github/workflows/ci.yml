@@ -34,7 +34,7 @@ jobs:
             python3 /dist/sandboxctl init /tmp/sbx --domain example.org --email a@example.org --claude none --codex none --no-start
           '
 
-  # The admin's sources pass their checks and build exactly into the bundle committed under the templates.
+  # The admin's sources pass their checks and build exactly into the bundle committed in sandbox/docker/nginx.
   admin:
     name: admin
     runs-on: ubuntu-24.04
@@ -48,7 +48,7 @@ jobs:
       - run: cd admin && npm ci --no-audit --no-fund
       - run: make admin
       - name: The committed bundle matches the sources
-        run: git diff --exit-code --stat -- sandbox/src/sandboxctl/templates/nginx/admin && test -z "$(git status --porcelain -- sandbox/src/sandboxctl/templates/nginx/admin)"
+        run: git diff --exit-code --stat -- sandbox/docker/nginx/admin && test -z "$(git status --porcelain -- sandbox/docker/nginx/admin)"
 
   # The published images, started and checked from outside the way a client sees them, on both architectures.
   sandbox:

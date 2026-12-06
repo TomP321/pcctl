@@ -1,36 +1,69 @@
 # Agent sandbox
 
-The browser admin at `https://<host>[:port]/admin/` reviews sessions, recordings and usage after
-username/password login. Administrators can delete inactive sessions and manage program keys. Media and
-downloads use the secure backend session cookie through `/api/monitor/`.
-
 [![CI](https://github.com/TomP321/pcctl/actions/workflows/ci.yml/badge.svg)](https://github.com/TomP321/pcctl/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/TomP321/pcctl)](https://github.com/TomP321/pcctl/releases/latest) [![Docker pulls](https://img.shields.io/docker/pulls/tomp32/agent-sandbox)](https://hub.docker.com/r/tomp32/agent-sandbox) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
 A Docker machine where Claude Code and Codex work freely and everything they do is recorded outside their reach.
-Needs Docker and Python 3.
+It runs from this folder of the repository with Docker Compose; no `.env` is needed on your own computer.
+
+```
+git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
+
+# this computer, https://localhost with a local CA
+docker compose -f compose.yaml -f compose.local.yaml up -d --build
+# development: the checkout's pcctl, sandboxd and admin bundle in the containers
+docker compose -f compose.yaml -f compose.local.yaml -f compose.dev.yaml up -d --build
+# a VPS, from your computer: prepare it once as root, then deploy (fill pcctl/sandbox/.env when asked, run again)
+bash ../scripts/setup.sh root@VPS
+bash ../scripts/deploy.sh agent@VPS
+```
+
+Then, with the same `-f` files (on a VPS: `-f compose.yaml -f compose.prod.yaml`):
+
+```
+docker compose -f compose.yaml -f compose.local.yaml logs init          # the admin password and the first API key, once
+docker compose -f compose.yaml -f compose.local.yaml exec api manage user add NAME
+docker compose -f compose.yaml -f compose.local.yaml exec api manage key add laptop --type mcp
+docker compose -f compose.yaml -f compose.local.yaml exec api manage key add ci --type api
+docker compose -f compose.yaml -f compose.local.yaml exec api manage accounts set --agent claude --login subscription
+docker compose -f compose.yaml -f compose.local.yaml cp proxy:/etc/local_ca/caCert.pem data/local-ca.pem   # local CA, for the clients
+docker compose -f compose.yaml -f compose.local.yaml down              # stop (data/ and the volumes are kept)
+```
+
+The admin is at `https://localhost/admin/` (user `admin`); the agents' accounts are set in its Settings >
+Accounts or with `manage accounts set`. Add `-f compose.gpu.yaml` (NVIDIA runtime) or `-f compose.gpu-cdi.yaml`
+(CDI) for the host's NVIDIA card. Everything the sandbox keeps on the host is in `data/`.
+
+| File | |
+|---|---|
+| [`compose.yaml`](compose.yaml) | the services; never used alone |
+| [`compose.local.yaml`](compose.local.yaml) | this computer: `127.0.0.1`, `localhost`, a local CA |
+| [`compose.prod.yaml`](compose.prod.yaml) | a public host: `SERVER_NAME` and `CERTBOT_EMAIL` from `.env`, Let's Encrypt |
+| [`compose.dev.yaml`](compose.dev.yaml) | the checkout's code mounted read-only, also in the containers of tasks and sessions |
+| [`compose.gpu.yaml`](compose.gpu.yaml), [`compose.gpu-cdi.yaml`](compose.gpu-cdi.yaml) | the NVIDIA card |
+| [`env.example`](env.example) | the settings: the eight a deployment's `.env` holds, the others commented with their defaults |
+| [`docker/`](docker/nginx/README.md) | build contexts of the proxy, the api (sources from [`api/`](api/README.md)) and PostgreSQL |
+
+`sandboxctl` manages the same deployment, here or in a folder of its own. It needs Python 3:
 
 ```
 curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/sandboxctl
-curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/setup.sh     # only for a VPS
-curl -fsSLO https://github.com/TomP321/pcctl/releases/latest/download/deploy.sh     # only for a VPS
 ```
 
-For a VPS, run `bash setup.sh root@VPS` once (optionally `--env .env`), then `bash deploy.sh agent@VPS`.
-The deployment’s `.env` sets `SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`, `SANDBOX_UID=10001`,
-`SANDBOX_GID=10001` by default. The IDs match the image’s `agent` account, so the host user can manage
-files written by the containers. Custom IDs require an image built with those `AGENT_UID` and `AGENT_GID`.
-Local desktop installations can continue to use their own user.
-
-Create it, in the version for your machine ([details](docs/machines/README.md)):
+Create a deployment folder, in the version for your machine ([details](docs/machines/README.md)):
 
 | Machine | Command |
 |---|---|
 | MacBook with Apple Silicon | `python3 sandboxctl init ~/sandbox --local` |
 | x86_64 | `python3 sandboxctl init ~/sandbox --local` |
 | x86_64 with an NVIDIA card (CUDA) | `python3 sandboxctl init ~/sandbox --local --cuda` |
-| VPS without a graphics card | `bash deploy.sh agent@VPS` (fill `~/sandbox/.env` after first run, then repeat; [deploy.sh](../scripts/deploy.sh)) |
+| VPS without a graphics card | `bash deploy.sh agent@VPS` (fill `~/pcctl/sandbox/.env` after the first run, then repeat; [deploy.sh](../scripts/deploy.sh)) |
 
-Add `--headless` to the local init commands, or select the headless `SANDBOX_IMAGE` in the VPS deployment’s `.env`, for the version without the desktop. Then:
+`init` writes the same compose files, `env.example` and `docker/` into the folder; the list of `-f` files it
+chose is in `data/compose-files`. Add `--headless` to the local init commands, or set the headless
+`SANDBOX_IMAGE` in `.env`, for the version without the desktop. The deployment's `.env` sets
+`SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`, `SANDBOX_UID=10001`, `SANDBOX_GID=10001` by default: the IDs of
+the image's `agent` account, so the host user can manage the files the containers write. Custom IDs require an
+image built with those `AGENT_UID` and `AGENT_GID`. Then (`.` in place of `~/sandbox` for this folder):
 
 ```
 python3 sandboxctl stop ~/sandbox               # switch off (data is kept)
@@ -38,7 +71,7 @@ python3 sandboxctl start ~/sandbox              # switch on
 python3 sandboxctl status ~/sandbox
 python3 sandboxctl logs ~/sandbox               # what the containers say
 python3 sandboxctl upgrade ~/sandbox            # move it to this sandboxctl's release (data is kept)
-python3 sandboxctl remove ~/sandbox             # delete it for good
+python3 sandboxctl remove ~/sandbox             # delete it for good (of this folder, only data/)
 
 python3 sandboxctl key ~/sandbox list --show    # the sandbox's API key
 python3 sandboxctl connect ~/sandbox --show     # where that key goes: the lines for Claude Code, Codex, Claude Desktop
@@ -48,6 +81,10 @@ python3 sandboxctl test ~/sandbox --quick       # is it working? 10 seconds, no 
 python3 sandboxctl test ~/sandbox --agent claude --model claude-sonnet-5-5    # ten real jobs
 python3 sandboxctl test ~/sandbox --agent codex --model gpt-6.2-sol
 ```
+
+The browser admin at `https://<host>[:port]/admin/` reviews sessions, recordings and usage after
+username/password login. Administrators can delete inactive sessions and manage program keys. Media and
+downloads use the secure backend session cookie through `/api/monitor/`.
 
 ## Integration
 

@@ -70,6 +70,7 @@ class Config:
     sessions_log: str
     accounts: str = "/etc/sandbox/accounts"
     control_token_file: str = "/etc/sandbox/control/token"
+    dev_source: str = ""
 
     uid: int = 10001
     gid: int = 10001
@@ -132,6 +133,7 @@ class Config:
             sessions_log=sessions_log,
             accounts=accounts,
             control_token_file=control_token_file,
+            dev_source=(env.get("SANDBOX_DEV_SOURCE") or "").strip(),
             uid=agent_id(env, "SANDBOX_UID"),
             gid=agent_id(env, "SANDBOX_GID"),
             pass_env=tuple(f"{k}={env[k]}" for k in PASS_ENV if env.get(k) is not None),

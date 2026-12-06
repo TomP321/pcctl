@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, overload
 
 from .common import CliError, run
+from .compose_files import compose_arguments
 from .configuration import Configuration
 
 
@@ -71,11 +72,11 @@ def compose(
 def compose(
     configuration: Configuration, d: Path, *args: str, interactive_io: bool = False
 ) -> int | subprocess.CompletedProcess[str]:
-    """Invoke Docker Compose in a deployment directory."""
+    """Invoke Docker Compose in a deployment directory, with the -f list of data/compose-files."""
     engine = discover_engine(configuration)
     if interactive_io:
-        return engine_call(engine, "compose", *args, cwd=d)
-    return engine_capture(engine, "compose", *args, cwd=d)
+        return engine_call(engine, "compose", *compose_arguments(d), *args, cwd=d)
+    return engine_capture(engine, "compose", *compose_arguments(d), *args, cwd=d)
 
 
 def project_dir(configuration: Configuration, name: str) -> Path | None:

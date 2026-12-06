@@ -1,0 +1,3 @@
+#!/bin/sh
+# `docker compose exec api manage ...`: the management commands of the entrypoint
+exec docker-entrypoint.sh manage "$@"

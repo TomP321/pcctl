@@ -5,8 +5,9 @@ from __future__ import annotations
 import shutil
 
 from .common import CliError
+from .compose_files import deployment_settings
 from .configuration import Configuration
-from .deployment import deployment_from_dir, read_env
+from .deployment import deployment_from_dir
 from .engine import compose
 from .options import PricesOptions
 
@@ -14,7 +15,7 @@ from .options import PricesOptions
 def cmd_prices(configuration: Configuration, args: PricesOptions) -> int:
     """Forward the command to manage in the running API container."""
     deployment = deployment_from_dir(args.dir)
-    read_env(deployment)
+    deployment_settings(deployment)
     directory = deployment.path
     if shutil.which("docker") or shutil.which("podman") or configuration.environ.get("SANDBOX_DOCKER"):
         running = compose(configuration, directory, "ps", "--status", "running", "--services", "api")

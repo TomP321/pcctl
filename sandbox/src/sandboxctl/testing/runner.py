@@ -11,9 +11,10 @@ from pathlib import Path
 from ..account_folder import stored_login
 from ..accounts import AGENTS
 from ..common import CliError, die, out, write_file
+from ..compose_files import deployment_settings
 from ..configuration import Configuration
 from ..connect import base_url, local_ca
-from ..deployment import deployment_from_dir, read_env, read_keys
+from ..deployment import data_path, deployment_from_dir, read_keys
 from ..options import TestOptions
 from .jobs import TESTS
 from .preflight import preflight
@@ -44,7 +45,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
     elif args.dir:
         deployment = deployment_from_dir(args.dir)
         d = deployment.path
-        env = read_env(deployment)
+        env = deployment_settings(deployment)
         keys = read_keys(deployment)
         env_key = configuration.environ.get("SANDBOX_API_KEY")
         key = env_key if env_key is not None and env_key in (entry.value for entry in keys.values()) else None
@@ -62,7 +63,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
                 out("Waiting for the proxy's first certificate (its first start takes a few minutes)...")
             time.sleep(3)
             cafile = local_ca(configuration, d, env)
-        where = d / "test-results"
+        where = data_path(d) / "test-results"
     else:
         raise CliError(
             "which sandbox? `sandboxctl test DIR`, or `sandboxctl test --url https://...` with SANDBOX_API_KEY set"

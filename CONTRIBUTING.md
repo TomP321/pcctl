@@ -21,7 +21,8 @@ python3 sandbox/sandboxctl test /tmp/sbx --quick && python3 sandbox/sandboxctl r
 
 ## Releasing
 
-1. Set the version in `pcctl/__init__.py` and `VERSION` in `sandbox/src/sandboxctl/__init__.py` (a test keeps them equal),
-   and give the version a section in `CHANGELOG.md`.
+1. Set the version in `pcctl/__init__.py`, `VERSION` in `sandbox/src/sandboxctl/__init__.py` and the default image
+   in `sandbox/compose.yaml` and `sandbox/env.example` (a test keeps them equal), and give the version a section in
+   `CHANGELOG.md`.
 2. `git tag vX.Y.Z && git push origin vX.Y.Z`. The [release workflow](.github/workflows/release.yml) builds,
    audits and publishes the images, checks them, and creates the GitHub release.

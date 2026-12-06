@@ -8,9 +8,10 @@ import shutil
 from pathlib import Path
 
 from .common import CliError, out, write_file
+from .compose_files import command_line, deployment_settings
 from .configuration import Configuration
-from .deployment import deployment_from_dir, read_env, read_keys
-from .engine import discover_engine, engine_capture
+from .deployment import deployment_from_dir, read_keys
+from .engine import compose
 from .options import ConnectOptions
 
 MCP_REMOTE_VERSION = "0.16.6"
@@ -20,7 +21,7 @@ def cmd_connect(configuration: Configuration, args: ConnectOptions) -> int:
     """Print connection instructions."""
     deployment = deployment_from_dir(args.dir)
     d = deployment.path
-    env = read_env(deployment)
+    env = deployment_settings(deployment)
     keys = read_keys(deployment)
     name = args.key or ("admin" if "admin" in keys else next(iter(sorted(keys)), None))
     if name not in keys:
@@ -74,13 +75,11 @@ def cmd_connect(configuration: Configuration, args: ConnectOptions) -> int:
     out(
         f'  curl -H "Authorization: Bearer {key}" "{base}/monitor/usage/agents?since=1d"   # tokens and estimated cost per session\n'
     )
-    out("A shell inside, in the desktop session:  docker compose exec -it sandbox sandbox-run")
+    out(f"A shell inside, in the desktop session:  {command_line(d)} exec -it sandbox sandbox-run")
     if env.get("NGINX_USE_LOCAL_CA") == "1":
         ca = d / "local-ca.pem"
         bundle = d / "local-ca-bundle.pem"
-        r = engine_capture(
-            discover_engine(configuration), "compose", "exec", "-T", "proxy", "cat", "/etc/local_ca/caCert.pem", cwd=d
-        )
+        r = compose(configuration, d, "exec", "-T", "proxy", "cat", "/etc/local_ca/caCert.pem")
         if r.returncode == 0 and "BEGIN CERTIFICATE" in r.stdout:
             write_file(ca, r.stdout)
             system = next(
@@ -109,7 +108,7 @@ def cmd_connect(configuration: Configuration, args: ConnectOptions) -> int:
         else:
             out(
                 "\nThe certificate comes from a local CA, which exists once the proxy has started:\n"
-                f"  cd {shlex.quote(str(d))} && docker compose up -d, then run `sandboxctl connect` again "
+                f"  cd {shlex.quote(str(d))} && {command_line(d)} up -d, then run `sandboxctl connect` again "
                 "(it saves the CA as local-ca.pem).\n  Meanwhile curl works with -k."
             )
     return 0
@@ -126,9 +125,7 @@ def local_ca(configuration: Configuration, d: Path, env: dict[str, str]) -> Path
     if env.get("NGINX_USE_LOCAL_CA") != "1":
         return None
     ca = d / "local-ca.pem"
-    r = engine_capture(
-        discover_engine(configuration), "compose", "exec", "-T", "proxy", "cat", "/etc/local_ca/caCert.pem", cwd=d
-    )
+    r = compose(configuration, d, "exec", "-T", "proxy", "cat", "/etc/local_ca/caCert.pem")
     if r.returncode == 0 and "BEGIN CERTIFICATE" in r.stdout:
         write_file(ca, r.stdout)
     return ca if ca.exists() else None

@@ -10,12 +10,15 @@ init DIR --name fixture --tz UTC --domain example.org --email a@example.org --cl
 The cases add no flags (`public`), `--local --https-port 9443 --http-port 9080`
 (`local`), `--cuda --headless` (`cuda`), `--gpu` (`gpu`) or `--gpu` with a
 fake engine reporting `nvidia.com/gpu=all` for `info` (`cdi`).
-Only deterministic settings and configuration files are stored here; key files
-and their permissions are checked separately. The deployment cases now also hold the API and Postgres service
-Dockerfiles, logrotate files and dispatcher, alongside the nginx API route and key watcher; backend sources
-are copied from sandbox/api rather than duplicated in the fixtures.
-The accounts folder `accounts/` is not stored (the deployment's own ignore file names it); its
-contents are checked by the init, login and migration tests, against `tests/fixtures/accounts/` for the readers.
+Each case holds what `init` chooses: `.env` (the eight own settings and the values that differ from the
+compose files' defaults), `compose-files` (init's `data/compose-files`, the `-f` list; here at the top because
+the case's `.gitignore` ignores `data/`) and `.gitignore`. The compose files, `env.example`,
+`docker/` and the api's sources are not copied here: the tests check that init writes them equal to `sandbox/`.
+Key files, secrets, tokens and their modes are checked separately; `data/accounts/` against
+`tests/fixtures/accounts/` for the readers.
+
+`tests/fixtures/old-deployment/` is the `gpu` case as the init of 1.8.0 wrote it (`compose.yaml`,
+`compose.gpu.yaml` and `env`, its `.env` with `COMPOSE_FILE`): the layout migration tests start from it.
 
 
 ## Image service contracts (Stage 2)

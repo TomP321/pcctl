@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .api import backend_on_path
+from .bundle import backend_on_path
 from .common import CliError
 from .configuration import HostIdentity
+from .deployment import data_path
 
 if TYPE_CHECKING:
     from sandboxapi.agent_accounts import AccountChange
@@ -21,9 +22,9 @@ def accounts_folder(d: Path) -> Path:
         d: The deployment directory.
 
     Returns:
-        DIR/accounts.
+        DIR/data/accounts.
     """
-    return d / "accounts"
+    return data_path(d) / "accounts"
 
 
 def own_accounts(folder: Path, identity: HostIdentity) -> None:

@@ -1,0 +1,10 @@
+# A public server: a certificate from Let's Encrypt for SERVER_NAME, ports open on every address.
+services:
+  proxy:
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?set SERVER_NAME in .env}
+      CERTBOT_EMAIL: ${CERTBOT_EMAIL:?set CERTBOT_EMAIL in .env}
+      USE_LOCAL_CA: ${NGINX_USE_LOCAL_CA:-0}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"     # Let's Encrypt challenge and redirect to HTTPS
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
