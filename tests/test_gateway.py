@@ -18,7 +18,8 @@ from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pcctl import gateway  # noqa: E402
+from pcctl import gateway, tasks  # noqa: E402
+from pcctl.sessionlog.task_files import CopyLimits  # noqa: E402
 
 KEY = "test-key-0123456789abcdef"
 
@@ -141,6 +142,243 @@ class PathsTest(unittest.TestCase):
         self.assertTrue(out.startswith("AAA") and out.endswith("END") and "left out" in out)
         self.assertLess(len(out), 3200)
         self.assertEqual(gateway.clip_output("short"), "short")
+
+
+class TaskRecordTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.task = self.root / "tasks" / "t-20261130-170000-abcd"
+        self.out = self.task / "out"
+        self.out.mkdir(parents=True)
+        (self.task / "task.json").write_text(
+            json.dumps(
+                {
+                    "id": self.task.name,
+                    "agent": "claude",
+                    "turns": [{"n": 1, "message": "Make files"}],
+                }
+            )
+        )
+        (self.task / "turn-1.exit").write_text("0")
+        (self.task / "turn-1.out").write_text(json.dumps({"type": "result", "result": "Finished"}))
+        self.enterContext(patch.object(gateway.session, "LockedClient", FakeDaemon))
+        self.settings = gateway.configuration.read()
+        self.args = {"action": "result", "id": self.task.name, "wait_s": 0, "files_inline": False}
+
+    def server(self, limits=CopyLimits()):
+        settings = replace(
+            self.settings,
+            home=self.root,
+            sessions_dir=self.root / "sessions",
+            tasks=replace(self.settings.tasks, root=self.task.parent, launcher_url=""),
+            task_copy_limits=limits,
+        )
+        server = gateway.RemoteServer("anon-fixture", "fixture", "192.0.2.1", settings=settings)
+        server.base_url = "https://fixture.example"
+        return server
+
+    def file(self, name, content):
+        path = self.out / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        return path
+
+    def transcript(self, server):
+        return [json.loads(line) for line in (Path(server.log.dir) / "log/transcript.jsonl").read_text().splitlines()]
+
+    def test_linked_files_saved_without_altering_client_result(self):
+        self.file("a.txt", b"one")
+        self.file("nested/a b.bin", b"two")
+        server = self.server()
+        expected = {"content": server.tool_task(self.args), "isError": False}
+        with (
+            patch.object(Path, "read_bytes", side_effect=AssertionError("linked file must stream")),
+            patch("pcctl.sessionlog.task_files.shutil.copyfile", wraps=shutil.copyfile) as copy,
+        ):
+            result = server.call_tool("task", self.args)
+        self.assertEqual(result, expected)
+        self.assertEqual(copy.call_count, 2)
+        self.assertTrue(all(str(call.args[1]).endswith(".part") for call in copy.call_args_list))
+        root = Path(server.log.dir)
+        self.assertEqual((root / "output/0001-task/a.txt").read_bytes(), b"one")
+        self.assertEqual((root / "output/0001-task/nested/a_b.bin").read_bytes(), b"two")
+        answer = (root / "output/0001-task.md").read_text()
+        self.assertIn("[0001-task/nested/a_b.bin](0001-task/nested/a_b.bin) · 3 bytes", answer)
+        self.assertEqual(
+            self.transcript(server)[0]["files_out"],
+            [
+                "output/0001-task.md",
+                "output/0001-task/a.txt",
+                "output/0001-task/nested/a_b.bin",
+            ],
+        )
+        self.assertFalse((root / "log/task-copy.part").exists())
+
+    def test_safe_names_do_not_discard_colliding_files_or_folders(self):
+        self.file("a b", b"file")
+        self.file("a_b/nested.txt", b"nested")
+        self.file("other/x y.txt", b"first")
+        self.file("other/x_y.txt", b"second")
+        server = self.server()
+        server.call_tool("task", self.args)
+        root = Path(server.log.dir) / "output/0001-task"
+        self.assertEqual((root / "a_b").read_bytes(), b"file")
+        self.assertEqual((root / "a_b-2/nested.txt").read_bytes(), b"nested")
+        self.assertEqual((root / "other/x_y.txt").read_bytes(), b"first")
+        self.assertEqual((root / "other/x_y-2.txt").read_bytes(), b"second")
+
+    def test_mixed_inline_and_size_based_links(self):
+        self.file("nested/a.txt", b"small")
+        self.file("b.bin", b"larger!")
+        self.file("pic.png", b"png")
+        server = self.server()
+        args = {**self.args, "files_inline": True}
+        with patch("pcctl.tasks.files.INLINE_FILE", 5):
+            expected = {"content": server.tool_task(args), "isError": False}
+            result = server.call_tool("task", args)
+        self.assertEqual(result, expected)
+        self.assertEqual(
+            [block["type"] for block in result["content"]], ["text", "resource_link", "resource", "image", "resource"]
+        )
+        root = Path(server.log.dir)
+        self.assertEqual((root / "output/0001-task/nested/a.txt").read_bytes(), b"small")
+        self.assertEqual((root / "output/0001-task/b.bin").read_bytes(), b"larger!")
+        self.assertEqual((root / "output/0001-task/pic.png").read_bytes(), b"png")
+        self.assertEqual(
+            self.transcript(server)[0]["files_out"],
+            [
+                "output/0001-task.md",
+                "output/0001-task/b.bin",
+                "output/0001-task/nested/a.txt",
+                "output/0001-task/pic.png",
+            ],
+        )
+
+    def test_limits_and_reuse_only_charge_new_copies(self):
+        self.file("a.bin", b"123456")
+        self.file("b.bin", b"1234")
+        self.file("c.bin", b"1234")
+        self.file("d.bin", b"12")
+        server = self.server(CopyLimits(file_bytes=5, answer_bytes=6))
+        expected = {"content": server.tool_task(self.args), "isError": False}
+        self.assertEqual(server.call_tool("task", self.args), expected)
+        root = Path(server.log.dir)
+        md = (root / "output/0001-task.md").read_text()
+        self.assertIn("a.bin (6 bytes, not copied: per-file limit exceeded): https://fixture.example/", md)
+        self.assertIn("c.bin (4 bytes, not copied: per-answer limit exceeded): https://fixture.example/", md)
+        self.assertEqual(
+            self.transcript(server)[0]["files_out"],
+            [
+                "output/0001-task.md",
+                "output/0001-task/b.bin",
+                "output/0001-task/d.bin",
+            ],
+        )
+        self.assertFalse((root / "output/0001-task/a.bin").exists())
+        self.assertFalse((root / "output/0001-task/c.bin").exists())
+        self.assertEqual(server.call_tool("task", self.args), expected)
+        self.assertEqual(
+            self.transcript(server)[1]["files_out"],
+            [
+                "output/0002-task.md",
+                "output/0001-task/b.bin",
+                "output/0002-task/c.bin",
+                "output/0001-task/d.bin",
+            ],
+        )
+
+    def test_inline_resources_also_respect_copy_limits(self):
+        self.file("a.txt", b"123456")
+        self.file("b.txt", b"1234")
+        self.file("c.txt", b"1234")
+        server = self.server(CopyLimits(file_bytes=5, answer_bytes=5))
+        args = {**self.args, "files_inline": True}
+        expected = {"content": server.tool_task(args), "isError": False}
+        self.assertEqual(server.call_tool("task", args), expected)
+        root = Path(server.log.dir)
+        md = (root / "output/0001-task.md").read_text()
+        self.assertIn("a.txt (6 bytes, not copied: per-file limit exceeded)", md)
+        self.assertIn("c.txt (4 bytes, not copied: per-answer limit exceeded)", md)
+        self.assertEqual(self.transcript(server)[0]["files_out"], ["output/0001-task.md", "output/0001-task/b.txt"])
+
+    def test_repeated_answers_reuse_inline_and_linked_revisions(self):
+        path = self.file("nested/a.txt", b"one")
+        self.file("b.bin", b"stable")
+        server = self.server()
+        server.call_tool("task", self.args)
+        with patch(
+            "pcctl.sessionlog.task_files.shutil.copyfile", side_effect=AssertionError("unchanged file copied twice")
+        ):
+            server.call_tool("task", {**self.args, "files_inline": True})
+        root = Path(server.log.dir)
+        self.assertFalse((root / "output/0002-task").exists())
+        self.assertIn("(0001-task/nested/a.txt) · 3 bytes", (root / "output/0002-task.md").read_text())
+        self.assertEqual(
+            self.transcript(server)[1]["files_out"],
+            [
+                "output/0002-task.md",
+                "output/0001-task/b.bin",
+                "output/0001-task/nested/a.txt",
+            ],
+        )
+        old = path.stat()
+        path.write_bytes(b"two")
+        os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns + 1_000_000_000))
+        server.call_tool("task", self.args)
+        self.assertEqual((root / "output/0001-task/nested/a.txt").read_bytes(), b"one")
+        self.assertEqual((root / "output/0003-task/nested/a.txt").read_bytes(), b"two")
+        self.assertEqual(
+            self.transcript(server)[2]["files_out"],
+            [
+                "output/0003-task.md",
+                "output/0001-task/b.bin",
+                "output/0003-task/nested/a.txt",
+            ],
+        )
+        old = path.stat()
+        path.write_bytes(b"three")
+        os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+        server.call_tool("task", {**self.args, "files_inline": True})
+        self.assertEqual((root / "output/0004-task/nested/a.txt").read_bytes(), b"three")
+        index = json.loads((root / "log/task-files.json").read_text())
+        self.assertEqual(index[f"{self.task.name}/nested/a.txt"]["saved_as"], "output/0004-task/nested/a.txt")
+
+    def test_vanished_and_unreadable_files_do_not_change_answer(self):
+        vanished = self.file("a.bin", b"one")
+        unreadable = self.file("b.bin", b"two")
+        self.file("c.bin", b"three")
+        server = self.server()
+        expected = {"content": server.tool_task(self.args), "isError": False}
+        original_blocks = tasks.file_blocks
+        original_copy = shutil.copyfile
+
+        def blocks(*args, **kwargs):
+            result = original_blocks(*args, **kwargs)
+            vanished.unlink()
+            return result
+
+        def copy(src, dst):
+            if src == unreadable:
+                dst.write_bytes(b"partial")
+                raise PermissionError(13, "Permission denied")
+            return original_copy(src, dst)
+
+        with (
+            patch.object(tasks, "file_blocks", side_effect=blocks),
+            patch("pcctl.sessionlog.task_files.shutil.copyfile", side_effect=copy),
+        ):
+            self.assertEqual(server.call_tool("task", self.args), expected)
+        root = Path(server.log.dir)
+        md = (root / "output/0001-task.md").read_text()
+        self.assertIn("a.bin (3 bytes, not copied: file vanished): https://fixture.example/", md)
+        self.assertIn("b.bin (3 bytes, not copied: Permission denied): https://fixture.example/", md)
+        self.assertEqual(self.transcript(server)[0]["files_out"], ["output/0001-task.md", "output/0001-task/c.bin"])
+        self.assertFalse((root / "log/task-copy.part").exists())
+        self.assertEqual((root / "output/0001-task/c.bin").read_bytes(), b"three")
+
+    def test_copy_limits_are_gateway_settings(self):
+        with patch.dict(os.environ, {"PCCTL_TASK_RECORD_FILE_MB": "2", "PCCTL_TASK_RECORD_ANSWER_MB": "3"}):
+            self.assertEqual(gateway.configuration.read().task_copy_limits, CopyLimits(2 * 1024**2, 3 * 1024**2))
 
 
 class HttpTest(unittest.TestCase):

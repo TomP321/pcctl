@@ -75,7 +75,11 @@ External paths retain their spelling for the historical literal prefix checks in
 - Copy growing videos at most every ten seconds, finalize unchanged files after 90 seconds, and retain both
   versions when a final recording changes. Record unexpected removal of a growing video; the recording is
   alive when the newest watch frame is less than 45 seconds old. Copy through a .part file before replacing.
-- Session folders retain the gateway metadata and transcript, copied screenshots and logs. The source mirror copies only ordinary single-link files through checked descriptors. Completion waits
+- Session folders retain the gateway metadata and transcript, copied screenshots, logs, and task input and
+  output files. The source mirror streams ordinary single-link files through checked descriptors, ignores
+  the gateway's unfinished `log/task-copy.part`, and preserves task-output files even with temporary-file
+  suffixes. Copies use unique temporary files so a returned filename ending in `.part` is never overwritten
+  by a staging copy. Completion waits
   for active calls and the session/task container to finish. Use the exact session span for requests and
   limit observations; subscription windows include usage by other tasks on the same account.
   Both usage formats use the same task/session windows and token pricing at completion. `log/usage.txt`

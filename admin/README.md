@@ -67,6 +67,11 @@ the outcome of each failed request.
 
 ## Session files
 
+The Input and Output tabs show the recorded requests, answers and attachments rather than the live task
+workspace. Output includes copies of linked and inline task files, retaining safe subfolders. An answer's
+Markdown links to those copies (or earlier copies for unchanged files) and lists the reasons for omitted
+files. The gateway limits new copies to 256 MiB per file and 1 GiB per answer by default.
+
 The Files tab lists each task folder and the session container’s `work/` directory (not its home).
 Expand folders and files for previews or use the download links. Each root and subfolder has a ZIP
 download. The session header downloads a single ZIP with the recorded session under `record/` and

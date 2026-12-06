@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .common import TEXT_KEEP, Wire, flat, stamp
+from .task_files import CopyLimits, TaskFile, copy_attachment, open_copies, resource_name, save_copies
 
 
 class SessionWriter(Protocol):
@@ -21,6 +22,7 @@ class SessionWriter(Protocol):
     dir: str
     fetch: Callable[[str], bytes] | None
     meta: Wire
+    copy_limits: CopyLimits
 
     def put(self, rel: str, data: bytes) -> str:
         """Write a new attachment."""
@@ -35,15 +37,19 @@ class SessionWriter(Protocol):
         ...
 
 
-def record(log: SessionWriter, name: object, args: Wire, result: Wire, ms: float) -> None:
+def record(
+    log: SessionWriter, name: object, args: Wire, result: Wire, ms: float, inventory: list[TaskFile] | None = None
+) -> None:
     """Write the attachments, transcript and updated metadata for a completed call."""
     log.n += 1
     n = f"{log.n:04d}"
     t = time.time()
+    rel: str | None
     files_in: list[str] = []
     files_out: list[str] = []
     shots: list[str] = []
     a = json.loads(json.dumps(args, default=str))
+    copies = open_copies(Path(log.dir), n, log.copy_limits, inventory or []) if name == "task" else None
     # files that came in with the request
     if name == "files" and a.get("action") == "write":
         data = (
@@ -82,16 +88,22 @@ def record(log: SessionWriter, name: object, args: Wire, result: Wire, ms: float
             r = b.get("resource") or {}
             data = base64.b64decode(r["blob"]) if "blob" in r else str(r.get("text", "")).encode()
             uri = str(r.get("uri", "file"))
-            fname = flat(uri.rsplit("/", 1)[-1])
-            if name == "task" and "/out/" in uri:  # a task's file keeps its sub-folders of out/
-                from urllib.parse import unquote
-
-                parts = [flat(p) for p in unquote(uri.split("/out/", 1)[1]).split("/") if p not in ("", ".", "..")]
-                fname = "/".join(parts) or fname
-            rel = log.put(f"output/{n}-task/{fname}" if name == "task" else f"output/{n}-{fname}", data)
-            files_out.append(rel)
-            out.append({"type": "resource", "uri": r.get("uri"), "saved_as": rel, "bytes": len(data)})
+            if copies is not None:
+                attachment = copy_attachment(copies, uri, resource_name(uri), len(data), data)
+                rel = attachment.saved_as
+            else:
+                rel = log.put(f"output/{n}-{flat(uri.rsplit('/', 1)[-1])}", data)
+            entry = {"type": "resource", "uri": r.get("uri")}
+            if rel:
+                files_out.append(rel)
+                entry["saved_as"] = rel
+            entry["bytes"] = len(data)
+            out.append(entry)
         elif kind == "resource_link":
+            if copies is not None:
+                attachment = copy_attachment(copies, str(b.get("uri")), str(b.get("name")), b.get("size", 0), None)
+                if attachment.saved_as:
+                    files_out.append(attachment.saved_as)
             out.append({k: b.get(k) for k in ("type", "uri", "name", "size")})
         else:
             text = str(b.get("text", ""))
@@ -154,16 +166,7 @@ def record(log: SessionWriter, name: object, args: Wire, result: Wire, ms: float
         )
     if name == "task" and texts and texts[0].startswith("Task t-"):  # the answer, as markdown, beside its files
         head, unused_separator, body = texts[0].partition("\n")
-        att = [
-            f"- [{os.path.relpath(p, 'output')}]({os.path.relpath(p, 'output')}) · "
-            f"{(Path(log.dir) / p).stat().st_size} bytes"
-            for p in files_out
-        ]
-        links = [
-            f"- {b['name']} ({b.get('size')} bytes, too big to carry): {b['uri']}"
-            for b in result.get("content", [])
-            if b.get("type") == "resource_link"
-        ]
+        att = [attachment.markdown() for attachment in copies.attachments] if copies is not None else []
         files_out.insert(
             0,
             log.put(
@@ -180,7 +183,7 @@ def record(log: SessionWriter, name: object, args: Wire, result: Wire, ms: float
                         "",
                         "## Attached files",
                         "",
-                        *(att + links or ["(none)"]),
+                        *(att or ["(none)"]),
                         "",
                     ]
                 ).encode(),
@@ -237,3 +240,5 @@ def record(log: SessionWriter, name: object, args: Wire, result: Wire, ms: float
     log.meta["calls"] += 1
     log.meta["tools"][name] = log.meta["tools"].get(name, 0) + 1
     log.save()
+    if copies is not None:
+        save_copies(copies)

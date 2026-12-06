@@ -1248,6 +1248,49 @@ class SessionDeletionTest(unittest.TestCase):
             self.assertFalse(folder.exists())
         self.assertIn(FIXTURE_SID, restarted.deleted)
 
+    def test_task_output_is_streamed_to_mirror_and_deleted_with_session(self):
+        from unittest.mock import patch
+
+        relative = "output/0001-task/nested/large.bin"
+        source = self.source / relative
+        source.parent.mkdir(parents=True)
+        size = 12 * 1024 * 1024
+        with source.open("wb") as stream:
+            stream.seek(size - 3)
+            stream.write(b"end")
+        (source.parent / "file.tmp").write_bytes(b"returned file")
+        (source.parent / "file.tmp.part").write_bytes(b"another returned file")
+        (self.source / "log/task-copy.part").write_bytes(b"unfinished")
+        copyfileobj = shutil.copyfileobj
+        copied = []
+
+        def streaming_copy(stream, output, *args):
+            if os.fstat(stream.fileno()).st_size == size:
+                copied.append(size)
+            return copyfileobj(stream, output, *args)
+
+        with patch("sandboxd.monitor.sessions.shutil.copyfileobj", side_effect=streaming_copy):
+            poll_sessions(self.sessions)
+        target = self.folder / relative
+        self.assertEqual(copied, [size])
+        self.assertEqual(target.stat().st_size, size)
+        with target.open("rb") as stream:
+            stream.seek(-3, os.SEEK_END)
+            self.assertEqual(stream.read(3), b"end")
+        self.assertEqual((target.parent / "file.tmp").read_bytes(), b"returned file")
+        self.assertFalse((self.folder / "log/task-copy.part").exists())
+        (source.parent / "file.tmp").write_bytes(b"changed")
+        poll_sessions(self.sessions)
+        self.assertEqual((target.parent / "file.tmp").read_bytes(), b"changed")
+        self.assertEqual((target.parent / "file.tmp.part").read_bytes(), b"another returned file")
+        status, answer = self.request()
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(answer["bytes"], size)
+        self.assertFalse(target.exists())
+        poll_sessions(self.sessions)
+        self.assertFalse(target.exists())
+        self.assertTrue(source.exists())
+
     def test_permissions_missing_active_and_deleted_responses(self):
         self.assertEqual(self.request(admin=False)[0], 403)
         self.assertFalse(self.request("/monitor/status", "GET", admin=False)[1]["can_delete"])

@@ -104,11 +104,17 @@ the download, so an archive is not a snapshot. Deleted sessions return 404.
 |---|---|
 | `session.json` | client, key name, start, end, calls per tool |
 | `messages/transcript.md` | the conversation, with pictures |
-| `input/`, `output/` | what the client sent; the answers and the files the agents returned |
+| `input/`, `output/` | what the client sent; the answers and the files the agents returned, including linked files saved by the gateway |
 | `screenshot/` | every picture returned |
 | `video/` | the screen during the session and during each of its tasks |
 | `terminal/` | each task as a terminal recording (`.cast`, `.txt`, `.html`) |
-| `log/` | `transcript.jsonl`, `journal.log`, `exec.log`, `usage.txt`, `usage.json` |
+| `log/` | `transcript.jsonl`, `task-files.json` (when task files were copied), `journal.log`, `exec.log`, `usage.txt`, `usage.json` |
+
+Task answers list each returned file, its byte size and a relative link to its saved copy, whether it was
+returned inline or by URL. By default the gateway copies up to 256 MiB per file and 1 GiB of new files
+per answer (`PCCTL_TASK_RECORD_FILE_MB` and `PCCTL_TASK_RECORD_ANSWER_MB`, in MiB). Unchanged files
+reference earlier copies in the session; omitted files have their original URL and the reason in the answer.
+The monitor streams these files to its record store and removes them with the session on authorized deletion.
 
 The monitor completes a folder two minutes after the session goes quiet.
 

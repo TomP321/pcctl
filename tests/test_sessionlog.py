@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from pcctl import sessionlog  # noqa: E402
@@ -64,6 +65,29 @@ class SessionLogTest(unittest.TestCase):
         self.assertIn("(0001-task/grafico.png)", out)
         self.assertTrue(os.path.isfile(os.path.join(d, "output", "0001-task", "grafico.png")))
         self.assertEqual(open(os.path.join(d, "output", "0001-task", "esempi", "facile.txt")).read(), "1 2 3")
+
+    def test_input_subfolder_name_is_kept_as_safe_attachment(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = sessionlog.SessionLog(root=root)
+        log.call(
+            "task",
+            {
+                "action": "start",
+                "message": "Read this",
+                "files": [{"name": "nested/report.bin", "content_base64": "AAEC"}],
+            },
+            {"content": [{"type": "text", "text": "Task t-20261130-170000-abcd · claude · message 1 · answer"}]},
+            10,
+        )
+        record = Path(log.dir)
+        rel = "input/0001-task/nested_report.bin"
+        self.assertEqual((record / rel).read_bytes(), b"\x00\x01\x02")
+        entry = json.loads((record / "log/transcript.jsonl").read_text())
+        self.assertIn(rel, entry["files_in"])
+        self.assertEqual(entry["args"]["files"], [{"name": "nested/report.bin", "saved_as": rel, "bytes": 3}])
+        self.assertIn(
+            "[nested/report.bin](0001-task/nested_report.bin) · 3 bytes", (record / "input/0001-task.md").read_text()
+        )
 
     def test_busy_while_a_call_runs(self):
         root = tempfile.mkdtemp()

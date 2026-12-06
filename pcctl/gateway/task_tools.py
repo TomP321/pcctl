@@ -1,15 +1,18 @@
 """Remote task, journal and agent tools."""
 
+import contextlib
 import time
+from pathlib import Path
 from typing import cast
 
 from .. import journal, tasks
 from ..mcp.models import ToolError, Wire
+from ..sessionlog.task_files import TaskFile
 from .models import ToolSession
 from .paths import session_env
 
 
-def tool_task(session: ToolSession, a: Wire) -> list[Wire]:
+def tool_task(session: ToolSession, a: Wire, inventory: list[TaskFile] | None = None) -> list[Wire]:
     """Start, continue, inspect or list a task."""
     action = a.get("action")
     requested_wait = a.get("wait_s")
@@ -93,10 +96,18 @@ def tool_task(session: ToolSession, a: Wire) -> list[Wire]:
         else:
             lines.append("No files in out/.")
         lines.append(f"\nContinue with task action=reply id={meta['id']}.")
-        return [
-            {"type": "text", "text": "\n".join(lines)},
-            *tasks.file_blocks(files, session.link, inline=a.get("files_inline") is not False),
-        ]
+        mtimes: dict[str, int] = {}
+        if inventory is not None:
+            for unused_relative, path, unused_size in files:
+                with contextlib.suppress(OSError):
+                    mtimes[path] = Path(path).stat().st_mtime_ns
+        blocks = tasks.file_blocks(files, session.link, inline=a.get("files_inline") is not False)
+        if inventory is not None:
+            attachments = (block for block in blocks if block["type"] in ("resource", "resource_link"))
+            for (relative, path, size), block in zip(files, attachments, strict=False):
+                uri = block["resource"]["uri"] if block["type"] == "resource" else block["uri"]
+                inventory.append(TaskFile(meta["id"], relative, Path(path), size, uri, mtimes.get(path)))
+        return [{"type": "text", "text": "\n".join(lines)}, *blocks]
     except tasks.TaskError as e:
         raise ToolError(str(e)) from None
 

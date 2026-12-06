@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .. import configuration as config
 from .common import Wire, stamp
+from .task_files import CopyLimits, TaskFile
 from .transcript import record
 
 
@@ -31,6 +32,7 @@ class SessionLog:
     fetch: Callable[[str], bytes] | None
     meta: Wire
     ok: bool
+    copy_limits: CopyLimits
 
     def __init__(
         self,
@@ -38,11 +40,14 @@ class SessionLog:
         key_name: str | None = None,
         peer: str | None = None,
         root: str | Path | None = None,
+        *,
+        copy_limits: CopyLimits | None = None,
     ) -> None:
         self.id = sid if sid and re.fullmatch(r"[0-9a-f-]{36}", sid) else str(uuid.uuid4())
         self.dir = str(Path(root or default_root()) / self.id)
         self.lock = threading.Lock()
         self.n = 0
+        self.copy_limits = copy_limits or CopyLimits()
         self.fetch = None  # path -> bytes, for a file made in the session's own container
         self.meta = {
             "id": self.id,
@@ -99,9 +104,11 @@ class SessionLog:
         """Decrement the busy count while holding the session lock."""
         finish_locked(self)
 
-    def call(self, name: object, args: object, result: Wire, ms: float) -> None:
+    def call(
+        self, name: object, args: object, result: Wire, ms: float, *, inventory: list[TaskFile] | None = None
+    ) -> None:
         """Record a completed call, without interrupting its response."""
-        record_call(self, name, args, result, ms)
+        record_call(self, name, args, result, ms, inventory)
 
 
 def save(log: SessionLog) -> None:
@@ -188,7 +195,9 @@ def finish_locked(log: SessionLog) -> None:
         log.meta.pop("busy_tool", None)
 
 
-def record_call(log: SessionLog, name: object, args: object, result: Wire, ms: float) -> None:
+def record_call(
+    log: SessionLog, name: object, args: object, result: Wire, ms: float, inventory: list[TaskFile] | None = None
+) -> None:
     """Record a completed call, without interrupting its response."""
     if not log.ok:
         return
@@ -196,6 +205,6 @@ def record_call(log: SessionLog, name: object, args: object, result: Wire, ms: f
         with log.lock:
             if log.meta.get("busy"):
                 log.finish_locked()
-            record(log, name, args if isinstance(args, dict) else {}, result, ms)
+            record(log, name, args if isinstance(args, dict) else {}, result, ms, inventory)
     except Exception:  # the record is best effort; the client gets its answer anyway
         pass

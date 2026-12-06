@@ -21,6 +21,8 @@ The sandbox runs this gateway in the main workstation and optionally in individu
 | `PCCTL_GATEWAY_KEYS` | unset | Key file, re-read when its revision changes. |
 | `PCCTL_GATEWAY_KEY` | unset | Comma or space separated API keys. |
 | `PCCTL_GATEWAY_MAX_UPLOAD_MB` | 8192 | Maximum file upload in MiB. |
+| `PCCTL_TASK_RECORD_FILE_MB` | 256 | Maximum new recorded task attachment in MiB. |
+| `PCCTL_TASK_RECORD_ANSWER_MB` | 1024 | Maximum total new task attachment copies per answer in MiB. |
 | `PCCTL_SESSION_CONTAINERS` | false | Forward non-task calls to a dedicated launcher-managed session. |
 | `PCCTL_TASK_LAUNCHER`, `PCCTL_TASK_LAUNCHER_TOKEN_FILE` | unset | Launcher connection, shared with [tasks](../tasks/README.md). |
 
@@ -38,4 +40,5 @@ share an anonymous session by key and peer. At most 64 sessions are retained, ex
 - Remote shell output is capped at 30,000 characters and retains both ends; background output goes to
   the state directory's `jobs/`. Commands refresh the supervised session's environment file before running.
 - The session folder uses [sessionlog](../sessionlog/README.md). The same tool reply and file-link shapes
-  are consumed by sandboxctl's tests and monitor.
+  are consumed by sandboxctl's tests and monitor. Task dispatch passes the local file inventory separately
+  to the recorder on that call; neither the tool result nor the URLs contain extra recording metadata.

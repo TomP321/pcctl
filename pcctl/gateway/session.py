@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, cast
 
 from .. import agent, sessionlog, tasks
@@ -13,6 +14,7 @@ from ..client import DaemonError, DaemonUnavailable
 from ..mcp import Server
 from ..mcp.models import DaemonConnection, View, Wire
 from ..mcp.stdio import call_tool, dispatch
+from ..sessionlog.task_files import TaskFile
 from . import configuration, files_tool, shell_tool, task_tools
 from .configuration import LOCAL_TOOLS
 from .definitions import REMOTE_INSTRUCTIONS, REMOTE_INSTRUCTIONS_HEADLESS, REMOTE_NAMES, REMOTE_TOOLS
@@ -72,7 +74,11 @@ class RemoteServer:
         self.environ = desktop.environ
         self.sid, self.key_name, self.peer = sid, key_name, peer
         self.log = sessionlog.SessionLog(
-            None if sid.startswith("anon-") else sid, key_name, peer, root=self.settings.sessions_dir
+            None if sid.startswith("anon-") else sid,
+            key_name,
+            peer,
+            root=self.settings.sessions_dir,
+            copy_limits=self.settings.task_copy_limits,
         )
         self.daemon = LockedClient(self.client_name)
         self.who = {"kind": "other", "key": f"other:remote-{self.log.id[:8]}"}
@@ -187,15 +193,18 @@ def handle_tool(session: RemoteServer, name: object, args: Wire) -> Wire:
     """Every tool call, desktop or remote, goes into the session's record (sessionlog)."""
     t0 = time.monotonic()
     session.log.begin(name)
+    inventory: list[TaskFile] = []
     try:
         if session.containers and session.settings.tasks.launcher_url and name not in LOCAL_TOOLS:
             result = session.forward(name, args)
+        elif name == "task":
+            result = call_tool(session, name, args, handler=partial(task_tools.tool_task, session, inventory=inventory))
         else:
             result = call_tool(session, name, args)
     except Exception:
         session.log.finish()
         raise
-    session.log.call(name, args, result, (time.monotonic() - t0) * 1000)
+    session.log.call(name, args, result, (time.monotonic() - t0) * 1000, inventory=inventory)
     return result
 
 

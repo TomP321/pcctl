@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import time
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,8 +74,15 @@ def mirror_sessions(state: Sessions) -> None:
             (Path(state.monitor.config.sessions) / os.path.relpath(folder, state.src)).mkdir(
                 exist_ok=True, parents=True
             )
+            task_output = (
+                len(relative.parts) >= 3 and relative.parts[1] == "output" and relative.parts[2].endswith("-task")
+            )
             for n in names:
-                if n.endswith(".tmp") or (n == "usage.json" and Path(folder).name == "log"):
+                if n.endswith(".tmp") and not task_output:
+                    continue
+                if (n == "usage.json" and Path(folder).name == "log" and not task_output) or (
+                    len(relative.parts) == 2 and relative.parts[1] == "log" and n == "task-copy.part"
+                ):
                     continue
                 p = str(Path(folder) / n)
                 try:
@@ -87,10 +95,7 @@ def mirror_sessions(state: Sessions) -> None:
                             continue
                         target = Path(state.monitor.config.sessions) / os.path.relpath(p, state.src)
                         target.parent.mkdir(exist_ok=True, parents=True)
-                        part = target.with_name(target.name + ".part")
-                        with os.fdopen(os.dup(fd), "rb") as stream, part.open("wb") as output:
-                            shutil.copyfileobj(stream, output)
-                        part.replace(target)
+                        copy_session_file(fd, target)
                         state.seen[p] = key
                 except ValueError:
                     continue
@@ -101,6 +106,19 @@ def mirror_sessions(state: Sessions) -> None:
             maybe_complete(state, session_folder)
         except Exception as error:
             say(f"sessions: {session_folder.name}: {type(error).__name__}: {error}")
+
+
+def copy_session_file(fd: int, target: Path) -> None:
+    """Stream a record into an atomic replacement without colliding with returned filenames."""
+    part = target.with_name(f".{uuid.uuid4().hex}.part")
+    with part.open("xb") as output:
+        try:
+            with os.fdopen(os.dup(fd), "rb") as stream:
+                shutil.copyfileobj(stream, output)
+            output.close()
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
 
 
 def maybe_complete(state: Sessions, folder: Path) -> None:

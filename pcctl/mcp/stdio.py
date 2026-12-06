@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -184,10 +184,13 @@ def dispatch(session: Session, msg: object) -> None:
     session.send({"jsonrpc": "2.0", "id": mid, "result": result})
 
 
-def call_tool(session: Session, name: object, args: Wire) -> Wire:
+def call_tool(
+    session: Session, name: object, args: Wire, *, handler: Callable[[Wire], list[Wire]] | None = None
+) -> Wire:
     """Dispatch a named tool and attach performance changes."""
     try:
-        handler = getattr(session, "tool_" + str(name), None)
+        if handler is None:
+            handler = getattr(session, "tool_" + str(name), None)
         if handler is None:
             desktop = getattr(actions, "tool_" + str(name), None) or getattr(tools, "tool_" + str(name), None)
             if desktop is not None:

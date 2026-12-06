@@ -2,11 +2,12 @@
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import configuration as config
 from ..mcp import configuration as mcp_config
+from ..sessionlog.task_files import CopyLimits
 from ..tasks import configuration as task_config
 
 MAX_BODY = 32 * 1024 * 1024
@@ -31,6 +32,7 @@ class GatewayConfiguration:
     keys_file: str | None
     mcp: mcp_config.McpConfiguration
     tasks: task_config.TaskConfiguration
+    task_copy_limits: CopyLimits = field(default_factory=CopyLimits)
 
 
 def read() -> GatewayConfiguration:
@@ -46,4 +48,8 @@ def read() -> GatewayConfiguration:
         os.environ.get("PCCTL_GATEWAY_KEYS"),
         user,
         task_config.read(),
+        CopyLimits(
+            int(os.environ.get("PCCTL_TASK_RECORD_FILE_MB") or 256) * 1024 * 1024,
+            int(os.environ.get("PCCTL_TASK_RECORD_ANSWER_MB") or 1024) * 1024 * 1024,
+        ),
     )
