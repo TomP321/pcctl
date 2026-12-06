@@ -207,7 +207,7 @@ function ReplayPlayer({
                         controlsList="nofullscreen"
                         onDoubleClick={toggleFullscreen}
                         preload="metadata"
-                        className="max-h-full w-full object-contain"
+                        className="max-h-full w-full object-contain [&::-webkit-media-controls-fullscreen-button]:hidden"
                         onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
                         onDurationChange={(event) => {
                             const value = event.currentTarget.duration
