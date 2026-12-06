@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Changed
+- `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
+
 Fixed
 - Admin Usage no longer shows 100% left for a window that reset after the last reading: it says Unknown, since the account may be used outside the sandbox.
 - Sessions whose worker container vanished without the launcher removing it no longer stay active (and undeletable) forever: the launcher records those workers as removed.

@@ -34,7 +34,7 @@ HELP_TEXT = """sandboxctl - turn the agents' workstation into a Docker image, ch
     sandboxctl init DIR --local         the same for a test on this machine: https://localhost, local CA
                                         (run in a terminal, init asks how Claude
                                         Code and Codex log in: subscription or API key)
-    sandboxctl login DIR [claude|codex] choose or change the login of the agents, and log in
+    sandboxctl login DIR [claude|codex] choose or change the login of the agents (asks which), and log in
     sandboxctl key DIR add|list|revoke  manage the API keys of a deployment (sync: take $SANDBOX_API_KEY)
     sandboxctl admin DIR password       show the initial admin password (--reset: change it)
     sandboxctl start DIR | stop DIR | status DIR      switch a deployment on and off (its data is kept), see it

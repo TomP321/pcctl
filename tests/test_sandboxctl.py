@@ -1,6 +1,7 @@
 """sandboxctl: the parts of `test` that need no sandbox."""
 
 import hashlib
+import contextlib
 import os
 import stat
 import subprocess
@@ -283,6 +284,27 @@ class TestDeployment(unittest.TestCase):
         self.assertEqual(read_accounts(self.deployment)["OPENAI_API_KEY"], "")
         self.assertEqual(read_accounts(self.deployment)["CODEX_AUTH_JSON"], "")
         self.assertEqual(read_env(self.deployment), {"CLAUDE_LOGIN": "none", "CODEX_LOGIN": "none"})
+
+    def test_login_without_agent_asks_which_account_to_set_up(self) -> None:
+        from sandboxctl.accounts import account_summary, cmd_login
+        from sandboxctl.options import LoginOptions
+
+        (self.path / ".env").write_text("CLAUDE_LOGIN=subscription\nCODEX_LOGIN=api-key\n")
+        self.assertEqual(account_summary(self.deployment, "codex"), "Codex: API key")
+        args = LoginOptions(dir=str(self.path), agent=None, method=None, status=False)
+        for answer, expected in ((1, ["codex"]), (2, ["claude", "codex"])):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(self.subTest(answer=answer))
+                for name in ("interactive", "show_status", "apply_accounts"):
+                    stack.enter_context(patch("sandboxctl.accounts." + name, return_value=True))
+                ask = stack.enter_context(patch("sandboxctl.accounts.ask", return_value=answer))
+                choose = stack.enter_context(patch("sandboxctl.accounts.choose_login", return_value=None))
+                cmd_login(Configuration({}), args)
+                self.assertEqual(
+                    ask.call_args.args[1],
+                    ["Claude Code: subscription", "Codex: API key", "both"],
+                )
+                self.assertEqual([call.args[2] for call in choose.call_args_list], expected)
 
     def test_key_sync_rejects_malformed_file_and_name(self) -> None:
         from sandboxctl.common import CliError

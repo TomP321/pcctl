@@ -60,6 +60,38 @@ class LoginMethod(str, Enum):
 
 
 LOGIN_METHODS = tuple(method.value for method in LoginMethod)
+METHOD_TITLES = MappingProxyType({"subscription": "subscription", "api-key": "API key", "none": "no account"})
+
+
+def account_summary(deployment: Deployment, agent: str) -> str:
+    """Describe how an agent logs in, from the deployment's settings.
+
+    Args:
+        deployment: The deployment.
+        agent: The agent's name, a key of AGENTS.
+
+    Returns:
+        The agent's title and its login method.
+    """
+    method = read_env(deployment).get(AGENTS[agent].env) or ""
+    return f"{AGENTS[agent].title}: {METHOD_TITLES.get(method, 'not chosen yet')}"
+
+
+def choose_agents(deployment: Deployment) -> list[str]:
+    """Ask which of the agents' accounts to set up again.
+
+    Args:
+        deployment: The deployment.
+
+    Returns:
+        The names of the agents chosen.
+    """
+    names = list(AGENTS)
+    choice = ask(
+        "\nWhich account do you want to set up again?",
+        [account_summary(deployment, name) for name in names] + ["both"],
+    )
+    return names if choice == len(names) else [names[choice]]
 
 
 def choose_login(
@@ -73,7 +105,7 @@ def choose_login(
         method = LOGIN_METHODS[
             ask(
                 f"\n{a.title}: how does it log in?",
-                [a.sub, a.api, "not now (no account for it in this sandbox)"],
+                [a.sub, a.api, "no account for it in this sandbox (a stored login is removed)"],
             )
         ]
     login = LoginMethod(method)
@@ -179,9 +211,15 @@ def cmd_login(configuration: Configuration, args: LoginOptions) -> int:
     if args.status:
         show_status(configuration, d)
         return 0
-    agents = [args.agent] if args.agent else ["claude", "codex"]
     if not args.method and not interactive():
         raise CliError("give --method subscription|api-key|none (or run it in a terminal to be asked)")
+    if args.agent:
+        agents = [args.agent]
+    elif args.method:
+        agents = list(AGENTS)
+    else:
+        show_status(configuration, d)
+        agents = choose_agents(deployment)
     pending = [p for p in (choose_login(configuration, deployment, ag, args.method) for ag in agents) if p]
     apply_accounts(
         configuration,

@@ -128,7 +128,7 @@ file itself ensures the monitor sees atomic replacements. Upgrades never replace
 ## Accounts
 
 ```
-sandboxctl login DIR                  # asks for both agents: subscription, API key, or none
+sandboxctl login DIR                  # shows the accounts, asks which to set up again (one or both)
 sandboxctl login DIR codex --method api-key
 sandboxctl login DIR --status
 ```
