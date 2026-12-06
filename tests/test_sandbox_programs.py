@@ -324,6 +324,54 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(lines[2], "Unattended (no permission prompts): yes")
             self.assertIn("Claude Code claude-stored (default effort)", lines[3])
 
+    def test_status_json_reports_each_login(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".claude").mkdir()
+            (home / ".claude/.credentials.json").write_text("{}")
+            offered = [{"value": "claude-next", "label": "Next", "description": "Newest"}]
+            (home / ".claude.json").write_text(json.dumps({"additionalModelOptionsCache": offered}))
+            (home / ".codex").mkdir()
+            claims = {"email": "user@example.com", "auth_time": 1796000000}
+            claims["https://api.openai.com/auth"] = {"chatgpt_plan_type": "pro"}
+            payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+            auth = {"auth_mode": "chatgpt", "tokens": {"id_token": f"h.{payload}.s"}, "last_refresh": "2026-12-01"}
+            (home / ".codex/auth.json").write_text(json.dumps(auth))
+            models = [
+                {"slug": "gpt-b", "priority": 2},
+                {"slug": "gpt-hidden", "priority": 0, "visibility": "hide"},
+                {"slug": "gpt-a", "display_name": "GPT A", "priority": 1},
+            ]
+            (home / ".codex/models_cache.json").write_text(json.dumps({"models": models}))
+            with patch.dict(os.environ, {"HOME": str(home)}, clear=True):
+                config = replace(accounts.Config.from_env(), secrets_dir=home / "secrets")
+            answers = {
+                ("claude", "--version"): "2.1.400 (Claude Code)",
+                ("claude", "auth", "status"): json.dumps(
+                    {"loggedIn": True, "email": "user@example.com", "subscriptionType": "max"}
+                ),
+                (config.codex_bin, "--version"): "codex-cli 0.180.0",
+                (config.codex_bin, "login", "status"): "Logged in using ChatGPT",
+            }
+
+            def run(command, **unused_options):
+                return subprocess.CompletedProcess(command, 0, answers.get(tuple(command), ""), "")
+
+            with (
+                patch("sandboxd.account_report.subprocess.run", run),
+                patch("sandboxd.accounts.subprocess.run", run),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                self.assertEqual(accounts.serve(config, ["status", "--json"]), 0)
+            report = json.loads(stdout.getvalue())
+            claude, codex = report["agents"]["claude"], report["agents"]["codex"]
+            self.assertEqual((claude["version"], claude["method"], claude["plan"]), ("2.1.400", "browser", "max"))
+            self.assertEqual(claude["models"][0]["model"], "claude-next")
+            self.assertEqual((codex["version"], codex["method"], codex["plan"]), ("0.180.0", "browser", "pro"))
+            self.assertEqual((codex["email"], codex["logged_in"]), ("user@example.com", True))
+            self.assertEqual([model["model"] for model in codex["models"]], ["gpt-a", "gpt-b"])
+            self.assertEqual(report["lines"][1], "Codex: Logged in using ChatGPT")
+
 
 class UsageTest(unittest.TestCase):
     def test_memory_missing_or_malformed_meminfo(self) -> None:

@@ -7,6 +7,7 @@ from .model import API_KEYS as API_KEYS
 from .model import DEFAULT_MODELS as DEFAULT_MODELS
 from .model import EFFORTS as EFFORTS
 from .model import LOGINS as LOGINS
+from .model import MODEL as MODEL
 from .model import PATTERNS as PATTERNS
 from .model import SECRET_TITLES as SECRET_TITLES
 from .model import SECRETS as SECRETS

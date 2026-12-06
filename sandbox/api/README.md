@@ -14,7 +14,7 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `security/`: Argon2 passwords, signed session identifiers, the admin dependency and the API-key dependency by key type.
 - `routers/auth.py`: browser JSON login, logout and current identity.
 - `routers/health.py`: database readiness.
-- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`, `accounts.py`), signed-in users only.
+- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`, `accounts.py`, `updates.py`), signed-in users only.
 - `routers/v1/sessions.py`: read-only session listing for `api` keys; add another module with a router() function for each resource; the v1 package registers it.
 - `credentials.py`: create, change, revoke API keys; the internal key and name rules.
 - `accounts.py`: create, enable, disable, delete users and set passwords; the last-enabled-user and self rules.
@@ -27,6 +27,13 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - [`agent_accounts/`](sandboxapi/agent_accounts/README.md): the accounts folder of Claude Code and Codex, standard library only, shared with sandboxctl.
 - `account_updates.py`: the accounts as the admin shows them, and a change with its audit row.
 - `launcher_control.py`: calls to the launcher's account routes with the control token.
+- `software_updates/`: `upstream.py` reads what is published (Claude Code's `stable` and `latest` channels, Codex's
+  latest GitHub release, the Docker Hub tags of the running image's repository) and caches it in the context for
+  6 hours, 10 minutes after a source failed, since GitHub limits unauthenticated clients; `advice.py` compares it
+  with the sandbox's report and turns each newer version into a suggestion with its command, the image first
+  (the newest tag of the same variant, `1.9.0-cpu` for `1.8.0-cpu`); model suggestions are the extra models
+  Claude Code's account offers and the Codex models ranked above the one in use; `dismissed.py` keeps the
+  dismissed ones in `dismissed-models.json` of the accounts folder.
 - `manage.py`: the owner's commands for users, keys, accounts and prices (below), on the same functions as the admin.
 - `bootstrap.py`: the `init` service's role and `sandboxctl init`'s: create what a deployment's `data/` lacks (secrets, tokens, the first API key and its three key files, `restrictions.conf`, the price table, the default accounts), never overwriting, and give it to `SANDBOX_UID:SANDBOX_GID` when run as root. Standard library and Python 3.9 syntax, like `agent_accounts/`, because the zipapp imports it.
 - `key_files.py`: the first API key and the three files of the keys (`secrets/api_keys` in clear, `nginx/keys/api_keys.map`, the gateway's digests), shared by the bootstrap and `sandboxctl key`; standard library.
@@ -82,14 +89,19 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
 - `GET /api/admin/prices`: current update date, source and sorted model rates per million tokens; absent rates are null.
 - `POST /api/admin/prices`: refresh in a worker thread, returning changed flag, update date, added/kept model names and per-field old/new rates; 409 if busy, 502 if the source cannot be read or parsed.
 - `GET /api/admin/accounts`: `autonomous`, per agent `login`, `model`, `effort` and `secrets` (`{set, hint}`, the
-  hint `…` and the last four characters, null for `codex_auth_json`), and `status` (the lines of
-  `sandbox-accounts status` in the sandbox) or `status_error`. Secret values are never returned.
+  hint `…` and the last four characters, null for `codex_auth_json`), `status` (the lines of
+  `sandbox-accounts status` in the sandbox) and `report` (its JSON report, null from an older image), or
+  `status_error`. Secret values are never returned.
 - `PUT /api/admin/accounts`: any of `autonomous` and, per agent, `login`, `model`, `effort` and `secrets`
   (a string sets, `""` clears, null or absent keeps); 422 with one sentence when refused; answers the GET document.
 - `POST /api/admin/accounts/{agent}/login` (`{id}`), `GET|DELETE /api/admin/accounts/logins/{id}`,
   `POST /api/admin/accounts/logins/{id}/input` (`{text}`, one line): forwarded to the launcher with a 10-second
   timeout; 502 with one sentence when the launcher cannot be reached or refuses the token; its 400, 404 and 409
   become 422, 404 and 409.
+- `GET /api/admin/updates?refresh=`: `checked`, `software` (`name`, `installed`, `available`, `update`),
+  `suggestions` (`kind` image, agent or model, `title`, `detail`, `agent`, `model`, `command`) and `errors` (one
+  sentence per source that did not answer); `refresh=true` reads the sources again.
+- `POST /api/admin/updates/dismiss` (`{agent, model}`): stop suggesting that model; answers as the GET.
 - `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
 - `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
   `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.

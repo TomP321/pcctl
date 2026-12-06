@@ -13,7 +13,7 @@ from typing import cast
 from ..common import Document
 from .containers import HOME_IN
 from .context import Launcher, say
-from .docker import DockerError, attach_exec, demultiplex
+from .docker import DockerError, attach_exec
 from .login_output import device_code, first_url, plain_text
 from .models import LoginSession, LoginState
 from .project import main_container
@@ -89,34 +89,6 @@ def sandbox_container(state: Launcher) -> str:
     if main is None:
         raise RuntimeError(f"the {state.config.main_service} service of {state.config.project} is not running")
     return main
-
-
-def account_status(state: Launcher) -> Document:
-    """Run `sandbox-accounts status` in the sandbox container.
-
-    Args:
-        state: The launcher's state.
-
-    Returns:
-        {"lines": [...]}, the status lines.
-    """
-    created = cast(
-        Document,
-        state.docker(
-            "POST",
-            f"/containers/{sandbox_container(state)}/exec",
-            {
-                "Cmd": ["sandbox-run", "sandbox-accounts", "status"],
-                "User": "agent",
-                "AttachStdout": True,
-                "AttachStderr": True,
-                "WorkingDir": HOME_IN,
-            },
-        ),
-    )
-    payload = cast(bytes, state.docker("POST", f"/exec/{created['Id']}/start", {"Detach": False}, timeout=60, raw=True))
-    text = plain_text(demultiplex(payload).decode("utf-8", "replace"))
-    return {"lines": [line.rstrip() for line in text.splitlines() if line.strip()]}
 
 
 def sweep_logins(state: Launcher) -> None:

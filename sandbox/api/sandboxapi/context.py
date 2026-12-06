@@ -9,6 +9,7 @@ from fastapi import Request
 
 from .configuration import Settings
 from .database import Database
+from .software_updates import UpstreamCache
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class Context:
     launcher: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=10))
     finished_logins: set[str] = field(default_factory=set)
     finished_lock: Lock = field(default_factory=Lock)
+    upstream: UpstreamCache = field(default_factory=UpstreamCache)
+    web: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=10, follow_redirects=True))
 
 
 def context(request: Request) -> Context:

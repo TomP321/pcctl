@@ -238,11 +238,54 @@ export type AgentAccount = {
     effort: string
     secrets: Record<string, StoredSecret>
 }
+/** How an agent logs in: a browser login stored in the home, or what the admin set. */
+export type ReportedMethod = "browser" | "token" | "api-key" | "auth-json" | "none"
+export type OfferedModel = { model: string; label: string | null; description: string | null; priority?: number | null }
+/** What the sandbox says about an agent's login, version and models. */
+export type AgentReport = {
+    version: string | null
+    method: ReportedMethod
+    source: "admin" | "home" | null
+    logged_in: boolean
+    auth: string | null
+    email: string | null
+    organization: string | null
+    plan: string | null
+    expires: string | null
+    plan_until: string | null
+    logged_in_at: string | null
+    stored: string | null
+    model: string | null
+    effort: string | null
+    models: OfferedModel[]
+}
+export type AccountReport = {
+    agents: Record<AgentName, AgentReport>
+    autonomous: boolean
+    lines: string[]
+    checked: string
+}
 export type Accounts = {
     autonomous: boolean
     agents: Record<AgentName, AgentAccount>
     status: string[] | null
+    report?: AccountReport | null
     status_error: string | null
+}
+export type SoftwareVersion = { name: string; installed: string | null; available: string | null; update: boolean }
+export type UpdateSuggestion = {
+    kind: "image" | "agent" | "model"
+    title: string
+    detail: string
+    agent: AgentName | null
+    model: string | null
+    command: string | null
+}
+export type Updates = {
+    checked: string
+    software: SoftwareVersion[]
+    suggestions: UpdateSuggestion[]
+    errors: string[]
 }
 /** A secret left out is kept; "" clears it. */
 export type AgentAccountChange = {

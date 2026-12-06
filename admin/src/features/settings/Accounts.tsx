@@ -1,48 +1,18 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { admin } from "@/api/client"
-import type { Accounts as AccountsDocument, AccountsChange, AgentAccountChange, AgentName } from "@/api/types"
+import type { AccountsChange, AgentAccountChange, AgentName } from "@/api/types"
 import { Heading } from "@/app/heading"
 import { QueryState } from "@/components/states"
-import { Button } from "@/components/ui/button"
 import { agentTitles } from "./account-fields"
 import { AgentCard } from "./AgentCard"
 import { LoginDialog } from "./LoginDialog"
+import { LoginStatus } from "./LoginStatus"
+import { useUpdates } from "./update-check"
 
 function failureMessage(error: unknown) {
     return error instanceof Error ? error.message : String(error)
-}
-
-function Status({
-    accounts,
-    refreshing,
-    onRefresh,
-}: {
-    accounts: AccountsDocument
-    refreshing: boolean
-    onRefresh: () => void
-}) {
-    return (
-        <section className="space-y-2 rounded-xl border bg-card p-4" aria-label="Status in the sandbox">
-            <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold">Status in the sandbox</h2>
-                <Button size="sm" variant="outline" disabled={refreshing} onClick={onRefresh}>
-                    <RefreshCw /> Refresh
-                </Button>
-            </div>
-            {accounts.status ? (
-                <ul className="space-y-1 font-mono text-xs">
-                    {accounts.status.map((line, index) => (
-                        <li key={index}>{line}</li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="text-sm text-destructive">{accounts.status_error ?? "The status is not available."}</p>
-            )}
-        </section>
-    )
 }
 
 function Autonomous({ on, busy, onChange }: { on: boolean; busy: boolean; onChange: (on: boolean) => void }) {
@@ -69,6 +39,7 @@ function Autonomous({ on, busy, onChange }: { on: boolean; busy: boolean; onChan
 export function Accounts() {
     const client = useQueryClient()
     const accounts = useQuery({ queryKey: ["admin", "accounts"], queryFn: admin.accounts })
+    const updates = useUpdates()
     const [login, setLogin] = useState<{ agent: AgentName; id: string } | null>(null)
     const change = useMutation({
         mutationFn: (body: AccountsChange) => admin.changeAccounts(body),
@@ -102,8 +73,9 @@ export function Accounts() {
             <QueryState query={accounts}>
                 {(value) => (
                     <div className="space-y-4">
-                        <Status
+                        <LoginStatus
                             accounts={value}
+                            software={updates.data?.software}
                             refreshing={accounts.isFetching}
                             onRefresh={() => void accounts.refetch()}
                         />

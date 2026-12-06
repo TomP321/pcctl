@@ -18,6 +18,7 @@ import type {
     PriceTable,
     PriceReport,
     Accounts,
+    Updates,
     AccountsChange,
     AccountLogin,
     AgentName,
@@ -137,6 +138,9 @@ export const admin = {
     login: (id: string) => json<AccountLogin>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`),
     typeLogin: (id: string, text: string) =>
         send<{ ok: boolean }>(`/api/admin/accounts/logins/${encodeURIComponent(id)}/input`, "POST", { text }),
+    updates: (refresh = false) => json<Updates>(`/api/admin/updates${refresh ? "?refresh=true" : ""}`),
+    dismissModel: (agent: AgentName, model: string) =>
+        send<Updates>("/api/admin/updates/dismiss", "POST", { agent, model }),
     cancelLogin: (id: string) => send<void>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`, "DELETE"),
 }
 export async function optional<T>(work: Promise<T>): Promise<T | null> {

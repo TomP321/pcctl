@@ -3,6 +3,7 @@
 import json
 import socket
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -18,6 +19,22 @@ from sandboxapi.models.audit import Audit
 CSRF = {"X-Requested-With": "sandbox-admin"}
 KEY = "sk-ant-api03-" + "k" * 30
 LOGIN = "0123456789abcdef"
+CODEX_MODELS = [
+    {"model": "gpt-top", "priority": 1, "description": "Most capable"},
+    {"model": "gpt-6.2-sol", "priority": 2},
+]
+REPORT = {
+    "agents": {
+        "claude": {"version": "2.1.300", "method": "none", "model": None, "models": []},
+        "codex": {"version": "0.174.0", "method": "browser", "model": None, "models": CODEX_MODELS},
+    },
+    "lines": [],
+}
+DEPLOYMENT = {
+    "image": "owner/agent-sandbox:1.8.0-cpu",
+    "compose_files": ["/srv/pcctl/sandbox/compose.yaml", "/srv/pcctl/sandbox/compose.local.yaml"],
+    "folder": "/srv/pcctl/sandbox",
+}
 
 
 def local_sockets() -> bool:
@@ -67,7 +84,8 @@ class AccountRoutesTest(unittest.TestCase):
                 return httpx.Response(401, json={"error": "unauthorized"})
             path = request.url.path
             if path == "/accounts/status":
-                return httpx.Response(200, json={"lines": ["Claude Code: no account", "Codex: Not logged in"]})
+                lines = ["Claude Code: no account", "Codex: Not logged in"]
+                return httpx.Response(200, json={"lines": lines, "report": REPORT, "deployment": DEPLOYMENT})
             if path == "/accounts/login" and request.method == "POST":
                 if json.loads(request.content)["agent"] == "codex":
                     return httpx.Response(409, json={"error": "a login of codex is already running"})
@@ -98,6 +116,36 @@ class AccountRoutesTest(unittest.TestCase):
         with self.state.db.session() as session:
             rows = session.exec(select(Audit).where(col(Audit.action).startswith("accounts."))).all()
             return [(row.action, row.target) for row in rows]
+
+    def test_updates_suggest_the_image_the_agents_and_the_models(self) -> None:
+        from sandboxapi.software_updates import Upstream
+
+        tags = ("1.9.0-cpu", "1.9.0-cuda", "1.8.0-cpu", "cpu")
+        self.state.upstream.upstream = Upstream("2.1.300", "2.1.310", "0.174.0", tags)
+        self.state.upstream.checked, self.state.upstream.image = time.time(), DEPLOYMENT["image"]
+        shown = self.client.get("/api/admin/updates").json()
+        self.assertEqual(
+            [(item["name"], item["installed"], item["available"], item["update"]) for item in shown["software"]],
+            [
+                ("Sandbox image", "owner/agent-sandbox:1.8.0-cpu", "1.9.0-cpu", True),
+                ("Claude Code", "2.1.300", "2.1.310", True),
+                ("Codex", "0.174.0", "0.174.0", False),
+            ],
+        )
+        kinds = [(item["kind"], item.get("model")) for item in shown["suggestions"]]
+        self.assertEqual(kinds, [("image", None), ("agent", None), ("model", "gpt-top")])
+        self.assertEqual(
+            shown["suggestions"][0]["command"],
+            "cd /srv/pcctl/sandbox && git pull && docker compose -f compose.yaml -f compose.local.yaml pull"
+            " && docker compose -f compose.yaml -f compose.local.yaml up -d",
+        )
+        body = {"agent": "codex", "model": "gpt-top"}
+        self.assertEqual(self.client.post("/api/admin/updates/dismiss", json=body).status_code, 403)
+        dismissed = self.client.post("/api/admin/updates/dismiss", json=body, headers=CSRF).json()
+        self.assertEqual([item["kind"] for item in dismissed["suggestions"]], ["image", "agent"])
+        self.assertIn("gpt-top", (self.config.accounts / "dismissed-models.json").read_text())
+        refused = self.client.post("/api/admin/updates/dismiss", json={"agent": "x", "model": "m"}, headers=CSRF)
+        self.assertEqual(refused.status_code, 422)
 
     def test_signed_in_only_and_changes_need_csrf(self) -> None:
         anonymous = TestClient(self.client.app, base_url="https://testserver")

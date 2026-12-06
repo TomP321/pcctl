@@ -1,6 +1,8 @@
 """Account selection and attachment."""
 
 import base64
+import contextlib
+import io
 import json
 import os
 import re
@@ -9,6 +11,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from .account_report import account_report
 from .account_store import read_settings, settings_environment
 from .common import Document, atomic_json
 from .configuration import AccountsConfig as Config
@@ -262,8 +265,22 @@ def notes(config: Config) -> None:
                 f.write(new)
 
 
-def status(config: Config) -> int:
-    """Print the attached account status."""
+def status(config: Config, *, as_json: bool = False) -> int:
+    """Print the attached account status.
+
+    Args:
+        config: The accounts configuration.
+        as_json: Print the report of account_report.py, which holds the plain lines too.
+
+    Returns:
+        0.
+    """
+    if as_json:
+        lines = io.StringIO()
+        with contextlib.redirect_stdout(lines):
+            status(config)
+        print(json.dumps(account_report(config, secret, lines.getvalue().splitlines())))
+        return 0
     print(
         "Claude Code:",
         "subscription token set in the admin settings"
@@ -293,7 +310,7 @@ def serve(config: Config, argv: list[str]) -> int:
     """Run the service with the supplied state."""
     config = stored_settings(config)
     if argv[:1] == ["status"]:
-        return status(config)
+        return status(config, as_json="--json" in argv[1:])
     config.work.mkdir(exist_ok=True, parents=True)
     env: dict[str, str] = {}
     for step in (claude, codex):

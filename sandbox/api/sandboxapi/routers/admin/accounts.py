@@ -27,14 +27,19 @@ def account_document(state: Context) -> dict[str, Any]:
         state: The runtime services.
 
     Returns:
-        The settings, the status lines of the sandbox (or null) and the error that kept them (or null).
+        The settings, the status lines and report of the sandbox (or null) and the error that kept them (or null).
     """
     document = account_settings(state.settings)
     try:
-        lines = call_launcher(state, "GET", "/accounts/status").get("lines")
-        document.update(status=[str(line) for line in lines] if isinstance(lines, list) else [], status_error=None)
+        status = call_launcher(state, "GET", "/accounts/status")
+        lines, report = status.get("lines"), status.get("report")
+        document.update(
+            status=[str(line) for line in lines] if isinstance(lines, list) else [],
+            report=report if isinstance(report, dict) else None,
+            status_error=None,
+        )
     except AdminError as error:
-        document.update(status=None, status_error=str(error))
+        document.update(status=None, report=None, status_error=str(error))
     return document
 
 

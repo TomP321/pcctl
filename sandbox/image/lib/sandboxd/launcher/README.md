@@ -16,7 +16,9 @@ Functions call the injected Docker client and the persistent record helpers.
 - `containers`: container, exec and network operations.
 - `project`: the Compose project's main container, and the read-only mounts of `SANDBOX_DEV_SOURCE`.
 - `logins`: prepare homes and synchronize renewed credentials.
-- `account_logins`: account status and subscription logins run in the sandbox container for the backend.
+- `account_logins`: subscription logins run in the sandbox container for the backend.
+- `account_status`: the account status route: `sandbox-accounts status --json` in the sandbox container, and the
+  image and Compose files that started it (the labels `com.docker.compose.project.config_files` and `working_dir`).
 - `login_output`: plain text, link and device code from a login's terminal output.
 - `workers`: persistent task state and worker lifecycle.
 - `service`: startup and periodic reaper.
@@ -67,7 +69,8 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   `PASS_ENV`, so an admin change reaches the next task or session without a restart. Containers already running
   keep the environment they were created with. When the folder is missing (a deployment not yet migrated) the
   launcher's own environment is forwarded as before.
-- `/accounts/status` (GET), `/accounts/login` (POST `{"agent"}` → `{"id"}`), `/accounts/login/<id>` (GET, DELETE)
+- `/accounts/status` (GET → `{"lines", "report", "deployment"}`; `report` is null for an image older than the
+  report, `deployment` is `{"image", "compose_files", "folder"}`), `/accounts/login` (POST `{"agent"}` → `{"id"}`), `/accounts/login/<id>` (GET, DELETE)
   and `/accounts/login/<id>/input` (POST `{"text"}`) serve the backend only: they accept the control token and
   nothing else, and the task routes refuse the control token, so the gateway's token cannot start logins and the
   backend's cannot run tasks. Errors: 400 for a bad request, 404 for an unknown login, 409 when a login of that

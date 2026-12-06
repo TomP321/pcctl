@@ -12,6 +12,10 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 - `configuration`: frozen configuration for account attachment, tracing, recording, usage and limit records.
 - `accounts`: account configuration and agent notes.
 - `account_store`: read the accounts folder set in the admin: its settings and secrets as environment variables.
+- `account_report`: `sandbox-accounts status --json`: per agent its version, login method and source, whether it
+  is logged in, the account, plan and expiry (`claude auth status`, the claims of Codex's `id_token`, read and
+  never checked) and the models it offers (`additionalModelOptionsCache` of `~/.claude.json`, Codex's
+  `models_cache.json`), with the plain status lines.
 - `exectrace`: program-start datagrams and rotating records.
 - `recorder`: continuous screen recording and local retention.
 - `usage`: resource sample collection and rotation.

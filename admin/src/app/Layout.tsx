@@ -12,6 +12,7 @@ import {
     Users,
     BadgeDollarSign,
     UserRoundCog,
+    ArrowUpCircle,
 } from "lucide-react"
 import {
     Sidebar,
@@ -31,6 +32,7 @@ import { api, signOut, type Identity } from "@/api/client"
 import { ThemeSwitch } from "./Theme"
 import { duration } from "@/lib/format"
 import { Badge } from "@/components/ui/badge"
+import { useUpdates } from "@/features/settings/update-check"
 const nav = [
     { path: "/", label: "Sessions", icon: List },
     { path: "/usage", label: "Usage", icon: ChartNoAxesCombined },
@@ -41,11 +43,14 @@ const settings = [
     { path: "/settings/keys", label: "API keys", icon: KeyRound },
     { path: "/settings/users", label: "Users", icon: Users },
     { path: "/settings/prices", label: "Prices", icon: BadgeDollarSign },
+    { path: "/settings/updates", label: "Updates", icon: ArrowUpCircle },
 ]
 export function Layout({ identity }: { identity: Identity }) {
     const { pathname } = useLocation()
     const status = useQuery({ queryKey: ["status"], queryFn: () => api.status(), refetchInterval: 10000 })
     const value = status.data
+    const updates = useUpdates()
+    const suggested = updates.data?.suggestions.length ?? 0
     return (
         <SidebarProvider>
             <Sidebar>
@@ -81,6 +86,11 @@ export function Layout({ identity }: { identity: Identity }) {
                                         <Link to={path}>
                                             <Icon />
                                             {label}
+                                            {path === "/settings/updates" && suggested > 0 && (
+                                                <Badge className="ml-auto" aria-label={`${suggested} suggested`}>
+                                                    {suggested}
+                                                </Badge>
+                                            )}
                                         </Link>
                                     </SidebarMenuButton>
                                 </SidebarMenuItem>

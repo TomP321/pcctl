@@ -711,13 +711,21 @@ class AccountRoutesTest(LauncherFixture):
         self.assertEqual(call(self.handler, "POST", "/session", {"session": "x"}, bearer=control)[0], 401)
         self.assertEqual(call(self.handler, "GET", "/workers", bearer=task)[0], 200)
         status, answer = call(self.handler, "GET", "/accounts/status", bearer=control)
-        self.assertEqual((status, answer), (200, {"lines": ["curl: (7"]}))
+        self.assertEqual((status, answer["lines"], answer["report"]), (200, ["curl: (7"], None))
+        self.assertEqual(answer["deployment"]["folder"], "/srv/checkout/sandbox")
         create = [r for r in FakeDocker.state["requests"] if r[1] == "/v1.45/containers/main-container/exec"]
-        self.assertEqual(json.loads(create[-1][2])["Cmd"], ["sandbox-run", "sandbox-accounts", "status"])
+        self.assertEqual(json.loads(create[-1][2])["Cmd"], ["sandbox-run", "sandbox-accounts", "status", "--json"])
         self.assertEqual(call(self.handler, "GET", "/accounts/login/0123456789abcdef", bearer=control)[0], 404)
         self.assertEqual(call(self.handler, "POST", "/accounts/login", {"agent": "other"}, bearer=control)[0], 400)
         os.remove(os.path.join(self.tmp, "control-token"))
         self.assertEqual(call(self.handler, "GET", "/accounts/status", bearer=control)[0], 401)
+
+    def test_status_takes_the_report_among_the_lines(self):
+        from sandboxd.launcher.account_status import report_of
+
+        report = {"agents": {}, "lines": ["Claude Code: no account"]}
+        self.assertEqual(report_of(["warning: slow", json.dumps(report)]), report)
+        self.assertIsNone(report_of(["Claude Code: no account", "{not json"]))
 
     def test_codex_device_login_gives_its_link_and_code(self):
         tick = "Logged in ✓\r\n".encode()
