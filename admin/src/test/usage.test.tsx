@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { keepOnly } from "./column-filter"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
@@ -113,16 +114,16 @@ describe("usage table", () => {
         )
         expect(await screen.findByText("7 requests")).toBeVisible()
         expect(screen.getByText("100 output")).toBeVisible()
-        fireEvent.change(screen.getByLabelText("Harness"), { target: { value: "codex" } })
+        keepOnly(screen, "Harness", "codex")
         expect(screen.getByText("4 requests")).toBeVisible()
         expect(screen.getByText("60 output")).toBeVisible()
         expect(screen.getByText("1 of 2 rows")).toBeVisible()
-        fireEvent.change(screen.getByLabelText("Harness"), { target: { value: "" } })
+        fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
         fireEvent.change(screen.getByLabelText("Filter rows"), { target: { value: "session-one" } })
         expect(screen.getByText("3 requests")).toBeVisible()
         expect(screen.getByRole("link", { name: "session-one" })).toHaveAttribute("href", "/sessions/session-one")
         fireEvent.change(screen.getByLabelText("Filter rows"), { target: { value: "" } })
-        fireEvent.change(screen.getByLabelText("Model"), { target: { value: "model-a" } })
+        keepOnly(screen, "Model", "model-a")
         expect(screen.getByText("40 output")).toBeVisible()
     })
 })

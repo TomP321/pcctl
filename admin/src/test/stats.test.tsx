@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { keepOnly } from "./column-filter"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation, useNavigate } from "react-router"
@@ -233,7 +234,7 @@ describe("Stats", () => {
             "/sessions/session-long",
         ])
     })
-    it("lists every session in a table filtered by text, model and harness", async () => {
+    it("lists every session in a table filtered by text and by the values of any column", async () => {
         statsView(stats)
         const table = within((await screen.findByRole("heading", { name: "Sessions" })).closest("section")!)
         const ids = () => table.getAllByRole("link").map((link) => link.textContent)
@@ -241,16 +242,16 @@ describe("Stats", () => {
         expect(table.getAllByRole("row")[1]).toHaveTextContent("$6.00")
         expect(table.getAllByRole("row")[2]).toHaveTextContent("1 unpriced")
         expect(table.getAllByRole("row")[2]).toHaveTextContent("900")
-        fireEvent.change(table.getByLabelText("Model"), { target: { value: "model-b" } })
+        keepOnly(table, "Models", "model-b")
         expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-long"])
         expect(table.getByText("1 of 2 sessions")).toBeVisible()
-        fireEvent.change(table.getByLabelText("Model"), { target: { value: "" } })
+        fireEvent.click(table.getByRole("button", { name: "Clear filters" }))
         fireEvent.change(table.getByLabelText("Filter sessions"), { target: { value: "admin" } })
         expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-cost"])
         fireEvent.change(table.getByLabelText("Filter sessions"), { target: { value: "" } })
-        fireEvent.change(table.getByLabelText("Harness"), { target: { value: "claude-code" } })
+        keepOnly(table, "Harness", "claude-code")
         expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-long"])
-        fireEvent.change(table.getByLabelText("Harness"), { target: { value: "" } })
+        fireEvent.click(table.getByRole("button", { name: "Clear filters" }))
         fireEvent.click(table.getByRole("button", { name: "Duration" }))
         expect(table.getAllByRole("link")[0]).toHaveAttribute("href", "/sessions/session-long")
     })
@@ -296,5 +297,28 @@ describe("Stats", () => {
             session_list: [],
         })
         expect(await screen.findByText("No completed sessions with usage in this period.")).toBeVisible()
+    })
+})
+
+describe("column filters", () => {
+    it("list each column's values with their rows, follow the other filters and search the values", async () => {
+        statsView(stats)
+        const table = within((await screen.findByRole("heading", { name: "Sessions" })).closest("section")!)
+        fireEvent.click(table.getByRole("button", { name: "Filter Key" }))
+        const keys = within(table.getByRole("dialog", { name: "Key values" }))
+        expect(keys.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["admin1", "ci1"])
+        fireEvent.change(keys.getByLabelText("Search Key values"), { target: { value: "ad" } })
+        fireEvent.click(keys.getByRole("button", { name: "Only matches" }))
+        expect(table.getByRole("button", { name: "Filter Key" })).toHaveAttribute("aria-pressed", "true")
+        fireEvent.keyDown(document, { key: "Escape" })
+        expect(table.queryByRole("dialog")).toBeNull()
+        expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-cost"])
+        fireEvent.click(table.getByRole("button", { name: "Filter Models" }))
+        const models = within(table.getByRole("dialog", { name: "Models values" }))
+        expect(models.getAllByRole("checkbox")).toHaveLength(1)
+        fireEvent.keyDown(document, { key: "Escape" })
+        fireEvent.click(table.getByRole("button", { name: "Clear filters" }))
+        expect(table.getAllByRole("link")).toHaveLength(2)
+        expect(table.getByRole("button", { name: "Filter Key" })).toHaveAttribute("aria-pressed", "false")
     })
 })

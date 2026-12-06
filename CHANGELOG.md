@@ -4,6 +4,7 @@
 
 Added
 - Stats: input, output, cache read and cache write tokens in the cards and the model table, and a table of every session of the period (filter by text, model and harness, sort by any column) in place of the ten most expensive and longest; the Usage table can be filtered and sorted too, its totals following the filters. `/monitor/stats` returns `session_list` instead of `top_sessions`.
+- Admin tables (Sessions, Stats sessions, Usage): every column has a filter listing its values with their row counts, searchable, as in spreadsheets; each column lists the values left by the others' filters.
 - Session replay: full screen keeps the timeline and the event list next to the video (button, `f`, double click).
 
 Changed

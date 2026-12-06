@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from "react-router"
 import type { Session } from "@/api/types"
 import { SessionsTable } from "@/features/sessions/Sessions"
 import { inRange, keyCounts } from "@/features/sessions/filters"
+import { keepOnly } from "./column-filter"
 
 const now = Date.parse("2026-12-06T12:00:00Z") / 1000
 const base: Session = { id: "", client: null, key: "alpha", started: null, last: null, calls: 1, video: false }
@@ -57,5 +58,14 @@ describe("session filters", () => {
         view("/?range=30d&key=alpha")
         expect(shown()).toEqual(["hour", "weeks"])
         expect(screen.getByRole("button", { name: "1 month" })).toHaveAttribute("aria-pressed", "true")
+    })
+    it("filters by the values of a column, alongside the window", () => {
+        view()
+        keepOnly(screen, "Key", "beta")
+        expect(shown()).toEqual(["days", "old"])
+        fireEvent.click(screen.getByRole("button", { name: "1 week" }))
+        expect(shown()).toEqual(["days"])
+        fireEvent.click(screen.getByRole("button", { name: "Clear column filters" }))
+        expect(shown()).toEqual(["hour", "days"])
     })
 })

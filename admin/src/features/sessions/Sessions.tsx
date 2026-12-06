@@ -15,6 +15,8 @@ import { DeleteSessions } from "./DeleteSessions"
 import { inRange, keyCounts, rangeId, ranges } from "./filters"
 import { SortHead } from "@/components/SortHead"
 import { compareValues, nextDirection, type SortValue } from "@/lib/sort"
+import { ColumnFilter } from "@/components/ColumnFilter"
+import { useColumnFilters, type FilterColumn } from "@/components/column-filters"
 
 const sortValues = {
     started: (session: Session): SortValue => (session.started ? Date.parse(session.started.replace(" ", "T")) : null),
@@ -22,6 +24,17 @@ const sortValues = {
     cost: (session: Session): SortValue => session.cost_usd,
     calls: (session: Session): SortValue => session.calls,
 }
+const runLabel = (run: NonNullable<Session["runs"]>[number]) =>
+    `${run.harness} · ${run.model ?? "unknown"} · ${run.effort ?? "—"}`
+const filterColumns: FilterColumn<Session>[] = [
+    { label: "Started", value: sortValues.started, text: (s) => date(s.started) },
+    { label: "Duration", value: sortValues.duration, text: (s) => duration(s.duration_s) },
+    { label: "Client", value: (s) => s.client ?? null },
+    { label: "Key", value: (s) => s.key ?? null },
+    { label: "Calls", value: sortValues.calls },
+    { label: "Harness / model / effort", value: () => null, text: (s) => (s.runs ?? []).map(runLabel) },
+    { label: "Cost", value: sortValues.cost, text: (s) => money(s.cost_usd) },
+]
 type SortKey = keyof typeof sortValues
 function sortKey(value: string | null): SortKey {
     return value === "duration" || value === "cost" || value === "calls" ? value : "started"
@@ -56,13 +69,44 @@ export function SessionsTable({
         next.set("dir", nextDirection(key === sort, direction))
         setParams(next)
     }
+    const filters = useColumnFilters(recent, filterColumns)
+    function filterOf(label: string) {
+        const column = filterColumns.find((item) => item.label === label)!
+        return (
+            <ColumnFilter
+                label={label}
+                values={filters.values(column)}
+                selected={filters.selected(label)}
+                onChange={(value) => filters.select(label, value)}
+            />
+        )
+    }
     function sortable(key: SortKey, label: string) {
-        return <SortHead label={label} active={sort === key} direction={direction} onSort={() => changeSort(key)} />
+        return (
+            <SortHead
+                label={label}
+                active={sort === key}
+                direction={direction}
+                onSort={() => changeSort(key)}
+                filter={filterOf(label)}
+            />
+        )
+    }
+    function plain(label: string) {
+        return (
+            <TableHead>
+                <span className="inline-flex items-center gap-1">
+                    {label}
+                    {filterOf(label)}
+                </span>
+            </TableHead>
+        )
     }
     const [selected, setSelected] = useState<string[]>([])
     const [deleting, setDeleting] = useState<Session[] | null>(null)
     const rows = recent
         .filter((s) => !keyName || s.key === keyName)
+        .filter(filters.passes)
         .filter((s) => JSON.stringify(s).toLowerCase().includes(filter.toLowerCase()))
         .sort((a, b) => compareValues(sortValues[sort](a), sortValues[sort](b), direction))
     const eligible = rows.filter((row) => row.active === false)
@@ -107,6 +151,11 @@ export function SessionsTable({
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                 />
+                {filters.active && (
+                    <Button size="sm" variant="ghost" onClick={filters.clear}>
+                        Clear column filters
+                    </Button>
+                )}
             </div>
             {canDelete && selectedRows.length > 0 && (
                 <div className="flex items-center gap-3 rounded-lg border p-3">
@@ -123,7 +172,7 @@ export function SessionsTable({
                     onDeleted={(ids) => setSelected((old) => old.filter((id) => !ids.includes(id)))}
                 />
             )}
-            {rows.length ? (
+            {recent.length ? (
                 <div className="overflow-x-auto rounded-xl border">
                     <Table>
                         <TableHeader>
@@ -153,14 +202,24 @@ export function SessionsTable({
                                 )}
                                 {sortable("started", "Started")}
                                 {sortable("duration", "Duration")}
-                                <TableHead>Client</TableHead>
-                                <TableHead>Key</TableHead>
+                                {plain("Client")}
+                                {plain("Key")}
                                 {sortable("calls", "Calls")}
-                                <TableHead>Harness / model / effort</TableHead>
+                                {plain("Harness / model / effort")}
                                 {sortable("cost", "Cost")}
                             </TableRow>
                         </TableHeader>
                         <TableBody>
+                            {!rows.length && (
+                                <TableRow>
+                                    <TableCell
+                                        colSpan={canDelete ? 8 : 7}
+                                        className="text-center text-muted-foreground"
+                                    >
+                                        No matching sessions.
+                                    </TableCell>
+                                </TableRow>
+                            )}
                             {rows.map((s) => (
                                 <TableRow
                                     key={s.id}
@@ -206,7 +265,7 @@ export function SessionsTable({
                                         <div className="flex flex-wrap gap-1">
                                             {s.runs?.map((r, i) => (
                                                 <Badge key={i} variant="secondary">
-                                                    {r.harness} · {r.model ?? "unknown"} · {r.effort ?? "—"}
+                                                    {runLabel(r)}
                                                 </Badge>
                                             ))}
                                         </div>

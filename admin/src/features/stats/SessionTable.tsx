@@ -1,10 +1,10 @@
 import { Link } from "react-router"
 import type { StatsSession } from "@/api/types"
-import { FilterTable, type Choice, type Column } from "@/components/FilterTable"
+import { FilterTable, type Column } from "@/components/FilterTable"
 import { count, date, duration, money } from "@/lib/format"
 
 const columns: Column<StatsSession>[] = [
-    { label: "Started", value: (s) => s.started, cell: (s) => date(s.started) },
+    { label: "Started", value: (s) => s.started, cell: (s) => date(s.started), text: (s) => date(s.started) },
     {
         label: "Session",
         value: (s) => s.id,
@@ -18,16 +18,48 @@ const columns: Column<StatsSession>[] = [
         ),
     },
     { label: "Key", value: (s) => s.key },
-    { label: "Models", value: (s) => s.models.join(", ") || null },
-    { label: "Duration", value: (s) => s.duration_s, cell: (s) => duration(s.duration_s) },
-    { label: "Requests", value: (s) => s.requests, cell: (s) => count(s.requests) },
-    { label: "Input", value: (s) => s.tokens.input, cell: (s) => count(s.tokens.input) },
-    { label: "Output", value: (s) => s.tokens.output, cell: (s) => count(s.tokens.output) },
-    { label: "Cache read", value: (s) => s.tokens.cache_read, cell: (s) => count(s.tokens.cache_read) },
-    { label: "Cache write", value: (s) => s.tokens.cache_write, cell: (s) => count(s.tokens.cache_write) },
+    { label: "Harness", value: (s) => s.harnesses.join(", ") || null, text: (s) => s.harnesses },
+    { label: "Models", value: (s) => s.models.join(", ") || null, text: (s) => s.models },
+    {
+        label: "Duration",
+        value: (s) => s.duration_s,
+        cell: (s) => duration(s.duration_s),
+        text: (s) => duration(s.duration_s),
+    },
+    {
+        label: "Requests",
+        value: (s) => s.requests,
+        cell: (s) => count(s.requests),
+        text: (s) => String(count(s.requests)),
+    },
+    {
+        label: "Input",
+        value: (s) => s.tokens.input,
+        cell: (s) => count(s.tokens.input),
+        text: (s) => String(count(s.tokens.input)),
+    },
+    {
+        label: "Output",
+        value: (s) => s.tokens.output,
+        cell: (s) => count(s.tokens.output),
+        text: (s) => String(count(s.tokens.output)),
+    },
+    {
+        label: "Cache read",
+        value: (s) => s.tokens.cache_read,
+        cell: (s) => count(s.tokens.cache_read),
+        text: (s) => String(count(s.tokens.cache_read)),
+    },
+    {
+        label: "Cache write",
+        value: (s) => s.tokens.cache_write,
+        cell: (s) => count(s.tokens.cache_write),
+        text: (s) => String(count(s.tokens.cache_write)),
+    },
     {
         label: "Cost",
         value: (s) => s.cost_usd,
+        text: (s) => money(s.cost_usd),
         cell: (s) => (
             <>
                 {money(s.cost_usd)}
@@ -37,11 +69,6 @@ const columns: Column<StatsSession>[] = [
             </>
         ),
     },
-]
-
-const choices: Choice<StatsSession>[] = [
-    { label: "Model", value: (s) => s.models },
-    { label: "Harness", value: (s) => s.harnesses },
 ]
 
 /** Every completed session of the period, filterable and sortable, with its tokens and cost. */
@@ -54,7 +81,6 @@ export function SessionTable({ sessions }: { sessions: StatsSession[] }) {
                 rows={sessions}
                 columns={columns}
                 rowKey={(s) => s.id}
-                choices={choices}
                 sort={{ label: "Cost", direction: "desc" }}
                 empty="No completed sessions in this period."
             />
