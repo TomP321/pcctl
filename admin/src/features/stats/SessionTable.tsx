@@ -1,10 +1,17 @@
 import { Link } from "react-router"
 import type { StatsSession } from "@/api/types"
 import { FilterTable, type Column } from "@/components/FilterTable"
+import { costRanges, countRanges, dateRanges, durationRanges, tokenRanges } from "@/components/column-filters"
 import { count, date, duration, money } from "@/lib/format"
 
 const columns: Column<StatsSession>[] = [
-    { label: "Started", value: (s) => s.started, cell: (s) => date(s.started), text: (s) => date(s.started) },
+    {
+        label: "Started",
+        value: (s) => s.started,
+        cell: (s) => date(s.started),
+        text: (s) => date(s.started),
+        ranges: dateRanges((s) => s.started),
+    },
     {
         label: "Session",
         value: (s) => s.id,
@@ -25,41 +32,48 @@ const columns: Column<StatsSession>[] = [
         value: (s) => s.duration_s,
         cell: (s) => duration(s.duration_s),
         text: (s) => duration(s.duration_s),
+        ranges: durationRanges((s) => s.duration_s),
     },
     {
         label: "Requests",
         value: (s) => s.requests,
         cell: (s) => count(s.requests),
         text: (s) => String(count(s.requests)),
+        ranges: countRanges((s) => s.requests),
     },
     {
         label: "Input",
         value: (s) => s.tokens.input,
         cell: (s) => count(s.tokens.input),
         text: (s) => String(count(s.tokens.input)),
+        ranges: tokenRanges((s) => s.tokens.input),
     },
     {
         label: "Output",
         value: (s) => s.tokens.output,
         cell: (s) => count(s.tokens.output),
         text: (s) => String(count(s.tokens.output)),
+        ranges: tokenRanges((s) => s.tokens.output),
     },
     {
         label: "Cache read",
         value: (s) => s.tokens.cache_read,
         cell: (s) => count(s.tokens.cache_read),
         text: (s) => String(count(s.tokens.cache_read)),
+        ranges: tokenRanges((s) => s.tokens.cache_read),
     },
     {
         label: "Cache write",
         value: (s) => s.tokens.cache_write,
         cell: (s) => count(s.tokens.cache_write),
         text: (s) => String(count(s.tokens.cache_write)),
+        ranges: tokenRanges((s) => s.tokens.cache_write),
     },
     {
         label: "Cost",
         value: (s) => s.cost_usd,
         text: (s) => money(s.cost_usd),
+        ranges: costRanges((s) => s.cost_usd),
         cell: (s) => (
             <>
                 {money(s.cost_usd)}

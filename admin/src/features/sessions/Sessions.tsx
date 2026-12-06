@@ -16,7 +16,14 @@ import { inRange, keyCounts, rangeId, ranges } from "./filters"
 import { SortHead } from "@/components/SortHead"
 import { compareValues, nextDirection, type SortValue } from "@/lib/sort"
 import { ColumnFilter } from "@/components/ColumnFilter"
-import { useColumnFilters, type FilterColumn } from "@/components/column-filters"
+import {
+    costRanges,
+    countRanges,
+    dateRanges,
+    durationRanges,
+    useColumnFilters,
+    type FilterColumn,
+} from "@/components/column-filters"
 
 const sortValues = {
     started: (session: Session): SortValue => (session.started ? Date.parse(session.started.replace(" ", "T")) : null),
@@ -27,13 +34,18 @@ const sortValues = {
 const runLabel = (run: NonNullable<Session["runs"]>[number]) =>
     `${run.harness} · ${run.model ?? "unknown"} · ${run.effort ?? "—"}`
 const filterColumns: FilterColumn<Session>[] = [
-    { label: "Started", value: sortValues.started, text: (s) => date(s.started) },
-    { label: "Duration", value: sortValues.duration, text: (s) => duration(s.duration_s) },
+    { label: "Started", value: sortValues.started, text: (s) => date(s.started), ranges: dateRanges((s) => s.started) },
+    {
+        label: "Duration",
+        value: sortValues.duration,
+        text: (s) => duration(s.duration_s),
+        ranges: durationRanges((s) => s.duration_s),
+    },
     { label: "Client", value: (s) => s.client ?? null },
     { label: "Key", value: (s) => s.key ?? null },
-    { label: "Calls", value: sortValues.calls },
+    { label: "Calls", value: sortValues.calls, ranges: countRanges((s) => s.calls) },
     { label: "Harness / model / effort", value: () => null, text: (s) => (s.runs ?? []).map(runLabel) },
-    { label: "Cost", value: sortValues.cost, text: (s) => money(s.cost_usd) },
+    { label: "Cost", value: sortValues.cost, text: (s) => money(s.cost_usd), ranges: costRanges((s) => s.cost_usd) },
 ]
 type SortKey = keyof typeof sortValues
 function sortKey(value: string | null): SortKey {
@@ -76,6 +88,7 @@ export function SessionsTable({
             <ColumnFilter
                 label={label}
                 values={filters.values(column)}
+                ranges={!!column.ranges}
                 selected={filters.selected(label)}
                 onChange={(value) => filters.select(label, value)}
             />

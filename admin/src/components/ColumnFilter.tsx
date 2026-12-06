@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
-/** A value present in a column, with the rows that have it. */
+/** A value present in a column, with the rows that have it among those the other filters leave. */
 export interface ColumnValue {
     value: string
     count: number
@@ -22,9 +22,12 @@ export function ColumnFilter({
     values,
     selected,
     onChange,
+    ranges = false,
 }: {
     label: string
     values: ColumnValue[]
+    /** the values are a few ranges, such as "< 30 s", that need no search */
+    ranges?: boolean
     selected: Set<string> | null
     onChange: (selected: Set<string> | null) => void
 }) {
@@ -74,13 +77,15 @@ export function ColumnFilter({
                     aria-label={`${label} values`}
                     className="absolute top-full left-0 z-30 mt-1 w-64 space-y-2 rounded-md border bg-popover p-2 text-sm font-normal text-popover-foreground shadow-md"
                 >
-                    <Input
-                        autoFocus
-                        aria-label={`Search ${label} values`}
-                        placeholder="Search values…"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                    />
+                    {!ranges && (
+                        <Input
+                            autoFocus
+                            aria-label={`Search ${label} values`}
+                            placeholder="Search values…"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                        />
+                    )}
                     <div className="flex gap-1">
                         <Button
                             size="sm"
@@ -105,7 +110,13 @@ export function ColumnFilter({
                     <ul className="max-h-64 overflow-auto">
                         {matching.slice(0, SHOWN).map((item) => (
                             <li key={item.value}>
-                                <label className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 hover:bg-muted">
+                                <label
+                                    className={cn(
+                                        "flex cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 hover:bg-muted",
+                                        !item.count && "text-muted-foreground",
+                                    )}
+                                    title={item.count ? undefined : "No row left by the other filters has it"}
+                                >
                                     <input
                                         type="checkbox"
                                         checked={kept(item.value)}

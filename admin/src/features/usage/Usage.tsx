@@ -6,6 +6,7 @@ import { Heading } from "@/app/heading"
 import { Link } from "react-router"
 import { QueryState } from "@/components/states"
 import { FilterTable, type Column } from "@/components/FilterTable"
+import { costRanges, countRanges, dateRanges, durationRanges, tokenRanges } from "@/components/column-filters"
 import { count, date, duration, money } from "@/lib/format"
 import { CurrentLimits } from "./Limits"
 const harness = (r: AgentRow) => (r.agent === "claude" ? "claude-code" : r.agent)
@@ -33,29 +34,56 @@ function columns(by: string): Column<AgentRow>[] {
                   },
               ]
             : []),
-        { label: "Started", value: (r) => r.first, cell: (r) => date(r.first), text: (r) => date(r.first) },
+        {
+            label: "Started",
+            value: (r) => r.first,
+            cell: (r) => date(r.first),
+            text: (r) => date(r.first),
+            ranges: dateRanges((r) => r.first),
+        },
         {
             label: "Duration",
             value: (r) => r.last - r.first,
             cell: (r) => duration(r.last - r.first),
             text: (r) => duration(r.last - r.first),
+            ranges: durationRanges((r) => r.last - r.first),
         },
-        { label: "Requests", value: (r) => r.requests },
-        { label: "Input", value: (r) => r.input, cell: (r) => count(r.input), text: (r) => String(count(r.input)) },
-        { label: "Output", value: (r) => r.output, cell: (r) => count(r.output), text: (r) => String(count(r.output)) },
+        { label: "Requests", value: (r) => r.requests, ranges: countRanges((r) => r.requests) },
+        {
+            label: "Input",
+            value: (r) => r.input,
+            cell: (r) => count(r.input),
+            text: (r) => String(count(r.input)),
+            ranges: tokenRanges((r) => r.input),
+        },
+        {
+            label: "Output",
+            value: (r) => r.output,
+            cell: (r) => count(r.output),
+            text: (r) => String(count(r.output)),
+            ranges: tokenRanges((r) => r.output),
+        },
         {
             label: "Cache read",
             value: (r) => r.cache_read,
             cell: (r) => count(r.cache_read),
             text: (r) => String(count(r.cache_read)),
+            ranges: tokenRanges((r) => r.cache_read),
         },
         {
             label: "Cache write",
             value: (r) => r.cache_write,
             cell: (r) => count(r.cache_write),
             text: (r) => String(count(r.cache_write)),
+            ranges: tokenRanges((r) => r.cache_write),
         },
-        { label: "Cost", value: (r) => r.cost_usd, cell: (r) => money(r.cost_usd), text: (r) => money(r.cost_usd) },
+        {
+            label: "Cost",
+            value: (r) => r.cost_usd,
+            cell: (r) => money(r.cost_usd),
+            text: (r) => money(r.cost_usd),
+            ranges: costRanges((r) => r.cost_usd),
+        },
     ]
 }
 

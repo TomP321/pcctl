@@ -98,6 +98,7 @@ export function FilterTable<T>({
                                         <ColumnFilter
                                             label={column.label}
                                             values={filters.values(column)}
+                                            ranges={!!column.ranges}
                                             selected={filters.selected(column.label)}
                                             onChange={(selected) => filters.select(column.label, selected)}
                                         />

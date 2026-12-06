@@ -255,6 +255,28 @@ describe("Stats", () => {
         fireEvent.click(table.getByRole("button", { name: "Duration" }))
         expect(table.getAllByRole("link")[0]).toHaveAttribute("href", "/sessions/session-long")
     })
+    it("filters numbers by ranges and keeps every value listed while filtering", async () => {
+        statsView(stats)
+        const table = within((await screen.findByRole("heading", { name: "Sessions" })).closest("section")!)
+        const listed = (column: string) => {
+            fireEvent.click(table.getByRole("button", { name: `Filter ${column}` }))
+            const items = within(table.getByRole("dialog", { name: `${column} values` }))
+                .getAllByRole("listitem")
+                .map((item) => item.textContent)
+            fireEvent.keyDown(document, { key: "Escape" })
+            return items
+        }
+        expect(listed("Duration")).toEqual(["1 min – 5 min1", "5 min – 15 min1"])
+        expect(listed("Input")).toEqual(["< 1k2"])
+        keepOnly(table, "Duration", "5 min")
+        expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-long"])
+        // the value left out by the duration stays listed, with no row
+        expect(listed("Models")).toEqual(["model-a0", "model-b1"])
+        expect(listed("Duration")).toEqual(["1 min – 5 min1", "5 min – 15 min1"])
+        fireEvent.click(table.getByRole("button", { name: "Filter Duration" }))
+        expect(table.getByLabelText(/^1 min – 5 min/)).not.toBeChecked()
+        expect(table.queryByLabelText("Search Duration values")).toBeNull()
+    })
     it("filters by preset, custom range and API key, keeping them in the address", async () => {
         vi.useFakeTimers({ toFake: ["Date"] })
         vi.setSystemTime(new Date(2026, 11, 5, 15, 0))
@@ -301,7 +323,7 @@ describe("Stats", () => {
 })
 
 describe("column filters", () => {
-    it("list each column's values with their rows, follow the other filters and search the values", async () => {
+    it("list each column's values with the rows the other filters leave, and search the values", async () => {
         statsView(stats)
         const table = within((await screen.findByRole("heading", { name: "Sessions" })).closest("section")!)
         fireEvent.click(table.getByRole("button", { name: "Filter Key" }))
@@ -315,7 +337,10 @@ describe("column filters", () => {
         expect(table.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/sessions/session-cost"])
         fireEvent.click(table.getByRole("button", { name: "Filter Models" }))
         const models = within(table.getByRole("dialog", { name: "Models values" }))
-        expect(models.getAllByRole("checkbox")).toHaveLength(1)
+        expect(models.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual([
+            "model-a1",
+            "model-b0",
+        ])
         fireEvent.keyDown(document, { key: "Escape" })
         fireEvent.click(table.getByRole("button", { name: "Clear filters" }))
         expect(table.getAllByRole("link")).toHaveLength(2)
