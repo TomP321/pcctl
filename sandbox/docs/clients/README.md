@@ -8,14 +8,17 @@ Docker Desktop with 8 GB of memory or more, then:
 
 ```
 git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
-docker compose -f compose.yaml -f compose.local.yaml up -d --build
-docker compose -f compose.yaml -f compose.local.yaml logs init                                # admin password
-docker compose -f compose.yaml -f compose.local.yaml exec api manage key add mac --type mcp   # KEY
-docker compose -f compose.yaml -f compose.local.yaml cp proxy:/etc/local_ca/caCert.pem data/local-ca.pem
+alias sbx='docker compose -f compose.yaml -f compose.local.yaml'
+sbx up -d --build
+sbx logs init                              # password of the user admin
+sbx exec api manage user add NAME          # your user: prints its password
+sbx exec api manage key add mac --type mcp # your API key: prints KEY, once
+sbx cp proxy:/etc/local_ca/caCert.pem data/local-ca.pem
 cat /etc/ssl/cert.pem data/local-ca.pem > data/local-ca-bundle.pem
 ```
 
-Admin: `https://localhost/admin/`, Settings > Accounts to log the agents in. `DIR` is the `sandbox` folder.
+Then `https://localhost/admin/`: sign in, Settings > Accounts to log Claude Code and Codex in. Users and keys are
+also in Settings > Users and API keys. `DIR` is the `sandbox` folder.
 
 ## Where each client connects from
 

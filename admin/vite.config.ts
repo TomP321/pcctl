@@ -8,6 +8,7 @@ export default defineConfig({
     plugins: [react(), tailwindcss()],
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
     server: {
+        fs: { allow: [".", "../sandbox/docs/clients"] },
         proxy: process.env.SANDBOX_URL
             ? {
                   "/api": {
