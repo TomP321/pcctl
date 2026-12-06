@@ -8,12 +8,11 @@ Docker Desktop with 8 GB of memory or more, then:
 
 ```
 git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
-alias sbx='docker compose -f compose.yaml -f compose.local.yaml'
-sbx up -d --build
-sbx logs init                              # password of the user admin
-sbx exec api manage user add NAME          # your user: prints its password
-sbx exec api manage key add mac --type mcp # your API key: prints KEY, once
-sbx cp proxy:/etc/local_ca/caCert.pem data/local-ca.pem
+docker compose -f compose.yaml -f compose.local.yaml up -d --build
+docker logs sandbox-init-1                               # password of the user admin
+docker exec sandbox-api-1 manage user add NAME           # your user: prints its password
+docker exec sandbox-api-1 manage key add mac --type mcp  # your API key: prints KEY, once
+docker cp sandbox-proxy-1:/etc/local_ca/caCert.pem data/local-ca.pem
 cat /etc/ssl/cert.pem data/local-ca.pem > data/local-ca-bundle.pem
 ```
 
