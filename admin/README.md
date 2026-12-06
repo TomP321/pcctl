@@ -36,7 +36,8 @@ the order on reload and back navigation, independently of the filter and checkbo
 
 Usage opens with the account limits now: for each agent's subscription window, the percentage left, when
 it resets and how old the reading is. Agents report their limits only while they work, so a reading can be
-hours old; a window whose reset time has passed counts as fresh (100% left). The share used in the selected
+hours old. When a window reset after the last reading, the card says Unknown: the account may also be
+used outside the sandbox, so what is left is not guessed. The share used in the selected
 period follows. The tables below list requests, tokens and estimated cost by session or model.
 
 The Conversation, Commands and Journal tabs of a session, and the Journal and Commands pages, have a

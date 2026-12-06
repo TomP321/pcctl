@@ -3,10 +3,10 @@ import type { LimitWindow, Limits } from "@/api/types"
 export interface WindowNow {
     agent: string
     window: string
-    left: number
-    used: number
+    left: number | null
+    used: number | null
     resetsAt: number | null
-    reset: boolean
+    resetAt: number | null
     readAt: number
     periodUsed: number | null
 }
@@ -29,16 +29,15 @@ export function windowLabel(window: string) {
 export function windowsNow(current: Limits, period: Limits | undefined, now: number): WindowNow[] {
     return Object.entries(current.summary).flatMap(([agent, byWindow]) =>
         Object.entries(byWindow).map(([window, w]: [string, LimitWindow]) => {
-            // a window that reset after the reading starts again from zero
+            // after a reset the account may have been used outside the sandbox, so the share is unknown
             const reset = w.resets_at != null && w.resets_at <= now
-            const used = reset ? 0 : w.used_pct
             return {
                 agent,
                 window,
-                used,
-                left: Math.max(0, 100 - used),
+                used: reset ? null : w.used_pct,
+                left: reset ? null : Math.max(0, 100 - w.used_pct),
                 resetsAt: reset ? null : w.resets_at,
-                reset,
+                resetAt: reset ? w.resets_at : null,
                 readAt: w.at,
                 periodUsed: period?.summary[agent]?.[window]?.period_used ?? null,
             }

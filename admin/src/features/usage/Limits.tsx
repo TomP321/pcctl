@@ -10,19 +10,19 @@ function LimitCard({ w, now, since }: { w: WindowNow; now: number; since: string
             <p className="text-sm font-medium">
                 {agentLabel(w.agent)} · {windowLabel(w.window)}
             </p>
-            <div className="text-2xl font-semibold">{Math.round(w.left)}% left</div>
+            <div className="text-2xl font-semibold">{w.left == null ? "Unknown" : `${Math.round(w.left)}% left`}</div>
             <progress
                 className="w-full accent-primary"
                 max={100}
-                value={w.used}
+                value={w.used ?? 0}
                 aria-label={`${agentLabel(w.agent)} ${windowLabel(w.window)} used`}
             />
             <p className="text-xs text-muted-foreground">
-                {w.reset
-                    ? "The window has reset since the last reading."
+                {w.used == null
+                    ? `The window reset on ${date(w.resetAt)}, after the last reading: what was used since is not known (the account may also work outside the sandbox).`
                     : w.resetsAt != null
-                      ? `${Math.round(w.used)}% used · resets in ${span(w.resetsAt - now)} (${date(w.resetsAt)})`
-                      : `${Math.round(w.used)}% used`}
+                      ? `${Math.round(w.used ?? 0)}% used · resets in ${span(w.resetsAt - now)} (${date(w.resetsAt)})`
+                      : `${Math.round(w.used ?? 0)}% used`}
             </p>
             <p className={"text-xs " + (age > STALE_AFTER ? "text-amber-600" : "text-muted-foreground")}>
                 Read {span(age)} ago

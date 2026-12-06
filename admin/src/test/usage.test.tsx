@@ -45,10 +45,10 @@ function render_(element: React.ReactNode, fetch: typeof globalThis.fetch) {
 }
 
 describe("current limits", () => {
-    it("computes what is left and treats a passed reset as a fresh window", () => {
+    it("computes what is left and does not guess after a reset", () => {
         const [five, week] = windowsNow(limits, undefined, now)
-        expect(five).toMatchObject({ reset: true, used: 0, left: 100, resetsAt: null })
-        expect(week).toMatchObject({ reset: false, used: 14, left: 86, resetsAt: now + 2 * 86400 })
+        expect(five).toMatchObject({ resetAt: now - 60, used: null, left: null, resetsAt: null })
+        expect(week).toMatchObject({ resetAt: null, used: 14, left: 86, resetsAt: now + 2 * 86400 })
     })
     it("formats spans in their two largest units", () => {
         expect(span(2 * 86400 + 4 * 3600 + 120)).toBe("2 d 4 h")
@@ -62,8 +62,8 @@ describe("current limits", () => {
             vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify(limits))),
         )
         expect(await screen.findByText("86% left")).toBeVisible()
-        expect(screen.getByText("100% left")).toBeVisible()
-        expect(screen.getByText("The window has reset since the last reading.")).toBeVisible()
+        expect(screen.getByText("Unknown")).toBeVisible()
+        expect(screen.getByText(/after the last reading: what was used since is not known/)).toBeVisible()
         expect(screen.getByText(/resets in 2 d/)).toBeVisible()
         expect(screen.getByText(/agents report their limits only while they work/)).toBeVisible()
         vi.restoreAllMocks()

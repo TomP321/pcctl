@@ -3,6 +3,7 @@
 ## Unreleased
 
 Fixed
+- Admin Usage no longer shows 100% left for a window that reset after the last reading: it says Unknown, since the account may be used outside the sandbox.
 - Sessions whose worker container vanished without the launcher removing it no longer stay active (and undeletable) forever: the launcher records those workers as removed.
 - A call left counted by a gateway stopped mid-call no longer keeps its session active after three hours, in the session list, deletion and replay alike.
 
