@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 Added
 - Stats: input, output, cache read and cache write tokens in the cards and the model table, and a table of every session of the period (filter by text, model and harness, sort by any column) in place of the ten most expensive and longest; the Usage table can be filtered and sorted too, its totals following the filters. `/monitor/stats` returns `session_list` instead of `top_sessions`.

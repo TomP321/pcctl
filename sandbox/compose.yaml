@@ -36,7 +36,7 @@ services:
     network_mode: none
 
   sandbox:
-    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.8.0-cpu}
+    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.9.0-cpu}
     hostname: ${SANDBOX_NAME:-sandbox}
     restart: unless-stopped
     depends_on: *after-init
@@ -65,7 +65,7 @@ services:
   # The record nobody inside the sandbox can touch: a second container that sees the sandbox's home read-only
   # and keeps its own copy of the journal, of every program started and of the screen recordings.
   monitor:
-    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.8.0-cpu}
+    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.9.0-cpu}
     restart: unless-stopped
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-monitor"]
     depends_on: *after-init
@@ -96,7 +96,7 @@ services:
   # the same image, with a fixed configuration (its own desktop, home and network; see sandbox-launcher), and
   # removes it when idle (SANDBOX_WORKER_IDLE_S, SANDBOX_SESSION_IDLE_S). The agents cannot reach it.
   launcher:
-    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.8.0-cpu}
+    image: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.9.0-cpu}
     restart: unless-stopped
     user: root
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-launcher"]
@@ -105,7 +105,7 @@ services:
       SANDBOX_UID: ${SANDBOX_UID:-10001}
       SANDBOX_GID: ${SANDBOX_GID:-10001}
       SANDBOX_PROJECT: ${SANDBOX_NAME:-sandbox}
-      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.8.0-cpu}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-tomp32/agent-sandbox:1.9.0-cpu}
       SANDBOX_RESOLUTION: ${SANDBOX_RESOLUTION:-1920x1080}
       SANDBOX_MAX_WORKERS: ${SANDBOX_MAX_WORKERS:-6}
       SANDBOX_WORKER_CPUS: ${SANDBOX_WORKER_CPUS:-0}
