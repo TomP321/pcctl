@@ -6,7 +6,7 @@
 |---|---|
 | [machines](machines/README.md) | the three versions: Apple Silicon, x86_64, x86_64 with CUDA; headless |
 | [deploy](deploy/README.md) | server and domain, accounts, models, API keys, limits |
-| [clients](clients/README.md) | MCP tools, `task`, files, Claude Desktop |
+| [clients](clients/README.md) | from a MacBook; Claude Code, Codex, Claude Desktop, claude.ai, ChatGPT, the Anthropic and OpenAI APIs; MCP tools, `task`, files |
 | [monitoring](monitoring/README.md) | the record kept outside the agents' reach |
 | [tests](tests/README.md) | `sandboxctl test`: the ten jobs |
 | [build](build/README.md) | building and publishing the images |

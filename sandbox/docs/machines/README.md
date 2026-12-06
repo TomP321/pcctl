@@ -21,7 +21,7 @@ architecture by itself. The tags without a version (`cpu`, `cuda`, ...) follow t
 - Docker Desktop > Settings > Resources: 8 GB of memory or more. `init` sizes the containers on what Docker has.
 - `python3` comes with `xcode-select --install`. Port 443 refused: add `--https-port 8443`.
 - Docker on macOS does not give containers the Mac's GPU (no Metal): drawing and video encoding are on the CPU.
-- Claude Desktop: see [clients](../clients/README.md#claude-desktop).
+- From scratch to every client: [clients](../clients/README.md#from-a-macbook-from-scratch).
 
 ## x86_64 with an NVIDIA card
 

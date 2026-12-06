@@ -29,7 +29,8 @@ docker compose -f compose.yaml -f compose.local.yaml cp proxy:/etc/local_ca/caCe
 docker compose -f compose.yaml -f compose.local.yaml down              # stop (data/ and the volumes are kept)
 ```
 
-The admin is at `https://localhost/admin/` (user `admin`); the agents' accounts are set in its Settings >
+From a MacBook to every client (Claude Code, Codex, Claude Desktop, claude.ai, the Anthropic and OpenAI APIs):
+[docs/clients](docs/clients/README.md). The admin is at `https://localhost/admin/` (user `admin`); the agents' accounts are set in its Settings >
 Accounts or with `manage accounts set`. Add `-f compose.gpu.yaml` (NVIDIA runtime) or `-f compose.gpu-cdi.yaml`
 (CDI) for the host's NVIDIA card. Everything the sandbox keeps on the host is in `data/`.
 
@@ -152,7 +153,7 @@ Codex, the tools and `task`: [docs/clients](docs/clients/README.md).
 | What is recorded, and why agents cannot alter it | [docs/monitoring](docs/monitoring/README.md), [`sandbox-monitor`](image/bin/sandbox-monitor) |
 | One folder per session | [docs/monitoring](docs/monitoring/README.md#one-folder-per-session) |
 | One container per session and per task | [docs/clients](docs/clients/README.md#one-container-per-session-and-per-task), [`sandbox-launcher`](image/bin/sandbox-launcher) |
-| MCP tools, jobs with `task`, files, Claude Desktop | [docs/clients](docs/clients/README.md) |
+| Connecting clients, MCP tools, jobs with `task`, files | [docs/clients](docs/clients/README.md) |
 | Domains, accounts, models, API keys | [docs/deploy](docs/deploy/README.md), [`sandboxctl`](sandboxctl) |
 | The ten test jobs | [docs/tests](docs/tests/README.md) |
 | What gets into the image, building it | [docs/build](docs/build/README.md#what-gets-into-the-image-and-what-cannot) |
