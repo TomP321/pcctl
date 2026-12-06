@@ -153,23 +153,6 @@ describe("Replay full screen", () => {
     })
 })
 
-describe("Replay cinema mode", () => {
-    it("stacks the events under a larger video, remembers it and follows the t key", () => {
-        localStorage.removeItem("replay-cinema")
-        const view = player()
-        const panel = view.video.closest("[data-cinema], .grid")!
-        fireEvent.click(screen.getByRole("button", { name: "Cinema mode" }))
-        expect(panel).toHaveAttribute("data-cinema")
-        expect(panel.className).not.toContain("lg:grid-cols")
-        expect(localStorage.getItem("replay-cinema")).toBe("1")
-        fireEvent.keyDown(window, { key: "t" })
-        expect(panel).not.toHaveAttribute("data-cinema")
-        fireEvent.keyDown(screen.getByLabelText("Filter actions"), { key: "t" })
-        expect(panel).not.toHaveAttribute("data-cinema")
-        expect(localStorage.getItem("replay-cinema")).toBe("0")
-    })
-})
-
 describe("Replay fallback", () => {
     it("uses the first task event when original recording segments are absent", () => {
         const view = render(<ReplayView replay={{ ...replay, videos: [{ ...replay.videos[0], segments: [] }] }} />)

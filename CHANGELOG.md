@@ -3,7 +3,7 @@
 ## Unreleased
 
 Added
-- Session replay: cinema mode (a larger video with the events below, remembered) and a full screen that keeps the timeline and the event list next to the video; keys `t` and `f`.
+- Session replay: full screen keeps the timeline and the event list next to the video (button, `f`, double click).
 
 Changed
 - The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
