@@ -114,7 +114,7 @@ also in Settings > Users and API keys. \`DIR\` is the \`sandbox\` folder.
 | Claude Code, Codex, Claude Desktop (config file) | \`localhost\` |
 | claude.ai connectors, Anthropic API, OpenAI API | a public address |
 
-Public address: a VPS (\`deploy.sh\`) or, from the Mac, \`cloudflared tunnel --url https://localhost --no-tls-verify\`.
+Public address: a VPS, with \`deploy.sh\`.
 
 ## Claude Code and Codex
 
