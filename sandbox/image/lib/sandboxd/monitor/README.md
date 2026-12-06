@@ -29,6 +29,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `stats`: completed session aggregation, rankings and modification-time cache.
 - `sessions`: mirror session directories and complete them.
 - `session_media`: terminal recordings, shared watch segment selection and screen video assembly.
+- `task_spans`: the stretches of a task container's life when a turn was running (its video shows only those).
 - `replay`: session journal, program starts, client calls and video time maps.
 - `service`: startup, mirror loop and HTTP server.
 - `workspace_paths`: descriptor-relative file access, listings and recursive totals.
@@ -90,7 +91,9 @@ External paths retain their spelling for the historical literal prefix checks in
   latest recorded model and effort if those change; price estimates include every request.
   A run lasts from its container's start to its last model request, and a finished session up to its last
   call or run: a task container that stays up after the answer does not count as work time.
-  Create terminal casts, text, and HTML playback, and assemble screen video from continuous segments.
+  Create terminal casts, text, and HTML playback, and assemble screen video from continuous segments. A task's
+  video keeps each turn, from two seconds before its start to 25 s after its `turn-N.exit` (the terminal window
+  lingers 20 s), not the container's idle wait for a reply; the replay's segment maps use the same spans.
   Pending video is retried until available, with a limit of about one hour. Headless sessions have terminal records.
   Replay uses the same window padding, selection, duration probes and rounded concat trim points as assembly.
   Each mapped segment starts at its inpoint and contributes its trimmed duration to the elapsed offset;

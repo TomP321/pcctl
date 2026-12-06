@@ -106,7 +106,7 @@ the download, so an archive is not a snapshot. Deleted sessions return 404.
 | `messages/transcript.md` | the conversation, with pictures |
 | `input/`, `output/` | what the client sent; the answers and the files the agents returned, including linked files saved by the gateway |
 | `screenshot/` | every picture returned |
-| `video/` | the screen during the session and during each of its tasks |
+| `video/` | the screen during the session and during each turn of its tasks (not the wait for a reply) |
 | `terminal/` | each task as a terminal recording (`.cast`, `.txt`, `.html`) |
 | `log/` | `transcript.jsonl`, `task-files.json` (when task files were copied), `journal.log`, `exec.log`, `usage.txt`, `usage.json` |
 

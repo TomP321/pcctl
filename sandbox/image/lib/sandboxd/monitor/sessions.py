@@ -27,6 +27,7 @@ from .session_delete import retry_deletions
 from .session_media import terminal
 from .session_media import video as make_video
 from .session_usage import session_usage, windows
+from .task_spans import task_spans
 from .tokens import agent_summary
 from .usage import usage_summary, usage_text
 from .workspace_paths import directory, open_path
@@ -268,8 +269,7 @@ def complete_session(
             make_video(
                 state.monitor,
                 d,
-                start - 2,
-                last + 2,
+                ((start - 2, last + 2),),
                 own_store,
                 str(Path(state.monitor.config.workers_src) / own) if own_store else None,
             )
@@ -280,8 +280,7 @@ def complete_session(
             make_video(
                 state.monitor,
                 d,
-                min(ws.starts or [start]) - 2,
-                (ws.removed or last) + 2,
+                task_spans(state.monitor.config.tasks, t, min(ws.starts or [start]), ws.removed or last),
                 st,
                 str(Path(state.monitor.config.workers_src) / t),
                 f"screen-{t}.mp4",

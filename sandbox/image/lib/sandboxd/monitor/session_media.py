@@ -3,6 +3,7 @@
 import json
 import subprocess
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,17 +135,38 @@ def video_segments(store: str, begin: float, end: float, home: str | None = None
     return use
 
 
+def span_segments(
+    store: str, spans: Sequence[tuple[float, float]], home: str | None = None
+) -> list[VideoSegment] | None:
+    """Select the concat segments of several spans, in order.
+
+    Args:
+        store: The store holding the recordings.
+        spans: Ordered, non-overlapping (begin, end) times.
+        home: The live home, to wait for a segment still being written.
+
+    Returns:
+        The segments, or None when a recording is not ready.
+    """
+    result: list[VideoSegment] = []
+    for begin, end in spans:
+        use = video_segments(store, begin, end, home)
+        if use is None:
+            return None
+        result.extend(use)
+    return result
+
+
 def video(
     monitor: Monitor,
     d: str,
-    begin: float,
-    end: float,
+    spans: Sequence[tuple[float, float]],
     store: str | None = None,
     home: str | None = None,
     name: str = "screen.mp4",
 ) -> VideoState:
     """Assemble the session screen recording."""
-    use = video_segments(store or monitor.config.store, begin, end, home or monitor.config.src)
+    use = span_segments(store or monitor.config.store, spans, home or monitor.config.src)
     if use is None:
         return VideoState.PENDING
     if not use:

@@ -12,13 +12,13 @@ from ..records import SessionRecord
 from .configuration import TASK_ID
 from .context import Monitor, say
 from .records import busy_now, session_tasks, stored_lines, worker_state
-from .session_media import video_segments
-from .session_usage import UsageWindow, windows
+from .session_media import span_segments
+from .session_usage import UsageWindow, window_spans, windows
 
 
 def segment_map(window: UsageWindow) -> list[Document]:
     """Map the concat trim points to elapsed video time."""
-    segments = video_segments(window.store, window.started - 2, window.ended + 2)
+    segments = span_segments(window.store, window_spans(window))
     result: list[Document] = []
     offset = 0.0
     for segment in segments or []:

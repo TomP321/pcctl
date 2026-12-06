@@ -13,6 +13,7 @@ from .configuration import NOT_DESKTOP, TASK_ID
 from .context import Monitor
 from .prices import PriceSnapshot, current_prices
 from .records import session_active, session_tasks, worker_state
+from .task_spans import task_spans
 from .tokens import agent_summary
 
 TOKEN_FIELDS = ("input", "cache_read", "cache_write", "output")
@@ -26,6 +27,20 @@ class UsageWindow:
     store: str
     started: float
     ended: float
+    # what the screen video shows; empty: the whole interval
+    spans: tuple[tuple[float, float], ...] = ()
+
+
+def window_spans(window: UsageWindow) -> tuple[tuple[float, float], ...]:
+    """Read the spans of a window's screen video.
+
+    Args:
+        window: A session or task window.
+
+    Returns:
+        The window's own spans, or its whole interval with two seconds on each side.
+    """
+    return window.spans or ((window.started - 2, window.ended + 2),)
 
 
 def windows(state: Monitor, meta: SessionRecord, sid: str, last: float, tasks: Sequence[str]) -> list[UsageWindow]:
@@ -35,7 +50,8 @@ def windows(state: Monitor, meta: SessionRecord, sid: str, last: float, tasks: S
     result = []
     for task in tasks:
         worker = worker_state(state, task)
-        result.append(UsageWindow(task, str(root / task), min(worker.starts or [start]), worker.removed or last))
+        first, end = min(worker.starts or [start]), worker.removed or last
+        result.append(UsageWindow(task, str(root / task), first, end, task_spans(state.config.tasks, task, first, end)))
     if bool(set(meta.tools or {}) - NOT_DESKTOP) or not tasks:
         own = root / ("s-" + sid)
         result.append(UsageWindow(None, str(own) if own.is_dir() else state.config.store, start, last))

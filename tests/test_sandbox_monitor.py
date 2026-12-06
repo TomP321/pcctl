@@ -1038,13 +1038,53 @@ class ReplayTest(unittest.TestCase):
         shutil.rmtree(watch)
         self.assertEqual(segment_map(window), [])
 
+    def test_task_video_keeps_the_turns_not_the_wait_for_a_reply(self):
+        import os
+        from unittest.mock import patch
+
+        from sandboxd.monitor.replay import segment_map
+        from sandboxd.monitor.session_usage import UsageWindow
+        from sandboxd.monitor.task_spans import TAIL_S, task_spans
+
+        tasks = self.root / "turns"
+        folder = tasks / FIXTURE_TASK
+        folder.mkdir(parents=True)
+        s = self.start
+        (folder / "task.json").write_text(
+            json.dumps(
+                {"turns": [{"n": 1, "started": s + 10}, {"n": 2, "started": s + 400}, {"n": 3, "started": s + 420}]}
+            )
+        )
+        for n, end in ((1, s + 100), (2, s + 410)):
+            (folder / f"turn-{n}.exit").touch()
+            os.utime(folder / f"turn-{n}.exit", (end, end))
+        # turn 3 has no exit file: it runs until the container's end; turn 2's tail runs into it
+        self.assertEqual(
+            task_spans(tasks, FIXTURE_TASK, s, s + 700),
+            ((s + 8, s + 100 + TAIL_S), (s + 398, s + 702)),
+        )
+        self.assertEqual(task_spans(tasks, "t-unknown", s, s + 700), ((s - 2, s + 702),))
+        watch = self.task / "videos/watch"
+        watch.mkdir(parents=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(s))
+        (watch / f"watch-{stamp}.mp4").touch()
+        window = UsageWindow(FIXTURE_TASK, str(self.task), s, s + 700, ((s + 8, s + 20), (s + 400, s + 410)))
+        with patch("sandboxd.monitor.session_media.probe_duration", return_value=900.0):
+            self.assertEqual(
+                segment_map(window),
+                [
+                    {"start": s + 8, "offset": 0.0, "duration": 12.0},
+                    {"start": s + 400, "offset": 12.0, "duration": 10.0},
+                ],
+            )
+
     def test_assembly_uses_the_mapped_trim_points(self):
         from types import SimpleNamespace
         from unittest.mock import patch
 
         from sandboxd.monitor.replay import segment_map
         from sandboxd.monitor.session_media import video
-        from sandboxd.monitor.session_usage import UsageWindow
+        from sandboxd.monitor.session_usage import UsageWindow, window_spans
 
         watch = self.task / "videos/watch"
         watch.mkdir(parents=True)
@@ -1070,7 +1110,7 @@ class ReplayTest(unittest.TestCase):
         ):
             mapped = segment_map(window)
             run.assert_not_called()
-            result = video(self.monitor, str(self.folder), window.started - 2, window.ended + 2, window.store)
+            result = video(self.monitor, str(self.folder), window_spans(window), window.store)
             self.assertEqual(result, "done")
             self.assertTrue((self.folder / "video/screen.mp4").exists())
             self.assertAlmostEqual(mapped[0]["duration"], 4.87)

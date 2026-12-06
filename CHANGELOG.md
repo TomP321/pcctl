@@ -10,6 +10,7 @@ Changed
 - `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
 
 Fixed
+- A task's screen video no longer ends with minutes of an idle desktop: it shows each turn and 25 s after it, not the five minutes its container waits for a reply.
 - Admin Usage no longer shows 100% left for a window that reset after the last reading: it says Unknown, since the account may be used outside the sandbox.
 - Session records keep the files a task returned also when they travel as links (Output tab in the admin), up to 256 MiB per file and 1 GiB per answer; unchanged files are not copied twice.
 - Sessions whose worker container vanished without the launcher removing it no longer stay active (and undeletable) forever: the launcher records those workers as removed.
