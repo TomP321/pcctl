@@ -8,6 +8,8 @@ import shlex
 import socket
 from pathlib import Path
 
+from .account_folder import accounts_folder, own_accounts, stored_login
+from .account_migration import convert_accounts, drop_login_lines
 from .accounts import AGENTS, apply_accounts, choose_login
 from .api import write_api
 from .common import CliError, ask, interactive, out, write_file
@@ -17,8 +19,8 @@ from .deployment import (
     KEY_RE,
     ApiKey,
     DeploymentSettings,
+    control_token,
     deployment_from_dir,
-    edit_env,
     launcher_token,
     new_key,
     read_env,
@@ -158,9 +160,8 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
             )
         write_file(d / "compose.gpu.yaml", template("compose.gpu-cdi.yaml" if mode == "cdi" else "compose.gpu.yaml"))
     write_proxy(d, identity)
-    accounts = d / "secrets" / "accounts.env"
-    if not accounts.exists():
-        write_file(accounts, template("accounts.env"), 0o600)
+    convert_accounts(d, identity)
+    own_accounts(accounts_folder(d), identity)
     keys = read_keys(deployment)
     created = None
     env_key = (configuration.environ.get("SANDBOX_API_KEY") or "").strip()
@@ -178,21 +179,22 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
     ):
         write_keys(deployment, keys)
     launcher_token(deployment)
+    control_token(deployment, identity)
     new_admin = not (d / "secrets/admin_password").exists()
     write_api(d, identity)
-    write_file(d / ".gitignore", "secrets/\nnginx/keys/\nlocal-ca*.pem\nrecords/\nsessions/\ntest-results/\nlog/\n")
+    write_file(
+        d / ".gitignore", "secrets/\naccounts/\nnginx/keys/\nlocal-ca*.pem\nrecords/\nsessions/\ntest-results/\nlog/\n"
+    )
     for sub in ("records", "sessions"):
         output_directory(d / sub, identity)
-    pending = [
-        p
-        for p in (
-            choose_login(configuration, deployment, "claude", args.claude),
-            choose_login(configuration, deployment, "codex", args.codex),
-        )
-        if p
-    ]
-    env_now = read_env(deployment)
-    edit_env(deployment, {AGENTS[ag].env: "" for ag in AGENTS if AGENTS[ag].env not in env_now})
+    # a login already in accounts/ is kept unless --claude or --codex chooses again; an older .env may name one
+    methods = {
+        "claude": args.claude or (None if stored_login(d, "claude") else env.get("CLAUDE_LOGIN") or None),
+        "codex": args.codex or (None if stored_login(d, "codex") else env.get("CODEX_LOGIN") or None),
+    }
+    chosen = [ag for ag in AGENTS if methods[ag] is not None or stored_login(d, ag) is None]
+    pending = [p for p in (choose_login(configuration, deployment, ag, methods[ag]) for ag in chosen) if p]
+    drop_login_lines(d)
     if not args.gpu:
         out(
             "Graphics card: not used (the default). Desktop and 3D are drawn by the CPU; add --gpu to give the "
@@ -214,7 +216,7 @@ def cmd_init(configuration: Configuration, args: InitOptions) -> int:
         f"  records/ (the monitor's copies, videos included), sessions/ (one folder per MCP session) and log/ (service logs)\n"
     )
     env_now = read_env(deployment)
-    logins = {ag: env_now.get(AGENTS[ag].env, "") for ag in AGENTS}
+    logins = {ag: stored_login(d, ag) or "" for ag in AGENTS}
     if any(logins.values()):
         out(
             "1. Accounts: "

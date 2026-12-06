@@ -1,0 +1,199 @@
+"""Exercise the accounts endpoints with a SQLite database and a simulated launcher."""
+
+import json
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+
+import httpx
+from fastapi.testclient import TestClient
+from sqlmodel import SQLModel, col, select
+
+from sandboxapi.app import create_app
+from sandboxapi.configuration import Settings
+from sandboxapi.context import Context
+from sandboxapi.models.audit import Audit
+
+CSRF = {"X-Requested-With": "sandbox-admin"}
+KEY = "sk-ant-api03-" + "k" * 30
+LOGIN = "0123456789abcdef"
+
+
+def local_sockets() -> bool:
+    """Check whether the test runner permits the local TestClient wakeup socket."""
+    try:
+        first, second = socket.socketpair()
+        with first, second:
+            first.send(b"x")
+            return second.recv(1) == b"x"
+    except OSError:
+        return False
+
+
+@unittest.skipUnless(local_sockets(), "local socketpair unavailable")
+class AccountRoutesTest(unittest.TestCase):
+    """Sign in as admin and change the accounts folder of a disposable deployment."""
+
+    def setUp(self) -> None:
+        """Create the deployment, the fake launcher and a signed-in client."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.config = Settings(
+            "sqlite://",
+            "fixture-secret",
+            root / "password",
+            root / "legacy",
+            root / "gateway",
+            root / "nginx/map",
+            prices=root / "prices.json",
+            accounts=root / "accounts",
+            launcher_url="http://launcher.test:8767",
+            control_token_file=root / "control_token",
+        )
+        self.config.admin_password.write_text("fixture-password")
+        self.config.legacy_keys.write_text("")
+        self.config.control_token_file.write_text("fixture-control-token\n")
+        self.launcher: list[httpx.Request] = []
+        self.login_state = "running"
+        self.reachable = True
+
+        def launcher(request: httpx.Request) -> httpx.Response:
+            if not self.reachable:
+                raise httpx.ConnectError("refused", request=request)
+            self.launcher.append(request)
+            if request.headers.get("authorization") != "Bearer fixture-control-token":
+                return httpx.Response(401, json={"error": "unauthorized"})
+            path = request.url.path
+            if path == "/accounts/status":
+                return httpx.Response(200, json={"lines": ["Claude Code: no account", "Codex: Not logged in"]})
+            if path == "/accounts/login" and request.method == "POST":
+                if json.loads(request.content)["agent"] == "codex":
+                    return httpx.Response(409, json={"error": "a login of codex is already running"})
+                return httpx.Response(200, json={"id": LOGIN})
+            if path == f"/accounts/login/{LOGIN}" and request.method == "GET":
+                view = {"agent": "claude", "state": self.login_state, "output": "", "url": None, "code": None}
+                return httpx.Response(200, json={**view, "exit": 0 if self.login_state == "succeeded" else None})
+            if path == f"/accounts/login/{LOGIN}" and request.method == "DELETE":
+                self.login_state = "cancelled"
+                return httpx.Response(200, json={"ok": True})
+            if path == f"/accounts/login/{LOGIN}/input":
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(404, json={"error": "not found"})
+
+        app = create_app(
+            self.config,
+            httpx.MockTransport(lambda request: httpx.Response(200, json=[])),
+            httpx.MockTransport(launcher),
+        )
+        self.state: Context = app.state.context
+        SQLModel.metadata.create_all(self.state.db.engine)
+        self.client = self.enterContext(TestClient(app, base_url="https://testserver"))
+        response = self.client.post("/api/auth/login", json={"username": "admin", "password": "fixture-password"})
+        self.assertEqual(response.status_code, 200)
+
+    def audit(self) -> list[tuple[str, str]]:
+        """List the accounts audit rows, oldest first."""
+        with self.state.db.session() as session:
+            rows = session.exec(select(Audit).where(col(Audit.action).startswith("accounts."))).all()
+            return [(row.action, row.target) for row in rows]
+
+    def test_signed_in_only_and_changes_need_csrf(self) -> None:
+        anonymous = TestClient(self.client.app, base_url="https://testserver")
+        self.assertEqual(anonymous.get("/api/admin/accounts").status_code, 401)
+        self.assertEqual(self.client.put("/api/admin/accounts", json={"autonomous": False}).status_code, 403)
+        self.assertEqual(self.client.post("/api/admin/accounts/claude/login").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/admin/accounts/logins/{LOGIN}").status_code, 403)
+        self.assertEqual(self.audit(), [])
+
+    def test_show_and_change_without_ever_returning_a_secret(self) -> None:
+        shown = self.client.get("/api/admin/accounts").json()
+        self.assertEqual(shown["status"], ["Claude Code: no account", "Codex: Not logged in"])
+        self.assertIsNone(shown["status_error"])
+        self.assertEqual(shown["agents"]["claude"]["model"], "claude-opus-5-5")
+        body = {"claude": {"login": "api-key", "effort": "high", "secrets": {"anthropic_api_key": KEY}}}
+        response = self.client.put("/api/admin/accounts", json=body, headers=CSRF)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(KEY, response.text)
+        claude = response.json()["agents"]["claude"]
+        self.assertEqual((claude["login"], claude["effort"]), ("api-key", "high"))
+        self.assertEqual(claude["secrets"]["anthropic_api_key"], {"set": True, "hint": "…kkkk"})
+        self.assertEqual(claude["secrets"]["claude_code_oauth_token"], {"set": False, "hint": None})
+        self.assertEqual((self.config.accounts / "anthropic_api_key").read_text().strip(), KEY)
+        self.assertNotIn(KEY, self.client.get("/api/admin/accounts").text)
+        cleared = {"claude": {"login": "none", "secrets": {"anthropic_api_key": ""}}}
+        self.assertEqual(self.client.put("/api/admin/accounts", json=cleared, headers=CSRF).status_code, 200)
+        self.assertFalse((self.config.accounts / "anthropic_api_key").exists())
+        self.assertEqual(
+            self.audit(),
+            [
+                ("accounts.updated", "claude.login, claude.effort, claude.anthropic_api_key"),
+                ("accounts.updated", "claude.login, claude.anthropic_api_key"),
+            ],
+        )
+        with self.state.db.session() as session:
+            self.assertFalse([row for row in session.exec(select(Audit)) if KEY in row.target])
+
+    def test_refusals_are_one_sentence(self) -> None:
+        for body, message in (
+            ({"claude": {"login": "api-key"}}, "Claude Code: the API key login needs an Anthropic API key."),
+            ({"codex": {"effort": "extreme"}}, "Codex: the effort must be one of low, medium, high, xhigh, max."),
+            (
+                {"claude": {"secrets": {"anthropic_api_key": "nope"}}},
+                "The Anthropic API key does not have the expected format.",
+            ),
+            ({"other": {}}, "Unknown field other."),
+        ):
+            with self.subTest(body=body):
+                response = self.client.put("/api/admin/accounts", json=body, headers=CSRF)
+                self.assertEqual((response.status_code, response.json()), (422, {"detail": message}))
+        self.assertFalse(self.config.accounts.exists())
+
+    def test_logins_are_forwarded_and_audited_once(self) -> None:
+        started = self.client.post("/api/admin/accounts/claude/login", headers=CSRF)
+        self.assertEqual(started.json(), {"id": LOGIN})
+        refused = self.client.post("/api/admin/accounts/codex/login", headers=CSRF)
+        self.assertEqual(
+            (refused.status_code, refused.json()["detail"]),
+            (409, "The launcher answered: a login of codex is already running."),
+        )
+        self.assertEqual(self.client.post("/api/admin/accounts/other/login", headers=CSRF).status_code, 422)
+        self.assertEqual(self.client.get(f"/api/admin/accounts/logins/{LOGIN}").json()["state"], "running")
+        typed = self.client.post(
+            f"/api/admin/accounts/logins/{LOGIN}/input", json={"text": "fixture-code#s"}, headers=CSRF
+        )
+        self.assertEqual(typed.json(), {"ok": True})
+        self.assertEqual(json.loads(self.launcher[-1].content), {"text": "fixture-code#s"})
+        two_lines = self.client.post(f"/api/admin/accounts/logins/{LOGIN}/input", json={"text": "a\nb"}, headers=CSRF)
+        self.assertEqual(two_lines.status_code, 422)
+        self.login_state = "succeeded"
+        for unused_poll in range(2):
+            self.assertEqual(self.client.get(f"/api/admin/accounts/logins/{LOGIN}").json()["exit"], 0)
+        self.assertEqual(self.client.get("/api/admin/accounts/logins/..%2Fstatus").status_code, 404)
+        self.assertTrue(all(r.headers["authorization"] == "Bearer fixture-control-token" for r in self.launcher))
+        self.assertEqual(
+            self.audit(), [("accounts.login_started", "claude"), ("accounts.login_finished", "claude succeeded")]
+        )
+
+    def test_a_cancelled_login_is_audited(self) -> None:
+        self.client.post("/api/admin/accounts/claude/login", headers=CSRF)
+        self.assertEqual(self.client.delete(f"/api/admin/accounts/logins/{LOGIN}", headers=CSRF).status_code, 204)
+        self.assertEqual(self.audit()[-1], ("accounts.login_finished", "claude cancelled"))
+
+    def test_an_unreachable_launcher(self) -> None:
+        self.reachable = False
+        shown = self.client.get("/api/admin/accounts")
+        self.assertEqual(shown.status_code, 200)
+        self.assertIsNone(shown.json()["status"])
+        self.assertEqual(shown.json()["status_error"], "The launcher cannot be reached at http://launcher.test:8767.")
+        started = self.client.post("/api/admin/accounts/claude/login", headers=CSRF)
+        self.assertEqual(started.status_code, 502)
+        self.assertEqual(started.json(), {"detail": "The launcher cannot be reached at http://launcher.test:8767."})
+        self.reachable = True
+        self.config.control_token_file.write_text("wrong-token\n")
+        self.assertEqual(
+            self.client.get(f"/api/admin/accounts/logins/{LOGIN}").json()["detail"],
+            "The launcher refused the control token.",
+        )
+        self.assertEqual(self.audit(), [])

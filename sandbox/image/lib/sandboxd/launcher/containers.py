@@ -2,8 +2,10 @@
 
 import contextlib
 import json
+from pathlib import Path
 from typing import cast
 
+from ..account_store import ACCOUNT_VARIABLES, worker_environment
 from ..common import Document, size
 from .context import Launcher, say
 from .docker import DockerError
@@ -105,10 +107,26 @@ def gpu_request(gpu: str) -> list[Document]:
     return [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
 
 
+def passed_environment(state: Launcher) -> list[str]:
+    """Build the environment a new worker inherits, its accounts read from the accounts folder now.
+
+    Args:
+        state: The launcher's state.
+
+    Returns:
+        The NAME=value entries; the launcher's own account variables when the folder is absent.
+    """
+    stored = worker_environment(Path(state.config.accounts))
+    if stored is None:
+        return list(state.config.pass_env)
+    kept = [entry for entry in state.config.pass_env if entry.partition("=")[0] not in ACCOUNT_VARIABLES]
+    return kept + [f"{name}={value}" for name, value in stored.items()]
+
+
 def create(state: Launcher, tid: str, key: str | None = None) -> None:
     """Create the worker container."""
     runtime = f"/run/user/{state.config.uid}"
-    env = list(state.config.pass_env)
+    env = passed_environment(state)
     mounts = [
         {
             "Type": "volume",

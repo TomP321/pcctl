@@ -7,6 +7,7 @@ import shlex
 import time
 from pathlib import Path
 
+from .account_migration import migrate_accounts
 from .api import migrate_api
 from .common import CliError, ask, interactive, out
 from .configuration import Configuration, host_identity
@@ -29,6 +30,7 @@ def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
     migrate_proxy(configuration, d)
     migrate_api(d)
     migrate_prices(d)
+    migrate_accounts(d)
     plan = check_ownership(configuration, d)
     if plan.runtime is not None or any(
         path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")
@@ -194,7 +196,7 @@ def cmd_upgrade(configuration: Configuration, args: UpgradeOptions) -> int:
     pinned = IMAGE_TAG.fullmatch(new.rpartition(":")[2])
     if new == old and pinned and pinned.group("version"):
         out(f"Already on {old}.")
-        if migrate_proxy(configuration, d) | migrate_api(d) | migrate_prices(d):
+        if migrate_proxy(configuration, d) | migrate_api(d) | migrate_prices(d) | migrate_accounts(d):
             return 0 if start(configuration, d) else 1
         return 0
     out(f"{old} -> {new}")

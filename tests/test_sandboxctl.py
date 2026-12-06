@@ -1,6 +1,7 @@
 """sandboxctl: the parts of `test` that need no sandbox."""
 
 import hashlib
+import json
 import contextlib
 import os
 import stat
@@ -254,42 +255,65 @@ class TestDeployment(unittest.TestCase):
         self.deployment = Deployment(Path(self.tmp.name))
         self.path = self.deployment.path
 
+    def write_accounts(self, values):
+        sys.path.insert(0, str(ROOT / "sandbox/api"))
+        from sandboxapi.agent_accounts import import_environment
+
+        import_environment(self.path / "accounts", values)
+
+    def read_secret(self, name):
+        path = self.path / "accounts" / name
+        return path.read_text().strip() if path.exists() else ""
+
     def test_login_none_clears_only_selected_credentials(self) -> None:
         from sandboxctl.accounts import cmd_login
         from sandboxctl.options import LoginOptions
-        from sandboxctl.deployment import edit_accounts, read_accounts
 
-        (self.path / ".env").write_text("CLAUDE_LOGIN=subscription\nCODEX_LOGIN=api-key\n")
-        edit_accounts(
-            self.deployment,
+        (self.path / ".env").write_text("SANDBOX_NAME=fixture\n")
+        self.write_accounts(
             {
-                "ANTHROPIC_API_KEY": "fixture-claude",
-                "CLAUDE_CODE_OAUTH_TOKEN": "fixture-token",
-                "OPENAI_API_KEY": "fixture-codex",
-                "CODEX_AUTH_JSON": "fixture-auth",
-            },
+                "CLAUDE_LOGIN": "subscription",
+                "CODEX_LOGIN": "api-key",
+                "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-" + "a" * 30,
+                "OPENAI_API_KEY": "sk-fixture-" + "b" * 30,
+            }
         )
-        with patch("sandboxctl.accounts.apply_accounts"):
+        with patch("sandboxctl.accounts.apply_accounts"), patch("sandboxctl.accounts.show_status"):
             cmd_login(Configuration({}), LoginOptions(dir=str(self.path), agent="claude", method="none", status=False))
-            self.assertEqual(
-                read_accounts(self.deployment),
-                {
-                    "ANTHROPIC_API_KEY": "",
-                    "CLAUDE_CODE_OAUTH_TOKEN": "",
-                    "OPENAI_API_KEY": "fixture-codex",
-                    "CODEX_AUTH_JSON": "fixture-auth",
-                },
-            )
+            self.assertEqual(self.read_secret("claude_code_oauth_token"), "")
+            self.assertEqual(self.read_secret("openai_api_key"), "sk-fixture-" + "b" * 30)
             cmd_login(Configuration({}), LoginOptions(dir=str(self.path), agent="codex", method="none", status=False))
-        self.assertEqual(read_accounts(self.deployment)["OPENAI_API_KEY"], "")
-        self.assertEqual(read_accounts(self.deployment)["CODEX_AUTH_JSON"], "")
-        self.assertEqual(read_env(self.deployment), {"CLAUDE_LOGIN": "none", "CODEX_LOGIN": "none"})
+        self.assertEqual(self.read_secret("openai_api_key"), "")
+        settings = json.loads((self.path / "accounts/settings.json").read_text())
+        self.assertEqual((settings["claude"]["login"], settings["codex"]["login"]), ("none", "none"))
+        self.assertEqual(stat.S_IMODE((self.path / "accounts").stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((self.path / "accounts/settings.json").stat().st_mode), 0o600)
+
+    def test_login_api_key_writes_the_folder(self) -> None:
+        from sandboxctl.accounts import cmd_login
+        from sandboxctl.common import CliError
+        from sandboxctl.options import LoginOptions
+
+        (self.path / ".env").write_text("SANDBOX_NAME=fixture\n")
+        key = "sk-ant-api03-" + "c" * 30
+        with patch("sandboxctl.accounts.apply_accounts"), patch("sandboxctl.accounts.show_status"):
+            args = LoginOptions(dir=str(self.path), agent="claude", method="api-key", status=False)
+            cmd_login(Configuration({"ANTHROPIC_API_KEY": key}), args)
+            self.assertEqual(self.read_secret("anthropic_api_key"), key)
+            self.assertEqual(stat.S_IMODE((self.path / "accounts/anthropic_api_key").stat().st_mode), 0o600)
+            with self.assertRaises(CliError) as error:
+                cmd_login(Configuration({"ANTHROPIC_API_KEY": "not-a-key"}), args)
+            self.assertIn("expected format", str(error.exception))
+            self.assertEqual(self.read_secret("anthropic_api_key"), key)
 
     def test_login_without_agent_asks_which_account_to_set_up(self) -> None:
         from sandboxctl.accounts import account_summary, cmd_login
         from sandboxctl.options import LoginOptions
 
-        (self.path / ".env").write_text("CLAUDE_LOGIN=subscription\nCODEX_LOGIN=api-key\n")
+        (self.path / ".env").write_text("SANDBOX_NAME=fixture\n")
+        self.write_accounts(
+            {"CLAUDE_LOGIN": "subscription", "CODEX_LOGIN": "api-key", "OPENAI_API_KEY": "sk-" + "d" * 30}
+        )
         self.assertEqual(account_summary(self.deployment, "codex"), "Codex: API key")
         args = LoginOptions(dir=str(self.path), agent=None, method=None, status=False)
         for answer, expected in ((1, ["codex"]), (2, ["claude", "codex"])):
@@ -455,6 +479,11 @@ class TestDeployment(unittest.TestCase):
                     (target / "prices.json").read_bytes(), (ROOT / "sandbox/image/share/prices.json").read_bytes()
                 )
                 self.assertTrue((target / "prices.json").is_symlink())
+                token = target / "secrets/control/token"
+                self.assertGreaterEqual(len(token.read_text().strip()), 43)
+                self.assertNotEqual(token.read_text(), (target / "secrets/launcher/token").read_text())
+                self.assertEqual(stat.S_IMODE((target / "accounts").stat().st_mode), 0o700)
+                self.assertFalse((target / "secrets/accounts.env").exists())
                 for secret in ("postgres_password", "api_secret", "admin_password"):
                     self.assertEqual(stat.S_IMODE((target / "secrets" / secret).stat().st_mode), 0o644)
                 self.assertEqual(stat.S_IMODE((target / "secrets").stat().st_mode), 0o700)
@@ -869,6 +898,9 @@ class OwnershipMigrationTest(unittest.TestCase):
                 (target / "pricing", 12001, 12002),
                 (target / "log/nginx", 12001, 12002),
                 (target / "log/letsencrypt", 12001, 12002),
+                (target / "accounts", 12001, 12002),
+                (target / "secrets/control", 12001, 12002),
+                (target / "secrets/control/token", 12001, 12002),
                 (target / "secrets/postgres_password", 12001, 12002),
                 (target / "secrets/api_secret", 12001, 12002),
                 (target / "secrets/admin_password", 12001, 12002),
@@ -879,8 +911,14 @@ class OwnershipMigrationTest(unittest.TestCase):
                 (target / "secrets/gateway", 12001, 12002),
                 (target / "records", 12001, 12002),
                 (target / "sessions", 12001, 12002),
+                # each agent's choice is written, then the folder and its files are given to the host user
+                (target / "accounts", 12001, 12002),
+                (target / "accounts/settings.json", 12001, 12002),
+                (target / "accounts", 12001, 12002),
+                (target / "accounts/settings.json", 12001, 12002),
             ],
         )
+        self.assertEqual(stat.S_IMODE((target / "secrets/control/token").stat().st_mode), 0o600)
         contents = (target / "compose.yaml").read_text()
         self.assertIn(ownership.RUNTIME_ENTRY, contents)
         self.assertIn(ownership.LAUNCHER_IDS, contents)
@@ -969,11 +1007,15 @@ class ProxyEnvTest(unittest.TestCase):
             "NGINX_STAGING=1\nSANDBOX_IMAGE=custom:cpu-headless\nSANDBOX_NAME=custom\n"
             "SANDBOX_RESOLUTION=1280x720\nTZ=UTC\nHTTP_PORT=8080\nHTTPS_PORT=8443 # preferred port\n"
             "BIND_ADDRESS=127.0.0.1\nCOMPOSE_FILE=compose.yaml:compose.gpu.yaml\n"
-            "CLAUDE_LOGIN=none\nCODEX_LOGIN=none\nSANDBOX_WORKER_MEMORY=3g\nCUSTOM=keep\n"
+            "CLAUDE_LOGIN=none\nCODEX_LOGIN=api-key\nSANDBOX_WORKER_MEMORY=3g\nCUSTOM=keep\n"
         )
-        result = self.run_init("--https-port", "9443", "--no-start")
+        result = self.run_init("--https-port", "9443", "--codex", "none", "--no-start")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("# Keep this comment", path.read_text())
+        # an older .env names the logins: init takes them, the command line first, then drops the lines
+        self.assertNotIn("_LOGIN=", path.read_text())
+        settings = json.loads((self.d / "accounts/settings.json").read_text())
+        self.assertEqual((settings["claude"]["login"], settings["codex"]["login"]), ("none", "none"))
         self.assertIn("SERVER_NAME=private.example # Keep this too", path.read_text())
         self.assertIn("HTTPS_PORT=9443 # preferred port", path.read_text())
         env = read_env(deployment_from_dir(str(self.d)))
@@ -986,8 +1028,6 @@ class ProxyEnvTest(unittest.TestCase):
             ("BIND_ADDRESS", "127.0.0.1"),
             ("SANDBOX_RESOLUTION", "1280x720"),
             ("TZ", "UTC"),
-            ("CLAUDE_LOGIN", "none"),
-            ("CODEX_LOGIN", "none"),
             ("SANDBOX_WORKER_MEMORY", "3g"),
             ("CUSTOM", "keep"),
         ):
@@ -1248,6 +1288,105 @@ class ApiDeploymentTest(unittest.TestCase):
             published = restrictions.read_text()
             self.assertEqual(published.count("~^restricted$ $sandbox_network_0;"), 2)
             self.assertEqual(published.count("~^new$ 1;"), 2)
+
+
+OLD_COMPOSE = """name: fixture
+services:
+  sandbox:
+    image: ${SANDBOX_IMAGE}
+    env_file:
+      - ./secrets/accounts.env          # the Claude / OpenAI account of this sandbox (see the file)
+    environment:
+      SANDBOX_NAME: fixture
+    volumes:
+      - home:/home/agent
+    networks: [inside]
+
+  launcher:
+    image: ${SANDBOX_IMAGE}
+    env_file:
+      - ./secrets/accounts.env          # handed on to the tasks' containers
+    volumes:
+      - ./secrets/launcher:/etc/sandbox/launcher:ro
+    networks: [inside]
+
+  api:
+    image: fixture-api
+    volumes:
+      - ./pricing:/pricing
+    healthcheck:
+      retries: 10
+
+volumes:
+  home:
+
+networks:
+  inside:
+"""
+
+
+class AccountMigrationTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = Path(self.tmp.name)
+
+    def test_accounts_env_and_logins_move_to_the_folder_once(self):
+        from sandboxctl.account_migration import migrate_accounts, migrate_compose
+
+        (self.d / ".env").write_text("SANDBOX_NAME=fixture\nCLAUDE_LOGIN=api-key\nCODEX_LOGIN=subscription\nTZ=UTC\n")
+        (self.d / "secrets").mkdir()
+        legacy = self.d / "secrets/accounts.env"
+        key = "sk-ant-api03-" + "e" * 30
+        legacy.write_text(
+            f"# comment\nCLAUDE_CODE_OAUTH_TOKEN=\nANTHROPIC_API_KEY={key}\nOPENAI_API_KEY=\n"
+            'CODEX_AUTH_JSON={"tokens": {}}\nSANDBOX_AUTONOMOUS=0\nSANDBOX_CLAUDE_MODEL=claude-fixture\n'
+            "SANDBOX_CLAUDE_EFFORT=high\n#SANDBOX_CODEX_MODEL=gpt-commented\n"
+        )
+        legacy.chmod(0o600)
+        compose = self.d / "compose.yaml"
+        compose.write_text(OLD_COMPOSE)
+        with patch("sandboxctl.account_migration.out"):
+            self.assertTrue(migrate_accounts(self.d))
+        folder = self.d / "accounts"
+        settings = json.loads((folder / "settings.json").read_text())
+        self.assertEqual(
+            settings,
+            {
+                "autonomous": False,
+                "claude": {"login": "api-key", "model": "claude-fixture", "effort": "high"},
+                "codex": {"login": "subscription"},
+            },
+        )
+        self.assertEqual((folder / "anthropic_api_key").read_text().strip(), key)
+        self.assertEqual((folder / "codex_auth_json").read_text().strip(), '{"tokens": {}}')
+        self.assertEqual(
+            sorted(p.name for p in folder.iterdir()), ["anthropic_api_key", "codex_auth_json", "settings.json"]
+        )
+        for path in (folder / "settings.json", folder / "anthropic_api_key", self.d / "secrets/accounts.env.migrated"):
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        self.assertFalse(legacy.exists())
+        self.assertEqual((self.d / ".env").read_text(), "SANDBOX_NAME=fixture\nTZ=UTC\n")
+        self.assertEqual((self.d / "compose.yaml.before-accounts").read_text(), OLD_COMPOSE)
+        contents = compose.read_text()
+        self.assertNotIn("env_file", contents)
+        for line in (
+            "      - ./accounts:/run/secrets:ro\n",
+            "      - ./accounts:/etc/sandbox/accounts:ro\n",
+            "      - ./secrets/control:/etc/sandbox/control:ro\n",
+            "      - ./accounts:/accounts\n",
+            "      - ./secrets/control/token:/run/sandbox/control_token:ro\n",
+            "      retries: 10\n    networks: [inside, default]\n",
+        ):
+            self.assertIn(line, contents)
+        self.assertTrue((self.d / "secrets/control/token").is_file())
+        with patch("sandboxctl.account_migration.out"):
+            self.assertFalse(migrate_accounts(self.d))
+        self.assertEqual(compose.read_text(), contents)
+        self.assertEqual((self.d / "compose.yaml.before-accounts").read_text(), OLD_COMPOSE)
+        compose.write_text((ROOT / "sandbox/src/sandboxctl/templates/compose.yaml").read_text())
+        self.assertFalse(migrate_compose(self.d))
 
 
 class PricesTest(unittest.TestCase):

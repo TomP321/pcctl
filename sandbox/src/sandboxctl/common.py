@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -84,19 +84,3 @@ def write_file(path: Path, text: str, mode: int = 0o644) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
     (path).chmod(mode)
-
-
-def edit_lines(path: Path, values: Mapping[str, str], mode: int) -> None:
-    """Edit key-value lines while preserving their order."""
-    try:
-        with path.open(encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except FileNotFoundError:
-        lines = []
-    left = dict(values)
-    for i, line in enumerate(lines):
-        k = line.split("=", 1)[0].strip()
-        if "=" in line and not line.lstrip().startswith("#") and k in left:
-            lines[i] = f"{k}={left.pop(k)}"
-    lines += [f"{k}={v}" for k, v in left.items()]
-    write_file(path, "\n".join(lines) + "\n", mode)

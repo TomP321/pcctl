@@ -146,7 +146,7 @@ class FakeConnection:
         pass
 
 
-class LauncherTest(unittest.TestCase):
+class LauncherFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -183,6 +183,7 @@ class LauncherTest(unittest.TestCase):
             TZ="Europe/Rome",
             CLAUDE_CODE_OAUTH_TOKEN="",
             SANDBOX_AUTONOMOUS="1",
+            SANDBOX_ACCOUNTS_DIR=os.path.join(self.tmp, "no-accounts"),
         )
         self.m = Launcher(
             replace(Config.from_env({**os.environ, **env}), uid=os.getuid(), gid=os.getgid(), start_timeout=5)
@@ -192,6 +193,8 @@ class LauncherTest(unittest.TestCase):
         os.makedirs(os.path.join(self.tasks, tid))
         open(os.path.join(self.tasks, tid, "turn-1.prompt"), "w").write("hi")
 
+
+class LauncherTest(LauncherFixture):
     def test_invalid_ids_fall_back_to_defaults(self):
         with patch("sys.stderr") as stderr:
             config = Config.from_env({"SANDBOX_UID": "0", "SANDBOX_GID": "65534"})
@@ -283,6 +286,47 @@ class LauncherTest(unittest.TestCase):
         st = json.load(open(os.path.join(self.workers, ".launcher", tid + ".json")))
         self.assertEqual(st["last_turn"], 1)
         self.assertEqual(st["container"], answer["container"])
+
+    def test_a_new_worker_reads_its_accounts_from_the_folder(self):
+        folder = os.path.join(self.tmp, "accounts")
+        os.makedirs(folder)
+        settings = {"autonomous": False, "claude": {"login": "api-key", "model": "claude-fixture", "effort": "high"}}
+        open(os.path.join(folder, "settings.json"), "w").write(json.dumps(settings))
+        open(os.path.join(folder, "anthropic_api_key"), "w").write("sk-ant-fixture-one\n")
+        open(os.path.join(folder, "openai_api_key"), "w").write("")
+        self.m.config = replace(self.m.config, accounts=folder)
+        first, second = "t-20261201-002731-a001", "t-20261201-002731-a002"
+        self.task(first)
+        run_turn(self.m, first, 1)
+        env = self.state["created"][0]["Env"]
+        for entry in (
+            "ANTHROPIC_API_KEY=sk-ant-fixture-one",
+            "SANDBOX_AUTONOMOUS=0",
+            "SANDBOX_CLAUDE_MODEL=claude-fixture",
+            "SANDBOX_CLAUDE_EFFORT=high",
+            "SANDBOX_CODEX_MODEL=gpt-6.2-sol",
+            "SANDBOX_CODEX_EFFORT=",
+            "TZ=Europe/Rome",
+        ):
+            self.assertIn(entry, env)
+        # the launcher's own (empty) token and SANDBOX_AUTONOMOUS=1 give way to the folder; an empty secret is not passed
+        self.assertFalse(
+            [e for e in env if e.startswith(("CLAUDE_CODE_OAUTH_TOKEN=", "OPENAI_API_KEY=", "SANDBOX_AUTONOMOUS=1"))]
+        )
+        open(os.path.join(folder, "anthropic_api_key"), "w").write("sk-ant-fixture-two\n")
+        self.task(second)
+        run_turn(self.m, second, 1)
+        self.assertIn("ANTHROPIC_API_KEY=sk-ant-fixture-two", self.state["created"][1]["Env"])
+        self.assertIn("ANTHROPIC_API_KEY=sk-ant-fixture-one", self.state["created"][0]["Env"])
+
+    def test_without_the_folder_the_launcher_environment_is_passed(self):
+        tid = "t-20261201-002731-a003"
+        self.task(tid)
+        run_turn(self.m, tid, 1)
+        env = self.state["created"][0]["Env"]
+        for entry in ("CLAUDE_CODE_OAUTH_TOKEN=", "SANDBOX_AUTONOMOUS=1", "TZ=Europe/Rome"):
+            self.assertIn(entry, env)
+        self.assertFalse([e for e in env if e.startswith("SANDBOX_CLAUDE_MODEL=")])
 
     def test_no_graphics_card_unless_asked(self):
         tid = "t-20261201-002731-aaaa"
@@ -441,6 +485,7 @@ def contract_environment(root):
         "TZ": "UTC",
         "CLAUDE_CODE_OAUTH_TOKEN": "",
         "SANDBOX_AUTONOMOUS": "1",
+        "SANDBOX_ACCOUNTS_DIR": str(root / "no-accounts"),
     }
 
 
@@ -524,3 +569,250 @@ class DockerTransportTest(unittest.TestCase):
             create.assert_called_once_with(socket.AF_UNIX, socket.SOCK_STREAM)
             create.return_value.settimeout.assert_called_once_with(8)
             create.return_value.connect.assert_called_once_with("/fixture/docker.sock")
+
+    def test_attach_takes_over_the_connection_after_the_upgrade(self):
+        from sandboxd.launcher.docker import DockerError, attach_exec, demultiplex
+
+        with patch("sandboxd.launcher.docker.socket.socket") as create:
+            connection = create.return_value
+            connection.recv.side_effect = [
+                b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\n",
+                b"Upgrade: tcp\r\n\r\nfirst",
+            ]
+            stream, first = attach_exec("/fixture/docker.sock", "fixture-exec")
+            self.assertIs(stream, connection)
+            self.assertEqual(first, b"first")
+            request = connection.sendall.call_args.args[0]
+            self.assertTrue(request.startswith(b"POST /v1.45/exec/fixture-exec/start HTTP/1.1\r\n"))
+            self.assertIn(b"Connection: Upgrade\r\nUpgrade: tcp\r\n", request)
+            self.assertTrue(request.endswith(b'{"Detach": false, "Tty": true}'))
+            connection.settimeout.assert_called_with(None)
+            connection.recv.side_effect = [b"HTTP/1.1 404 Not Found\r\n\r\nno such exec"]
+            with self.assertRaises(DockerError):
+                attach_exec("/fixture/docker.sock", "missing")
+            connection.close.assert_called_once()
+        self.assertEqual(
+            demultiplex(b"\x01\x00\x00\x00\x00\x00\x00\x03one\x02\x00\x00\x00\x00\x00\x00\x03two"), b"onetwo"
+        )
+
+
+class FakeStream:
+    """The terminal of an attached exec: what the program writes comes from a queue, what is typed is kept."""
+
+    def __init__(self, chunks=()):
+        import queue
+
+        self.chunks = queue.Queue()
+        for chunk in chunks:
+            self.chunks.put(chunk)
+        self.sent = []
+        self.closed = False
+
+    def recv(self, size):
+        return self.chunks.get(timeout=5)
+
+    def sendall(self, data):
+        self.sent.append(data)
+
+    def shutdown(self, how):
+        self.chunks.put(b"")
+
+    def close(self):
+        self.closed = True
+
+
+def call(handler, method, path, doc=None, bearer=None):
+    """Run one request through the launcher's handler without a socket; returns the status and the JSON body."""
+    import email.message
+    import io
+
+    h = object.__new__(handler)
+    h.path, h.command, h.request_version = path, method, "HTTP/1.1"
+    h.requestline = f"{method} {path} HTTP/1.1"
+    h.client_address = ("192.0.2.1", 12345)
+    h.close_connection = False
+    h.headers = email.message.Message()
+    if bearer:
+        h.headers["Authorization"] = f"Bearer {bearer}"
+    payload = json.dumps(doc).encode() if doc is not None else b""
+    h.headers["Content-Length"] = str(len(payload))
+    h.rfile, h.wfile = io.BytesIO(payload), io.BytesIO()
+    with patch("sys.stderr"):
+        getattr(h, "do_" + method)()
+    head, unused_separator, body = h.wfile.getvalue().partition(b"\r\n\r\n")
+    return int(head.split()[1]), json.loads(body)
+
+
+class AccountRoutesTest(LauncherFixture):
+    def setUp(self):
+        super().setUp()
+        from sandboxd.launcher.http import make_handler
+
+        for name, value in (("task-token", "fixture-task-token-0000"), ("control-token", "fixture-control-token-00")):
+            open(os.path.join(self.tmp, name), "w").write(value + "\n")
+        self.m.config = replace(
+            self.m.config,
+            token_file=os.path.join(self.tmp, "task-token"),
+            control_token_file=os.path.join(self.tmp, "control-token"),
+        )
+        self.handler = make_handler(self.m)
+        self.streams = []
+        attached = patch(
+            "sandboxd.launcher.account_logins.attach_exec", side_effect=lambda path, exec_id: (self.streams[-1], b"")
+        )
+        attached.start()
+        self.addCleanup(attached.stop)
+        quiet = patch("sys.stdout")
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
+    def wait_until_finished(self, login_id):
+        from sandboxd.launcher.account_logins import login_view
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            view = login_view(self.m, login_id)
+            if view["state"] != "running":
+                return view
+            time.sleep(0.01)
+        self.fail(f"login {login_id} still running")
+
+    def test_each_token_opens_only_its_own_routes(self):
+        control, task = "fixture-control-token-00", "fixture-task-token-0000"
+        self.assertEqual(call(self.handler, "GET", "/accounts/status", bearer=task)[0], 401)
+        self.assertEqual(call(self.handler, "POST", "/accounts/login", {"agent": "codex"}, bearer=task)[0], 401)
+        self.assertEqual(call(self.handler, "DELETE", "/accounts/login/0123456789abcdef", bearer=task)[0], 401)
+        self.assertEqual(call(self.handler, "GET", "/workers", bearer=control)[0], 401)
+        self.assertEqual(call(self.handler, "POST", "/session", {"session": "x"}, bearer=control)[0], 401)
+        self.assertEqual(call(self.handler, "GET", "/workers", bearer=task)[0], 200)
+        status, answer = call(self.handler, "GET", "/accounts/status", bearer=control)
+        self.assertEqual((status, answer), (200, {"lines": ["curl: (7"]}))
+        create = [r for r in FakeDocker.state["requests"] if r[1] == "/v1.45/containers/main-container/exec"]
+        self.assertEqual(json.loads(create[-1][2])["Cmd"], ["sandbox-run", "sandbox-accounts", "status"])
+        self.assertEqual(call(self.handler, "GET", "/accounts/login/0123456789abcdef", bearer=control)[0], 404)
+        self.assertEqual(call(self.handler, "POST", "/accounts/login", {"agent": "other"}, bearer=control)[0], 400)
+        os.remove(os.path.join(self.tmp, "control-token"))
+        self.assertEqual(call(self.handler, "GET", "/accounts/status", bearer=control)[0], 401)
+
+    def test_codex_device_login_gives_its_link_and_code(self):
+        tick = "Logged in ✓\r\n".encode()
+        self.streams.append(
+            FakeStream(
+                [
+                    b"\x1b[1mFollow these steps\x1b[0m\r\n1. Open \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n",
+                    b"2. Enter this one-time code \x1b[94mABCD-12345\x1b[0m\r\n",
+                    tick[:-3],
+                    tick[-3:],
+                    b"",
+                ]
+            )
+        )
+        control = "fixture-control-token-00"
+        status, started = call(self.handler, "POST", "/accounts/login", {"agent": "codex"}, bearer=control)
+        self.assertEqual(status, 200)
+        view = self.wait_until_finished(started["id"])
+        self.assertEqual((view["state"], view["exit"], view["agent"]), ("succeeded", 0, "codex"))
+        self.assertEqual(view["url"], "https://auth.openai.com/codex/device")
+        self.assertEqual(view["code"], "ABCD-12345")
+        self.assertNotIn("\x1b", view["output"])
+        self.assertNotIn("\r", view["output"])
+        self.assertIn("Logged in ✓", view["output"])
+        self.assertEqual(call(self.handler, "GET", f"/accounts/login/{started['id']}", bearer=control), (200, view))
+        from sandboxd.launcher.account_logins import CODEX_LOGIN, FORGET_PID, RECORD_PID, pid_file
+
+        bodies = [json.loads(r[2]) for r in FakeDocker.state["requests"] if r[1].endswith("/main-container/exec")]
+        body = next(b for b in bodies if b.get("Tty"))
+        pid = pid_file(started["id"])
+        self.assertEqual(body["Cmd"], ["sh", "-c", RECORD_PID, pid, "sandbox-run", "sh", "-c", CODEX_LOGIN])
+        self.assertTrue(body["Tty"] and body["AttachStdin"] and body["AttachStdout"])
+        self.assertIn(["sh", "-c", FORGET_PID, pid], [b["Cmd"] for b in bodies])
+        self.assertEqual(body["User"], "agent")
+        self.assertTrue(self.streams[-1].closed)
+        status, unused_body = call(self.handler, "DELETE", f"/accounts/login/{started['id']}", bearer=control)
+        self.assertEqual((status, self.wait_until_finished(started["id"])["state"]), (200, "succeeded"))
+
+    def test_claude_login_takes_the_pasted_code_and_can_be_cancelled(self):
+        from sandboxd.launcher.account_logins import cancel_login, send_input, start_login
+
+        link = "https://claude.ai/oauth/authorize?code=true&client_id=fixture&state=s1"
+        prompt = f"Use the url below\r\n\x1b]8;;{link}\x07Sign in\x1b]8;;\x07\r\nPaste code here > "
+        stream = FakeStream([prompt.encode()])
+        self.streams.append(stream)
+        login_id = start_login(self.m, "claude")["id"]
+        with self.assertRaises(RuntimeError):
+            start_login(self.m, "claude")
+        deadline = time.monotonic() + 5
+        while self.m.logins[login_id].url is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.m.logins[login_id].url, link)
+        self.assertIsNone(self.m.logins[login_id].code)
+        path = f"/accounts/login/{login_id}/input"
+        answer = call(self.handler, "POST", path, {"text": "fixture-code#s1"}, bearer="fixture-control-token-00")
+        self.assertEqual(answer, (200, {"ok": True}))
+        self.assertEqual(stream.sent, [b"fixture-code#s1\r"])
+        with self.assertRaises(ValueError):
+            send_input(self.m, login_id, "two\nlines")
+        body = json.loads([r for r in FakeDocker.state["requests"] if r[1].endswith("/exec")][-1][2])
+        self.assertEqual(body["Env"], ["BROWSER=false"])
+        self.assertEqual(body["Cmd"][4:], ["sandbox-run", "claude", "auth", "login", "--claudeai"])
+        cancel_login(self.m, login_id)
+        self.assertEqual(self.wait_until_finished(login_id)["state"], "cancelled")
+        from sandboxd.launcher.account_logins import STOP_LOGIN, pid_file
+
+        stops = [json.loads(r[2])["Cmd"] for r in FakeDocker.state["requests"] if r[1].endswith("/exec")]
+        self.assertEqual(stops[-1], ["sh", "-c", STOP_LOGIN, pid_file(login_id)])
+        self.assertTrue(stream.closed)
+        with self.assertRaises(RuntimeError):
+            send_input(self.m, login_id, "late")
+
+    def test_a_login_left_running_is_cancelled_and_a_finished_one_forgotten(self):
+        from sandboxd.launcher.account_logins import FORGET_AFTER_S, LOGIN_TIMEOUT_S, login_view, start_login
+        from sandboxd.launcher.account_logins import sweep_logins
+
+        stream = FakeStream()
+        self.streams.append(stream)
+        login_id = start_login(self.m, "codex")["id"]
+        self.m.logins[login_id].started -= LOGIN_TIMEOUT_S + 1
+        sweep_logins(self.m)
+        self.assertEqual(self.wait_until_finished(login_id)["state"], "cancelled")
+        self.assertTrue(stream.closed)
+        self.m.logins[login_id].finished -= FORGET_AFTER_S + 1
+        with self.assertRaises(LookupError):
+            login_view(self.m, login_id)
+
+    def test_codex_login_replaces_the_stored_login_only_when_it_succeeds(self):
+        import subprocess
+        import tempfile
+
+        from sandboxd.launcher.account_logins import CODEX_LOGIN
+
+        with tempfile.TemporaryDirectory() as home:
+            bin_dir, stored = os.path.join(home, "bin"), os.path.join(home, ".codex", "auth.json")
+            os.makedirs(bin_dir)
+            os.makedirs(os.path.dirname(stored))
+            open(stored, "w").write("old")
+            fake = os.path.join(bin_dir, "codex")
+            open(fake, "w").write(
+                '#!/bin/sh\n[ -f "$CODEX_HOME/auth.json" ] && exit 9\n'
+                'echo "$CODEX_HOME" > "$HOME/seen"\n[ "$RESULT" = ok ] || exit 1\n'
+                'echo new > "$CODEX_HOME/auth.json"\n'
+            )
+            os.chmod(fake, 0o755)
+            env = {"HOME": home, "PATH": bin_dir + ":/usr/bin:/bin", "TMPDIR": home}
+            failed = subprocess.run(["sh", "-c", CODEX_LOGIN], env={**env, "RESULT": "no"}, check=False)
+            self.assertEqual((failed.returncode, open(stored).read()), (1, "old"))
+            done = subprocess.run(["sh", "-c", CODEX_LOGIN], env={**env, "RESULT": "ok"}, check=False)
+            self.assertEqual((done.returncode, open(stored).read().strip()), (0, "new"))
+            self.assertEqual(os.stat(stored).st_mode & 0o777, 0o600)
+            self.assertFalse(os.path.exists(open(os.path.join(home, "seen")).read().strip()))
+
+    def test_terminal_text_parsing(self):
+        from sandboxd.launcher.login_output import device_code, first_url, plain_text
+
+        raw = "\x1b[2J\x1b[H\x1b(B\x1b[?25lOpen \x1b[4mhttps://example.org/a?b=1).\x1b[24m\r\nCode: WXYZ-98765\x07\r\n"
+        text = plain_text(raw)
+        self.assertEqual(text, "Open https://example.org/a?b=1).\nCode: WXYZ-98765\n")
+        self.assertEqual(first_url(text), "https://example.org/a?b=1")
+        self.assertEqual(device_code(text), "WXYZ-98765")
+        self.assertIsNone(device_code("https://EXAMPLE-ABCD.org/ABCD-EFGH no code"))
+        self.assertIsNone(first_url("http://insecure.example"))

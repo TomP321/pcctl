@@ -23,6 +23,9 @@ class Settings:
     session_seconds: int = 43200
     prices: Path = Path("/pricing/prices.json")
     prices_source: str = SOURCE
+    accounts: Path = Path("/accounts")
+    launcher_url: str = "http://launcher:8767"
+    control_token_file: Path = Path("/run/sandbox/control_token")
 
 
 def settings() -> Settings:
@@ -43,4 +46,7 @@ def settings() -> Settings:
         Path("/nginx/api_keys.map"),
         prices=Path(os.environ.get("SANDBOX_PRICES", "/pricing/prices.json")),
         prices_source=os.environ.get("SANDBOX_PRICES_SOURCE", SOURCE),
+        accounts=Path(os.environ.get("SANDBOX_ACCOUNTS", "/accounts")),
+        launcher_url=os.environ.get("SANDBOX_LAUNCHER_URL", "http://launcher:8767"),
+        control_token_file=Path(os.environ.get("SANDBOX_CONTROL_TOKEN_FILE", "/run/sandbox/control_token")),
     )

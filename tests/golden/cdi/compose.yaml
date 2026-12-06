@@ -6,8 +6,6 @@ services:
     image: ${SANDBOX_IMAGE}
     hostname: ${SANDBOX_NAME:-sandbox}
     restart: unless-stopped
-    env_file:
-      - ./secrets/accounts.env          # the Claude / OpenAI account of this sandbox (see the file)
     environment:
       SANDBOX_NAME: ${SANDBOX_NAME:-sandbox}
       SANDBOX_RESOLUTION: ${SANDBOX_RESOLUTION:-1920x1080}
@@ -21,6 +19,7 @@ services:
       - tasks:/home/agent/work/tasks    # every task's folder (each task's container sees only its own)
       - ./secrets/gateway:/etc/sandbox/keys:ro
       - ./secrets/launcher:/etc/sandbox/launcher:ro
+      - ./accounts:/run/secrets:ro      # the accounts set in the admin, where sandbox-accounts reads them
     tmpfs:
       - /run/user/${SANDBOX_UID:-10001}:uid=${SANDBOX_UID:-10001},gid=${SANDBOX_GID:-10001},mode=0700
       - /tmp:mode=1777
@@ -66,8 +65,6 @@ services:
     restart: unless-stopped
     user: root
     entrypoint: ["tini", "--", "/usr/local/bin/sandbox-launcher"]
-    env_file:
-      - ./secrets/accounts.env          # handed on to the tasks' containers
     environment:
       SANDBOX_UID: ${SANDBOX_UID:-10001}
       SANDBOX_GID: ${SANDBOX_GID:-10001}
@@ -90,6 +87,8 @@ services:
       - tasks:/tasks                    # made the agent's when new; a turn needs its prompt there
       - workers:/workers                # one sub-folder per task: the home of its container
       - ./secrets/launcher:/etc/sandbox/launcher:ro
+      - ./accounts:/etc/sandbox/accounts:ro          # read when a container is made: changes reach the next one
+      - ./secrets/control:/etc/sandbox/control:ro    # opens the account routes to the api; the sandbox has no copy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8767/healthz"]
       interval: 30s
@@ -142,6 +141,8 @@ services:
         condition: service_healthy
     volumes:
       - ./pricing:/pricing
+      - ./accounts:/accounts
+      - ./secrets/control/token:/run/sandbox/control_token:ro
       - ./secrets/postgres_password:/run/sandbox/postgres_password:ro
       - ./secrets/api_secret:/run/sandbox/api_secret:ro
       - ./secrets/admin_password:/run/sandbox/admin_password:ro
@@ -154,6 +155,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks: [inside, default]         # inside: the launcher's account routes
 
   proxy:
     build:

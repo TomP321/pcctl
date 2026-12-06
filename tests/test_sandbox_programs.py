@@ -288,6 +288,42 @@ class AccountTest(unittest.TestCase):
             self.assertNotIn("sandbox_mode", codex)
             self.assertNotIn("model_reasoning_effort", codex)
 
+    def test_settings_of_the_accounts_folder_win_over_the_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            stored = {"autonomous": False, "claude": {"model": "claude-stored", "effort": "max"}, "codex": {}}
+            env = {"SANDBOX_AUTONOMOUS": "1", "SANDBOX_CLAUDE_MODEL": "claude-env", "SANDBOX_CODEX_EFFORT": "low"}
+            self.apply(home, env, {"settings.json": json.dumps(stored)})
+            settings = json.loads((home / ".claude/settings.json").read_text())
+            self.assertEqual((settings["model"], settings["effortLevel"]), ("claude-stored", "max"))
+            self.assertNotIn("defaultMode", settings["permissions"])
+            codex = tomllib.loads((home / ".codex/config.toml").read_text())
+            self.assertEqual(codex["model"], "gpt-6.2-sol")
+            self.assertNotIn("model_reasoning_effort", codex)
+            self.assertNotIn("approval_policy", codex)
+
+    def test_status_names_the_admin_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            secrets = home / "secrets"
+            secrets.mkdir()
+            (secrets / "anthropic_api_key").write_text("fixture-key\n")
+            (secrets / "openai_api_key").write_text("fixture-openai\n")
+            (secrets / "settings.json").write_text('{"claude": {"model": "claude-stored"}}')
+            with patch.dict(os.environ, {"HOME": str(home)}, clear=True):
+                config = replace(accounts.Config.from_env(), secrets_dir=secrets)
+            with (
+                patch("sandboxd.accounts.subprocess.run") as run,
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                self.assertEqual(accounts.serve(config, ["status"]), 0)
+            run.assert_not_called()
+            lines = stdout.getvalue().splitlines()
+            self.assertEqual(lines[0], "Claude Code: API key set in the admin settings")
+            self.assertEqual(lines[1], "Codex: API key set in the admin settings")
+            self.assertEqual(lines[2], "Unattended (no permission prompts): yes")
+            self.assertIn("Claude Code claude-stored (default effort)", lines[3])
+
 
 class UsageTest(unittest.TestCase):
     def test_memory_missing_or_malformed_meminfo(self) -> None:

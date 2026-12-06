@@ -65,7 +65,8 @@ Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 | `secrets/postgres_password`, `secrets/api_secret`, `secrets/admin_password` | random file-mounted secrets, mode 600 |
 | `log/api/`, `log/postgres/` | rotated service logs |
 | `postgres-data` (volume) | users, keys, sessions and administrative audit |
-| `secrets/accounts.env` | the agents' accounts, mode 600 |
+| `accounts/` | the agents' accounts: `settings.json` and one file per secret, folder 700, files 600 |
+| `secrets/control/token` | opens the launcher's account routes to the API only; mode 600, or 644 inside the 700 `secrets/` when `sandboxctl` runs as another user than the services |
 | `records/` | the monitor's copies: journal, program starts, usage, tokens, videos |
 | `sessions/` | one folder per MCP session |
 | `test-results/` | what `sandboxctl test` got |
@@ -73,9 +74,9 @@ Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
 
 Configure `SANDBOX_IMAGE` for the image variant (including CUDA or headless), `COMPOSE_FILE` for
 the GPU override (`compose.yaml:compose.gpu.yaml`), `SANDBOX_NAME` for the project name,
-`BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT`, `SANDBOX_RESOLUTION`, `TZ`, `CLAUDE_LOGIN` and `CODEX_LOGIN`.
-The generated template describes every default. Use `sandboxctl login` to change credentials on an
-existing deployment.
+`BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT`, `SANDBOX_RESOLUTION` and `TZ`.
+The generated template describes every default. The agents' accounts are not in `.env`: change them in the
+admin (Settings → **Accounts**) or with `sandboxctl login` (see [Accounts](#accounts)).
 
 Compose builds the reverse proxy from `docker/nginx/`; the image runs as the configured user and group (default `agent`, UID/GID 10001).
 The upstream image expands only `SERVER_NAME` in the server template and uses that name for certificate
@@ -127,18 +128,40 @@ file itself ensures the monitor sees atomic replacements. Upgrades never replace
 
 ## Accounts
 
+The admin's Settings → **Accounts** page chooses, for Claude Code and Codex, the login method (subscription,
+API key or none), the key or Claude's long-lived token, the model and the effort, and whether the agents act
+without asking for permission. **Log in with the browser** runs `claude auth login` or `codex login
+--device-auth` in the sandbox container and shows the sign-in link (and Codex's code); for Claude, paste the
+code shown after the approval. The page also shows what the sandbox reports about each account.
+
+The same from a terminal:
+
 ```
 sandboxctl login DIR                  # shows the accounts, asks which to set up again (one or both)
 sandboxctl login DIR codex --method api-key
 sandboxctl login DIR --status
+docker compose exec api manage accounts show
+printf %s "$KEY" | docker compose exec -T api manage accounts set --agent claude --login api-key --secret anthropic_api_key=-
 ```
 
-| In `secrets/accounts.env` | |
+Everything is written to `DIR/accounts/`:
+
+| In `accounts/` | |
 |---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | a Claude subscription as a token (`claude setup-token`) |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | API keys |
-| `SANDBOX_CLAUDE_MODEL`, `SANDBOX_CODEX_MODEL` | the models (default `claude-opus-5-5`, `gpt-6.2-sol`) |
-| `SANDBOX_CLAUDE_EFFORT`, `SANDBOX_CODEX_EFFORT` | their effort (default: the model's) |
+| `settings.json` | `autonomous` and, per agent, `login`, `model`, `effort` (absent: the defaults `claude-opus-5-5`, `gpt-6.2-sol`, the model's effort) |
+| `claude_code_oauth_token` | a Claude subscription as a token (`claude setup-token`) |
+| `anthropic_api_key`, `openai_api_key` | API keys |
+| `codex_auth_json` | a Codex subscription's `auth.json`, as JSON or base64 |
+
+Choosing a method clears the secrets of the others. The folder is mounted read-only in the sandbox (at
+`/run/secrets`) and in the launcher, read-write in the API. A change applies to the containers created after
+it: new tasks and sessions; containers already running keep the environment they were started with. A
+subscription login made in the browser is stored in the sandbox's home and copied to new workers as before.
+
+On the first `start` or `upgrade` of an older deployment, `secrets/accounts.env` and the `CLAUDE_LOGIN` and
+`CODEX_LOGIN` lines of `.env` are moved to `accounts/`, the old file is kept as
+`secrets/accounts.env.migrated`, `compose.yaml` gets the new mounts (the original is saved as
+`compose.yaml.before-accounts`) and `secrets/control/token` is created.
 
 The agents inside can read the login they use: give a sandbox an account you accept to lend them.
 

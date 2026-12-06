@@ -1,0 +1,5 @@
+{
+  "autonomous": false,
+  "claude": {"login": "api-key", "model": "claude-fixture", "effort": "xhigh"},
+  "codex": {"login": "subscription", "effort": "not-an-effort"}
+}

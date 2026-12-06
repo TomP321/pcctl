@@ -6,9 +6,11 @@ Added
 - Stats: input, output, cache read and cache write tokens in the cards and the model table, and a table of every session of the period (filter by text, model and harness, sort by any column) in place of the ten most expensive and longest; the Usage table can be filtered and sorted too, its totals following the filters. `/monitor/stats` returns `session_list` instead of `top_sessions`.
 - Admin tables (Sessions, Stats sessions, Usage): every column has a filter listing its values with their row counts, searchable, as in spreadsheets; each column lists the values left by the others' filters.
 - Session replay: full screen keeps the timeline and the event list next to the video (button, `f`, double click).
+- Admin Settings → Accounts: choose how Claude Code and Codex log in (subscription, API key or none), their model and effort and the unattended mode, and log in to a subscription from the browser; `manage accounts show|set` does the same from a terminal.
 
 Changed
 - The admin sidebar no longer has the Journal, Commands and Recordings pages: the same records are tabs of each session.
+- The agents' accounts moved from `secrets/accounts.env` and the `CLAUDE_LOGIN`/`CODEX_LOGIN` lines of `.env` to the folder `accounts/`, read whenever a container is created (no restart); `start` and `upgrade` move them once and update `compose.yaml` (backup `compose.yaml.before-accounts`).
 - `sandboxctl login DIR` without an agent shows how each account logs in and asks which to set up again (Claude Code, Codex or both), instead of asking for both in turn.
 
 Fixed

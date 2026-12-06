@@ -7,7 +7,9 @@ import sys
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, select
 
+from .account_updates import account_settings, change_accounts
 from .accounts import create_user, delete_user, find_user, set_enabled, set_password
+from .agent_accounts import AGENTS, EFFORTS, LOGINS, AccountChange, AgentChange, Login
 from .configuration import Settings, settings
 from .credentials import INTERNAL, KeyChanges, change_key, create_key, find_key, revoke_key, set_value
 from .database import database
@@ -41,6 +43,20 @@ def parser() -> argparse.ArgumentParser:
     keys.add_argument("--value", help="the key's value instead of a generated one")
     keys.add_argument("--rotate", action="store_true", help="give an existing key a new value")
     keys.add_argument("--show", action="store_true", help="list the full values")
+    accounts = groups.add_parser("accounts", help="show or set how Claude Code and Codex log in")
+    accounts.add_argument("action", choices=["show", "set"])
+    accounts.add_argument("--agent", choices=AGENTS)
+    accounts.add_argument("--login", choices=LOGINS)
+    accounts.add_argument("--model", help="the model; empty for the default")
+    accounts.add_argument("--effort", choices=[effort or "default" for effort in EFFORTS])
+    accounts.add_argument("--autonomous", choices=["on", "off"])
+    accounts.add_argument(
+        "--secret",
+        action="append",
+        default=[],
+        metavar="NAME=-",
+        help="read the secret from standard input; NAME= clears it",
+    )
     prices = groups.add_parser("prices", help="refresh estimated model prices")
     prices.add_argument("--dry-run", action="store_true")
     prices.add_argument("--source", metavar="URL_OR_FILE")
@@ -124,6 +140,54 @@ def key_command(config: Settings, session: Session, args: argparse.Namespace) ->
         print(f"API key '{name}' revoked.")
 
 
+def print_accounts(config: Settings) -> None:
+    """Print the accounts without their secrets.
+
+    Args:
+        config: The service settings.
+    """
+    document = account_settings(config)
+    print(f"autonomous: {'on' if document['autonomous'] else 'off'}")
+    for agent, entry in document["agents"].items():
+        print(f"{agent}: {entry['login']}, model {entry['model']}, effort {entry['effort'] or 'default'}")
+        for name, secret in entry["secrets"].items():
+            print(
+                f"  {name}: " + (f"set ({secret['hint']})" if secret["hint"] else "set" if secret["set"] else "not set")
+            )
+
+
+def accounts_command(config: Settings, session: Session, args: argparse.Namespace) -> None:
+    """Run an accounts command.
+
+    Args:
+        config: The service settings.
+        session: The open database session.
+        args: The parsed command line.
+    """
+    if args.action == "show":
+        print_accounts(config)
+        return
+    secrets: dict[str, str | None] = {}
+    for entry in args.secret:
+        name, separator, value = entry.partition("=")
+        if not separator or value not in ("-", ""):
+            raise AdminError(422, "secrets are read from standard input: --secret NAME=- (or NAME= to clear it)")
+        secrets[name] = sys.stdin.read().strip() if value == "-" else ""
+    if sum(entry.endswith("=-") for entry in args.secret) > 1:
+        raise AdminError(422, "only one secret can be read from standard input at a time")
+    agent_fields = (args.login, args.model, args.effort, secrets or None)
+    if args.agent is None and any(value is not None for value in agent_fields):
+        raise AdminError(422, "--login, --model, --effort and --secret need --agent")
+    agents = {}
+    if args.agent is not None:
+        effort = None if args.effort is None else "" if args.effort == "default" else args.effort
+        login = Login(args.login) if args.login else None
+        agents[args.agent] = AgentChange(login=login, model=args.model, effort=effort, secrets=secrets)
+    autonomous = None if args.autonomous is None else args.autonomous == "on"
+    changed = change_accounts(config, session, AccountChange(autonomous=autonomous, agents=agents), ACTOR, "")
+    print("Changed: " + (", ".join(changed) if changed else "nothing"))
+
+
 def main() -> int:
     """Run one management command.
 
@@ -141,6 +205,8 @@ def main() -> int:
                 set_enabled(session, admin, enabled=True, caller=None, actor=ACTOR, ip="")
             elif args.group == "user":
                 user_command(session, args)
+            elif args.group == "accounts":
+                accounts_command(config, session, args)
             elif args.group == "prices":
                 report = update_prices(config, session, ACTOR, "", source=args.source, dry_run=args.dry_run)
                 print_report(report, config.prices, dry_run=args.dry_run)

@@ -13,12 +13,13 @@ test: sandboxctl
 test-ensure:
 	python3 tests/isolated_ensure_test.py "`mktemp -d`"
 
-# Format, rules (pyproject.toml), shell scripts; sandboxctl must still parse on the Python 3.9 of macOS.
+# Format, rules (pyproject.toml), shell scripts; sandboxctl and the backend module it imports must still parse on
+# the Python 3.9 of macOS.
 lint:
 	ruff format --check .
 	ruff check .
 	shellcheck -S warning $(SHELL_SCRIPTS)
-	python3 -c "import ast; from pathlib import Path; [ast.parse(p.read_text(), filename=str(p), feature_version=(3, 9)) for p in [Path('sandbox/sandboxctl'), *Path('sandbox/src').rglob('*.py')]]"
+	python3 -c "import ast; from pathlib import Path; [ast.parse(p.read_text(), filename=str(p), feature_version=(3, 9)) for p in [Path('sandbox/sandboxctl'), *Path('sandbox/api/sandboxapi/agent_accounts').rglob('*.py'), *Path('sandbox/src').rglob('*.py')]]"
 
 format:
 	ruff format .

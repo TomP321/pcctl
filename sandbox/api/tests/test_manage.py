@@ -36,6 +36,7 @@ class ManageTest(unittest.TestCase):
             root / "map",
             prices=root / "prices.json",
             prices_source=str(Path(__file__).with_name("litellm-prices.json")),
+            accounts=root / "accounts",
         )
         load_models()
         self.db = database(self.config)
@@ -115,3 +116,53 @@ class ManageTest(unittest.TestCase):
             self.assertEqual(events[1].target, "2 added, 1 changed, 1 kept")
             self.assertEqual(events[2].target, "0 added, 0 changed, 4 kept")
             self.assertIn("Failed:", events[3].target)
+
+    def test_accounts(self) -> None:
+        """Set a key from standard input, clear it, and refuse what the admin would refuse."""
+        key = "sk-ant-api03-" + "m" * 30
+        status, output, errors = self.run_command(
+            "accounts",
+            "set",
+            "--agent",
+            "claude",
+            "--login",
+            "api-key",
+            "--secret",
+            "anthropic_api_key=-",
+            stdin=key + "\n",
+        )
+        self.assertEqual((status, output, errors), (0, "Changed: claude.login, claude.anthropic_api_key\n", ""))
+        self.assertEqual((self.config.accounts / "anthropic_api_key").read_text().strip(), key)
+        status, output, unused_errors = self.run_command("accounts", "show")
+        self.assertEqual(status, 0)
+        self.assertNotIn(key, output)
+        self.assertIn("claude: api-key, model claude-opus-5-5, effort default", output)
+        self.assertIn("  anthropic_api_key: set (…mmmm)", output)
+        status, output, unused_errors = self.run_command(
+            "accounts", "set", "--autonomous", "off", "--agent", "codex", "--effort", "high"
+        )
+        self.assertEqual(output, "Changed: autonomous, codex.effort\n")
+        status, output, unused_errors = self.run_command(
+            "accounts", "set", "--agent", "claude", "--login", "none", "--secret", "anthropic_api_key="
+        )
+        self.assertEqual(output, "Changed: claude.login, claude.anthropic_api_key\n")
+        self.assertFalse((self.config.accounts / "anthropic_api_key").exists())
+        for arguments, message in (
+            (("--login", "api-key"), "sandboxapi: --login, --model, --effort and --secret need --agent"),
+            (
+                ("--agent", "claude", "--login", "api-key"),
+                "sandboxapi: Claude Code: the API key login needs an Anthropic API key.",
+            ),
+            (
+                ("--agent", "claude", "--secret", "anthropic_api_key=sk-inline"),
+                "sandboxapi: secrets are read from standard input",
+            ),
+        ):
+            with self.subTest(arguments=arguments):
+                status, unused_output, errors = self.run_command("accounts", "set", *arguments)
+                self.assertEqual(status, 1)
+                self.assertTrue(errors.startswith(message), errors)
+        with self.db.session() as session:
+            events = session.exec(select(Audit).where(Audit.action == "accounts.updated")).all()
+            self.assertEqual([event.target for event in events][-1], "claude.login, claude.anthropic_api_key")
+            self.assertTrue(all(key not in event.target for event in events))

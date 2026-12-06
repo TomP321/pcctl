@@ -35,8 +35,6 @@ def merge_options(args: InitOptions, env: dict[str, str]) -> None:
     args.bind = args.bind or (None if args.local else env.get("BIND_ADDRESS"))
     args.http_port = args.http_port if args.http_port is not None else env_port(env, "HTTP_PORT")
     args.https_port = args.https_port if args.https_port is not None else env_port(env, "HTTPS_PORT")
-    args.claude = args.claude or env.get("CLAUDE_LOGIN") or None
-    args.codex = args.codex or env.get("CODEX_LOGIN") or None
-    for key, method in (("CLAUDE_LOGIN", args.claude), ("CODEX_LOGIN", args.codex)):
-        if method is not None and method not in LOGIN_METHODS:
+    for key in ("CLAUDE_LOGIN", "CODEX_LOGIN"):
+        if env.get(key) and env[key] not in LOGIN_METHODS:
             raise CliError(f"{key} must be one of {', '.join(LOGIN_METHODS)}")

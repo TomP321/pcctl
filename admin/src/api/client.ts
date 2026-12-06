@@ -17,6 +17,10 @@ import type {
     KeyType,
     PriceTable,
     PriceReport,
+    Accounts,
+    AccountsChange,
+    AccountLogin,
+    AgentName,
 } from "./types"
 
 export const authEvent = "sandbox-auth"
@@ -127,6 +131,13 @@ export const admin = {
     changeUser: (id: number, body: { enabled?: boolean; password?: string }) =>
         send<AdminUser>(`/api/admin/users/${id}`, "PATCH", body),
     deleteUser: (id: number) => send<void>(`/api/admin/users/${id}`, "DELETE"),
+    accounts: () => json<Accounts>("/api/admin/accounts"),
+    changeAccounts: (body: AccountsChange) => send<Accounts>("/api/admin/accounts", "PUT", body),
+    startLogin: (agent: AgentName) => send<{ id: string }>(`/api/admin/accounts/${agent}/login`, "POST"),
+    login: (id: string) => json<AccountLogin>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`),
+    typeLogin: (id: string, text: string) =>
+        send<{ ok: boolean }>(`/api/admin/accounts/logins/${encodeURIComponent(id)}/input`, "POST", { text }),
+    cancelLogin: (id: string) => send<void>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`, "DELETE"),
 }
 export async function optional<T>(work: Promise<T>): Promise<T | null> {
     try {

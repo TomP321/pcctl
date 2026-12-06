@@ -8,6 +8,7 @@ import shlex
 import time
 from pathlib import Path
 
+from ..account_folder import stored_login
 from ..accounts import AGENTS
 from ..common import CliError, die, out, write_file
 from ..configuration import Configuration
@@ -78,7 +79,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
         out(f"\n{'All good' if not failures else f'{failures} check(s) failed'} (--quick: the ten jobs were not run).")
         return 1 if failures else 0
 
-    logins = {a: env.get(AGENTS[a].env, "") for a in AGENTS}
+    logins = {a: (stored_login(d, a) or "") if d else "" for a in AGENTS}
     agent = (
         args.agent or next((a for a in AGENTS if logins[a] not in ("", "none")), None) or ("claude" if not d else None)
     )
@@ -88,7 +89,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
             f"no agent is logged in: `sandboxctl login {shlex.quote(args.dir)}` (or run the checks alone with --quick)"
         )
     if d and logins.get(agent) in ("", "none"):
-        out(f"Note: {AGENTS[agent].title} has no login in {d}/.env; trying anyway.")
+        out(f"Note: {AGENTS[agent].title} has no login in {d}/accounts; trying anyway.")
     try:
         chosen = sorted({int(x) for x in (args.only or "").replace(" ", "").split(",") if x}) or list(
             range(1, len(TESTS) + 1)

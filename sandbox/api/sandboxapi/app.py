@@ -68,8 +68,12 @@ async def refused(request: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status_code=error.status if isinstance(error, AdminError) else 500)
 
 
-def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
-    """Build a service with injectable database and monitor settings."""
+def create_app(
+    config: Settings,
+    transport: httpx.AsyncBaseTransport | None = None,
+    launcher_transport: httpx.BaseTransport | None = None,
+) -> FastAPI:
+    """Build a service with injectable database, monitor and launcher transports."""
     from .models import load_models
 
     load_models()
@@ -79,7 +83,9 @@ def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = No
     from .security.sessions import current_user
 
     db = database(config)
-    state = Context(config, db, hash_password("invalid-password"))
+    state = Context(
+        config, db, hash_password("invalid-password"), launcher=httpx.Client(transport=launcher_transport, timeout=10)
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -95,6 +101,7 @@ def create_app(config: Settings, transport: httpx.AsyncBaseTransport | None = No
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+        state.launcher.close()
         db.engine.dispose()
 
     application = FastAPI(title="Sandbox API", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

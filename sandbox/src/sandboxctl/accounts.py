@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import re
 import shlex
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
 
+from .account_folder import change_accounts, stored_login
+from .account_migration import migrate_accounts
+from .api import backend_on_path
 from .common import CliError, ask, ask_text, interactive, out
-from .configuration import Configuration
-from .deployment import Deployment, deployment_from_dir, edit_accounts, edit_env, read_env
+from .configuration import Configuration, host_identity
+from .deployment import Deployment, deployment_from_dir, read_env
 from .engine import compose
 from .lifecycle import show_status, start
 from .options import LoginOptions
@@ -24,9 +25,7 @@ class Agent:
     title: str
     sub: str
     api: str
-    env: str
     key_var: str
-    key_re: str
 
 
 AGENTS = MappingProxyType(
@@ -35,36 +34,22 @@ AGENTS = MappingProxyType(
             title="Claude Code",
             sub="Claude subscription (Pro/Max/Team)",
             api="Anthropic API key (billed per use)",
-            env="CLAUDE_LOGIN",
             key_var="ANTHROPIC_API_KEY",
-            key_re=r"sk-ant-[A-Za-z0-9_-]{20,}",
         ),
         "codex": Agent(
             title="Codex",
             sub="ChatGPT subscription (Plus/Pro/Business)",
             api="OpenAI API key (billed per use)",
-            env="CODEX_LOGIN",
             key_var="OPENAI_API_KEY",
-            key_re=r"sk-[A-Za-z0-9_-]{20,}",
         ),
     }
 )
-
-
-class LoginMethod(str, Enum):
-    """Login method values."""
-
-    SUBSCRIPTION = "subscription"
-    API_KEY = "api-key"
-    NONE = "none"
-
-
-LOGIN_METHODS = tuple(method.value for method in LoginMethod)
+LOGIN_METHODS = ("subscription", "api-key", "none")
 METHOD_TITLES = MappingProxyType({"subscription": "subscription", "api-key": "API key", "none": "no account"})
 
 
 def account_summary(deployment: Deployment, agent: str) -> str:
-    """Describe how an agent logs in, from the deployment's settings.
+    """Describe how an agent logs in, from the deployment's accounts folder.
 
     Args:
         deployment: The deployment.
@@ -73,7 +58,7 @@ def account_summary(deployment: Deployment, agent: str) -> str:
     Returns:
         The agent's title and its login method.
     """
-    method = read_env(deployment).get(AGENTS[agent].env) or ""
+    method = stored_login(deployment.path, agent) or ""
     return f"{AGENTS[agent].title}: {METHOD_TITLES.get(method, 'not chosen yet')}"
 
 
@@ -94,10 +79,73 @@ def choose_agents(deployment: Deployment) -> list[str]:
     return names if choice == len(names) else [names[choice]]
 
 
+def ask_key(configuration: Configuration, agent: str, key: str | None) -> str:
+    """Find the API key of an agent: given, in the environment, or typed.
+
+    Args:
+        configuration: The program's settings.
+        agent: The agent's name.
+        key: The key given by the caller, if any.
+
+    Returns:
+        The key.
+    """
+    backend_on_path()
+    from sandboxapi.agent_accounts import API_KEYS, PATTERNS
+
+    a = AGENTS[agent]
+    env_key = (configuration.environ.get(a.key_var) or "").strip()
+    if not key and env_key:
+        out(f"  {a.key_var}: taken from the environment (.env)")
+        return env_key
+    if key:
+        return key
+    if not interactive():
+        raise CliError(f"--{agent} api-key: put the key in ${a.key_var} of this shell")
+    return ask_text(f"  {a.key_var} (not shown while typed)", check=PATTERNS[API_KEYS[agent]], secret=True)
+
+
+def ask_claude_token() -> str:
+    """Ask for a long-lived Claude token, or none for a browser login.
+
+    Returns:
+        The token, empty for a browser login.
+    """
+    backend_on_path()
+    from sandboxapi.agent_accounts import PATTERNS
+
+    if not interactive():
+        return ""
+    out(
+        "  Log in from the browser once the sandbox has started (a link and a code to paste), or paste\n"
+        "  a long-lived token made with `claude setup-token` on a machine where you are logged in."
+    )
+    return ask_text(
+        "  token (Enter: log in from the browser)",
+        check=PATTERNS["claude_code_oauth_token"],
+        secret=True,
+        optional=True,
+    )
+
+
 def choose_login(
     configuration: Configuration, deployment: Deployment, agent: str, method: str | None = None, key: str | None = None
 ) -> str | None:
-    """Choose and save an agent login method."""
+    """Choose and save an agent login method.
+
+    Args:
+        configuration: The program's settings.
+        deployment: The deployment.
+        agent: The agent's name.
+        method: subscription, api-key or none; asked when None.
+        key: The API key, when known.
+
+    Returns:
+        The agent when its subscription login is still to be done in the browser, else None.
+    """
+    backend_on_path()
+    from sandboxapi.agent_accounts import API_KEYS, AccountChange, AgentChange, Login
+
     a = AGENTS[agent]
     if method is None:
         if not interactive():
@@ -108,52 +156,21 @@ def choose_login(
                 [a.sub, a.api, "no account for it in this sandbox (a stored login is removed)"],
             )
         ]
-    login = LoginMethod(method)
-    acc: dict[str, str] = {}
+    login = Login(method)
+    secrets: dict[str, str | None] = {}
     pending: str | None = None
-    if login is LoginMethod.API_KEY:
-        env_key = (configuration.environ.get(a.key_var) or "").strip()
-        if not key and env_key:
-            key = env_key
-            out(f"  {a.key_var}: taken from the environment (.env)")
-        if not key:
-            if not interactive():
-                raise CliError(f"--{agent} api-key: put the key in ${a.key_var} of this shell")
-            key = ask_text(f"  {a.key_var} (not shown while typed)", check=a.key_re, secret=True)
-        elif not re.fullmatch(a.key_re, key):
-            raise CliError(f"{a.key_var} does not look like a key")
-        acc[a.key_var] = key
-        if agent == "claude":
-            acc["CLAUDE_CODE_OAUTH_TOKEN"] = ""
-    elif login is LoginMethod.SUBSCRIPTION:
-        acc[a.key_var] = ""
-        if agent == "claude":
-            token = ""
-            if interactive():
-                out(
-                    "  Log in from the browser once the sandbox has started (a link and a code to paste), or paste\n"
-                    "  a long-lived token made with `claude setup-token` on a machine where you are logged in."
-                )
-                token = ask_text(
-                    "  token (Enter: log in from the browser)",
-                    check=r"sk-ant-oat[A-Za-z0-9_-]{20,}",
-                    secret=True,
-                    optional=True,
-                )
-            acc["CLAUDE_CODE_OAUTH_TOKEN"] = token
-            pending = None if token else "claude"
-        else:
-            out(
-                "  Codex logs in once the sandbox has started: a link and a one-time code for your browser."
-                if interactive()
-                else ""
-            )
-            pending = "codex"
-    else:
-        acc[a.key_var] = ""
-        acc["CLAUDE_CODE_OAUTH_TOKEN" if agent == "claude" else "CODEX_AUTH_JSON"] = ""
-    edit_accounts(deployment, acc)
-    edit_env(deployment, {a.env: login.value})
+    if login is Login.API_KEY:
+        secrets[API_KEYS[agent]] = ask_key(configuration, agent, key)
+    elif login is Login.SUBSCRIPTION and agent == "claude":
+        token = ask_claude_token()
+        secrets["claude_code_oauth_token"] = token
+        pending = None if token else "claude"
+    elif login is Login.SUBSCRIPTION:
+        if interactive():
+            out("  Codex logs in once the sandbox has started: a link and a one-time code for your browser.")
+        pending = "codex"
+    change = AccountChange(agents={agent: AgentChange(login=login, secrets=secrets)})
+    change_accounts(deployment.path, host_identity(read_env(deployment)), change)
     return pending
 
 
@@ -179,24 +196,33 @@ def do_login(configuration: Configuration, d: Path, agent: str) -> bool:
     return rc == 0
 
 
-def apply_accounts(
-    configuration: Configuration, d: Path, pending: list[str], *, codex_key_changed: bool = False
-) -> bool:
-    """Apply the deployment account settings."""
+def sandbox_running(configuration: Configuration, d: Path) -> bool:
+    """Check whether the sandbox service runs.
+
+    Args:
+        configuration: The program's settings.
+        d: The deployment directory.
+
+    Returns:
+        Whether its container is running.
+    """
+    running = compose(configuration, d, "ps", "--status", "running", "--services", "sandbox")
+    return running.returncode == 0 and "sandbox" in running.stdout.split()
+
+
+def apply_accounts(configuration: Configuration, d: Path, pending: list[str]) -> bool:
+    """Start the deployment, then run the subscription logins still to be done.
+
+    Args:
+        configuration: The program's settings.
+        d: The deployment directory.
+        pending: The agents whose browser login is to be done.
+
+    Returns:
+        Whether the deployment started.
+    """
     if not start(configuration, d):
         return False
-    if codex_key_changed:
-        r = compose(
-            configuration,
-            d,
-            "exec",
-            "-T",
-            "sandbox",
-            "sh",
-            "-c",
-            "printenv OPENAI_API_KEY | /opt/codex/codex login --with-api-key >/dev/null 2>&1",
-        )
-        out("Codex: API key stored." if r.returncode == 0 else "Codex: could not store the API key.")
     for agent in pending:
         do_login(configuration, d, agent)
     show_status(configuration, d)
@@ -213,6 +239,7 @@ def cmd_login(configuration: Configuration, args: LoginOptions) -> int:
         return 0
     if not args.method and not interactive():
         raise CliError("give --method subscription|api-key|none (or run it in a terminal to be asked)")
+    migrated = migrate_accounts(d)
     if args.agent:
         agents = [args.agent]
     elif args.method:
@@ -221,10 +248,11 @@ def cmd_login(configuration: Configuration, args: LoginOptions) -> int:
         show_status(configuration, d)
         agents = choose_agents(deployment)
     pending = [p for p in (choose_login(configuration, deployment, ag, args.method) for ag in agents) if p]
-    apply_accounts(
-        configuration,
-        d,
-        pending,
-        codex_key_changed="codex" in agents and read_env(deployment).get("CODEX_LOGIN") == "api-key",
-    )
+    # new containers read the folder when they are created: a start is needed only for the Compose file or a login
+    if migrated or (pending and not sandbox_running(configuration, d)):
+        apply_accounts(configuration, d, pending)
+        return 0
+    for agent in pending:
+        do_login(configuration, d, agent)
+    show_status(configuration, d)
     return 0

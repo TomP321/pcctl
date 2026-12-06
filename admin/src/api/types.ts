@@ -228,3 +228,36 @@ export type PriceReport = {
     changed_models: { model: string; fields: Record<string, [number | null, number | null]> }[]
     kept: string[]
 }
+
+export type AgentName = "claude" | "codex"
+export type LoginMethod = "subscription" | "api-key" | "none"
+export type StoredSecret = { set: boolean; hint: string | null }
+export type AgentAccount = {
+    login: LoginMethod
+    model: string
+    effort: string
+    secrets: Record<string, StoredSecret>
+}
+export type Accounts = {
+    autonomous: boolean
+    agents: Record<AgentName, AgentAccount>
+    status: string[] | null
+    status_error: string | null
+}
+/** A secret left out is kept; "" clears it. */
+export type AgentAccountChange = {
+    login?: LoginMethod
+    model?: string
+    effort?: string
+    secrets?: Record<string, string>
+}
+export type AccountsChange = { autonomous?: boolean } & Partial<Record<AgentName, AgentAccountChange>>
+export type LoginState = "running" | "succeeded" | "failed" | "cancelled"
+export type AccountLogin = {
+    agent: AgentName
+    state: LoginState
+    output: string
+    url: string | null
+    code: string | null
+    exit: number | null
+}

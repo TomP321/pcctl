@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import cast
 
+import httpx
 from fastapi import Request
 
 from .configuration import Settings
@@ -18,6 +19,9 @@ class Context:
     db: Database
     dummy_hash: str
     login_lock: Lock = field(default_factory=Lock)
+    launcher: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=10))
+    finished_logins: set[str] = field(default_factory=set)
+    finished_lock: Lock = field(default_factory=Lock)
 
 
 def context(request: Request) -> Context:

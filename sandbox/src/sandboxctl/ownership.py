@@ -13,7 +13,7 @@ from .configuration import Configuration, HostIdentity, host_identity
 from .deployment import deployment_from_dir, read_env
 from .engine import compose, discover_engine, engine_call, engine_capture
 
-HOST_FOLDERS = ("records", "sessions", "test-results")
+HOST_FOLDERS = ("records", "sessions", "test-results", "accounts")
 RUNTIME_TMPFS = re.compile(r"(?m)^([ \t]*- )/run/user/[0-9]+:uid=[0-9]+,gid=[0-9]+,mode=0700$")
 RUNTIME_ENTRY = "/run/user/${SANDBOX_UID:-10001}:uid=${SANDBOX_UID:-10001},gid=${SANDBOX_GID:-10001},mode=0700"
 LAUNCHER_SERVICE = re.compile(r"(?m)^  launcher:\n(?:[ \t]{4,}[^\n]*\n|\n(?=[ \t]{4,}))*")

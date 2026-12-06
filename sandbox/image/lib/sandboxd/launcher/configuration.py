@@ -68,6 +68,8 @@ class Config:
     session_idle_s: int
     main_service: str
     sessions_log: str
+    accounts: str = "/etc/sandbox/accounts"
+    control_token_file: str = "/etc/sandbox/control/token"
 
     uid: int = 10001
     gid: int = 10001
@@ -82,6 +84,8 @@ class Config:
         docker = env.get("DOCKER_SOCKET") or "/var/run/docker.sock"
         listen = env.get("SANDBOX_LAUNCHER_LISTEN") or "0.0.0.0:8767"
         token_file = env.get("SANDBOX_LAUNCHER_TOKEN_FILE") or "/etc/sandbox/launcher/token"
+        control_token_file = env.get("SANDBOX_LAUNCHER_CONTROL_TOKEN_FILE") or "/etc/sandbox/control/token"
+        accounts = env.get("SANDBOX_ACCOUNTS_DIR") or "/etc/sandbox/accounts"
         tasks_volume = env.get("SANDBOX_TASKS_VOLUME") or f"{project}_tasks"
         workers_volume = env.get("SANDBOX_WORKERS_VOLUME") or f"{project}_workers"
         network = env.get("SANDBOX_WORKERS_NETWORK") or f"{project}_workers"
@@ -126,6 +130,8 @@ class Config:
             session_idle_s=session_idle_s,
             main_service=main_service,
             sessions_log=sessions_log,
+            accounts=accounts,
+            control_token_file=control_token_file,
             uid=agent_id(env, "SANDBOX_UID"),
             gid=agent_id(env, "SANDBOX_GID"),
             pass_env=tuple(f"{k}={env[k]}" for k in PASS_ENV if env.get(k) is not None),

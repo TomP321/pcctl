@@ -11,6 +11,7 @@ import {
     KeyRound,
     Users,
     BadgeDollarSign,
+    UserRoundCog,
 } from "lucide-react"
 import {
     Sidebar,
@@ -36,6 +37,7 @@ const nav = [
     { path: "/stats", label: "Stats", icon: ChartColumn },
 ]
 const settings = [
+    { path: "/settings/accounts", label: "Accounts", icon: UserRoundCog },
     { path: "/settings/keys", label: "API keys", icon: KeyRound },
     { path: "/settings/users", label: "Users", icon: Users },
     { path: "/settings/prices", label: "Prices", icon: BadgeDollarSign },

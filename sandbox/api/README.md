@@ -14,7 +14,7 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `security/`: Argon2 passwords, signed session identifiers, the admin dependency and the API-key dependency by key type.
 - `routers/auth.py`: browser JSON login, logout and current identity.
 - `routers/health.py`: database readiness.
-- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`), signed-in users only.
+- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`, `accounts.py`), signed-in users only.
 - `routers/v1/sessions.py`: read-only session listing for `api` keys; add another module with a router() function for each resource; the v1 package registers it.
 - `credentials.py`: create, change, revoke API keys; the internal key and name rules.
 - `accounts.py`: create, enable, disable, delete users and set passwords; the last-enabled-user and self rules.
@@ -24,14 +24,18 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `monitor_proxy.py`: cookie authentication, CSRF and streamed monitor requests.
 - `pricing.py`: standard-library price source selection, merge, report and atomic publication.
 - `price_updates.py`: shared administrative price refresh and audit records.
-- `manage.py`: the owner's commands for users, keys and prices (below), on the same functions as the admin.
+- [`agent_accounts/`](sandboxapi/agent_accounts/README.md): the accounts folder of Claude Code and Codex, standard library only, shared with sandboxctl.
+- `account_updates.py`: the accounts as the admin shows them, and a change with its audit row.
+- `launcher_control.py`: calls to the launcher's account routes with the control token.
+- `manage.py`: the owner's commands for users, keys, accounts and prices (below), on the same functions as the admin.
 - `migrations/`: Alembic environment; revisions `initial` and `key_type` (the scopes list becomes the `type` enum).
 
 ## Settings and storage
 
 The entrypoint dispatches `api` (migrate and start the Uvicorn application factory) or `manage` (CLI).
-The API and Postgres are on the default Compose network with no published ports. Only the proxy and monitor
-join both networks; the sandbox and launcher remain on the existing inside network.
+The API and Postgres are on the default Compose network with no published ports. The proxy, the monitor and the
+API join both networks (the API to reach the launcher's account routes); the sandbox and launcher remain on the
+inside network.
 
 | Setting or file | Purpose |
 |---|---|
@@ -45,6 +49,9 @@ join both networks; the sandbox and launcher remain on the existing inside netwo
 | `/nginx/restrictions.conf` | nginx IP allowlists per key |
 | `SANDBOX_PRICES` (default `/pricing/prices.json`) | Deployment-owned model rates; directory mounted read-write in the API |
 | `SANDBOX_PRICES_SOURCE` (default `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`) | HTTP URL or local source file for refresh |
+| `SANDBOX_ACCOUNTS` (default `/accounts`) | The deployment's `accounts/` folder, mounted read-write |
+| `SANDBOX_LAUNCHER_URL` (default `http://launcher:8767`) | The launcher, for account status and subscription logins |
+| `SANDBOX_CONTROL_TOKEN_FILE` (default `/run/sandbox/control_token`) | The token the launcher's account routes accept, reread per call |
 | `postgres-data` | Persistent database volume |
 
 The original gateway file holds digests, not usable credentials. Bootstrap reconstructs the old gateway records from their corresponding
@@ -72,6 +79,15 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
   user always remains (409).
 - `GET /api/admin/prices`: current update date, source and sorted model rates per million tokens; absent rates are null.
 - `POST /api/admin/prices`: refresh in a worker thread, returning changed flag, update date, added/kept model names and per-field old/new rates; 409 if busy, 502 if the source cannot be read or parsed.
+- `GET /api/admin/accounts`: `autonomous`, per agent `login`, `model`, `effort` and `secrets` (`{set, hint}`, the
+  hint `…` and the last four characters, null for `codex_auth_json`), and `status` (the lines of
+  `sandbox-accounts status` in the sandbox) or `status_error`. Secret values are never returned.
+- `PUT /api/admin/accounts`: any of `autonomous` and, per agent, `login`, `model`, `effort` and `secrets`
+  (a string sets, `""` clears, null or absent keeps); 422 with one sentence when refused; answers the GET document.
+- `POST /api/admin/accounts/{agent}/login` (`{id}`), `GET|DELETE /api/admin/accounts/logins/{id}`,
+  `POST /api/admin/accounts/logins/{id}/input` (`{text}`, one line): forwarded to the launcher with a 10-second
+  timeout; 502 with one sentence when the launcher cannot be reached or refuses the token; its 400, 404 and 409
+  become 422, 404 and 409.
 - `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
 - `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
   `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.
@@ -103,6 +119,10 @@ manage key add NAME [--type mcp|api] [--ip ADDRESS_OR_NETWORK ...] [--value VALU
 manage key add NAME --rotate                  a new value for an existing key
 manage key list [--show]
 manage key enable|disable|revoke NAME
+manage accounts show                          the accounts, without secret values
+manage accounts set [--agent claude|codex] [--login subscription|api-key|none] [--model M]
+    [--effort default|low|medium|high|xhigh|max] [--autonomous on|off] [--secret NAME=- | NAME=]
+                                              a secret from standard input (one per call); NAME= clears it
 manage prices [--dry-run] [--source URL_OR_FILE]  refresh estimated prices
 manage password                               the password of the user admin, from standard input
 ```
@@ -114,6 +134,13 @@ absent from the source survive. Every attempted refresh (except a busy refusal) 
 `prices.updated` audit event with counts or failure in its target field. The monitor independently
 detects the new table and recomputes stale sessions. `make prices SOURCE=...` refreshes the image
 default using the same standard-library module.
+
+Accounts are written through `agent_accounts` (atomic replacement, files 0600), the same module `sandboxctl`
+uses. Each change records `accounts.updated` whose target lists the fields that changed (`claude.login,
+claude.anthropic_api_key`), never values; `accounts.login_started` records the agent, and
+`accounts.login_finished` the agent and its final state, once, the first time the API sees it (the identifiers
+already recorded are kept in memory). The control token is not the gateway's: the launcher accepts it only on
+its account routes, so neither token opens the other's routes. A change reaches containers created after it.
 
 Administrative events store the UTC epoch time, actor, action, target and originating IP, not credentials.
 The service is built from this directory copied by sandboxctl; no dependencies are added to sandboxctl

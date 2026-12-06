@@ -6,8 +6,10 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
+from .account_store import read_settings, settings_environment
 from .common import Document, atomic_json
 from .configuration import AccountsConfig as Config
 
@@ -70,6 +72,29 @@ def secret(config: Config, name: str) -> str | None:
     return config.secrets.get(name)
 
 
+def stored_settings(config: Config) -> Config:
+    """Take the models, efforts and unattended mode from settings.json of the accounts folder, when it is there.
+
+    Args:
+        config: The configuration read from the environment.
+
+    Returns:
+        The configuration with the stored settings, or unchanged for a deployment without the folder.
+    """
+    document = read_settings(config.secrets_dir)
+    if document is None:
+        return config
+    environment = settings_environment(document)
+    return replace(
+        config,
+        autonomous=environment["SANDBOX_AUTONOMOUS"] == "1",
+        claude_model=environment["SANDBOX_CLAUDE_MODEL"],
+        claude_effort=environment["SANDBOX_CLAUDE_EFFORT"],
+        codex_model=environment["SANDBOX_CODEX_MODEL"],
+        codex_effort=environment["SANDBOX_CODEX_EFFORT"],
+    )
+
+
 def autonomous(config: Config) -> bool:
     """Return the configured unattended mode."""
     return config.autonomous
@@ -120,7 +145,7 @@ def claude(config: Config, env: dict[str, str]) -> None:
         say("Claude Code: using the login stored in the home volume")
     else:
         say(
-            "Claude Code: no account attached (give CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY, or run "
+            "Claude Code: no account attached (choose one in the admin's Settings, Accounts, or run "
             "`claude` in the container and type /login)"
         )
 
@@ -172,7 +197,7 @@ def codex(config: Config, env: dict[str, str]) -> None:
         say("Codex: using the login stored in the home volume")
     else:
         say(
-            "Codex: no account attached (give OPENAI_API_KEY or CODEX_AUTH_JSON, or run "
+            "Codex: no account attached (choose one in the admin's Settings, Accounts, or run "
             "`codex login --device-auth` in the container)"
         )
     try:
@@ -241,16 +266,20 @@ def status(config: Config) -> int:
     """Print the attached account status."""
     print(
         "Claude Code:",
-        "token in the environment"
+        "subscription token set in the admin settings"
         if secret(config, "CLAUDE_CODE_OAUTH_TOKEN")
-        else "API key in the environment"
+        else "API key set in the admin settings"
         if secret(config, "ANTHROPIC_API_KEY")
         else "login stored in the home"
         if (config.claude_dir / ".credentials.json").exists()
         else "no account",
     )
-    r = subprocess.run([config.codex_bin, "login", "status"], capture_output=True, text=True, timeout=30)
-    print("Codex:", (r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else "unknown")
+    if secret(config, "OPENAI_API_KEY"):
+        print("Codex: API key set in the admin settings")
+    else:
+        r = subprocess.run([config.codex_bin, "login", "status"], capture_output=True, text=True, timeout=30)
+        text = (r.stdout or r.stderr).strip()
+        print("Codex:", text.splitlines()[-1] if text else "unknown")
     print("Unattended (no permission prompts):", "yes" if autonomous(config) else "no")
     print(
         "Models:",
@@ -262,6 +291,7 @@ def status(config: Config) -> int:
 
 def serve(config: Config, argv: list[str]) -> int:
     """Run the service with the supplied state."""
+    config = stored_settings(config)
     if argv[:1] == ["status"]:
         return status(config)
     config.work.mkdir(exist_ok=True, parents=True)

@@ -54,3 +54,5 @@ strict = true
 warn_unreachable = true
 # Checked packages are added here as they are rewritten (see the ledger above).
 files = ["sandbox/src/sandboxctl"]
+# sandboxctl imports the backend's standard-library agent_accounts module, which must also run on Python 3.9
+mypy_path = "sandbox/api"

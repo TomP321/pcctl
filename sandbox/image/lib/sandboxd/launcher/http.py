@@ -6,8 +6,9 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler
 
+from .account_logins import account_status, cancel_login, login_view, send_input, start_login
 from .containers import workers
-from .context import Launcher, token
+from .context import Launcher, control_token, token
 from .workers import end_session, run_turn, start_session, task_status
 
 
@@ -35,9 +36,16 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def allowed(self) -> bool:
-            """Check request authorization."""
-            want = token(launcher)
+        def allowed(self, want: str | None = None) -> bool:
+            """Check request authorization.
+
+            Args:
+                want: The token expected; the task token when None.
+
+            Returns:
+                Whether the request may go on; a 401 has been answered otherwise.
+            """
+            want = token(launcher) if want is None else want
             auth = self.headers.get("Authorization") or ""
             given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
             if len(want) >= 16 and given and hmac.compare_digest(want.encode(), given.encode()):
@@ -45,10 +53,54 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
             self.answer(401, {"error": "unauthorized"})
             return False
 
+        def accounts(self, method: str) -> None:
+            """Serve the backend's account routes, open to the control token only.
+
+            Args:
+                method: GET, POST or DELETE.
+            """
+            if not self.allowed(control_token(launcher)):
+                return None
+            try:
+                parts = self.path.split("/")[2:]
+                if method == "GET" and parts == ["status"]:
+                    return self.answer(200, account_status(launcher))
+                if method == "GET" and len(parts) == 2 and parts[0] == "login":
+                    return self.answer(200, login_view(launcher, parts[1]))
+                if method == "DELETE" and len(parts) == 2 and parts[0] == "login":
+                    return self.answer(200, cancel_login(launcher, parts[1]))
+                if method == "POST" and parts[:1] == ["login"] and len(parts) in (1, 3):
+                    length = int(self.headers.get("Content-Length") or 0)
+                    doc = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
+                    if not isinstance(doc, dict):
+                        raise ValueError("the body must be a JSON object")
+                    if len(parts) == 1:
+                        return self.answer(200, start_login(launcher, doc.get("agent")))
+                    if parts[2] == "input":
+                        return self.answer(200, send_input(launcher, parts[1], doc.get("text")))
+            except LookupError as e:
+                return self.answer(404, {"error": str(e)})
+            except (ValueError, RuntimeError) as e:
+                return self.answer(409 if isinstance(e, RuntimeError) else 400, {"error": str(e)})
+            except Exception as e:
+                return self.answer(500, {"error": f"{type(e).__name__}: {e}"})
+            self.answer(404, {"error": "not found"})
+            return None
+
+        def do_DELETE(self) -> None:
+            """Handle a DELETE request."""
+            if self.path.startswith("/accounts/"):
+                return self.accounts("DELETE")
+            if self.allowed():
+                self.answer(404, {"error": "not found"})
+            return None
+
         def do_GET(self) -> None:
             """Handle a GET request."""
             if self.path == "/healthz":
                 return self.answer(200, {"ok": True})
+            if self.path.startswith("/accounts/"):
+                return self.accounts("GET")
             if not self.allowed():
                 return None
             try:
@@ -71,6 +123,8 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             """Handle a POST request."""
+            if self.path.startswith("/accounts/"):
+                return self.accounts("POST")
             if not self.allowed():
                 return None
             try:

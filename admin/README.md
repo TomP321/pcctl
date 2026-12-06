@@ -4,8 +4,22 @@ A React interface to review the sandbox monitor's records and delete inactive se
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
 HttpOnly session cookie. The sidebar lists **Sessions**, **Usage** and **Stats**, the signed-in user, Sign out,
-and a Settings group with **API keys**, **Users** and **Prices**. A session's journal, commands and
+and a Settings group with **Accounts**, **API keys**, **Users** and **Prices**. A session's journal, commands and
 recordings are tabs of its page, so the sidebar has no separate pages for them.
+
+## Accounts
+
+Settings → **Accounts** chooses how Claude Code and Codex log in and with which model; a change applies to the
+task and session containers created after it. The page shows what the sandbox reports about each account
+(Refresh asks again; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
+asking for permission**, and a card per agent: the login method (Subscription, API key, None), the API key as
+`set (…abcd)` with Replace and Clear (clearing the key of the API key method selects None), Claude's optional
+long-lived token, the model and the effort (default, low, medium, high, xhigh, max). Save sends only the fields
+that changed, with the CSRF header; secret values are never shown again. **Log in with the browser** (Subscription)
+first saves that method if it is not the stored one, then starts the login in the sandbox container and opens a
+dialog that polls every two seconds: the sign-in link (new tab), Codex's one-time code with a Copy button, and for
+Claude the field "Paste the code shown after you approve". The dialog ends with success (and refreshes the status)
+or the last lines of the output; Cancel stops the login.
 
 ## API keys and users
 

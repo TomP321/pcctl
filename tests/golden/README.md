@@ -14,6 +14,8 @@ Only deterministic settings and configuration files are stored here; key files
 and their permissions are checked separately. The deployment cases now also hold the API and Postgres service
 Dockerfiles, logrotate files and dispatcher, alongside the nginx API route and key watcher; backend sources
 are copied from sandbox/api rather than duplicated in the fixtures.
+The accounts folder `accounts/` is not stored (the deployment's own ignore file names it); its
+contents are checked by the init, login and migration tests, against `tests/fixtures/accounts/` for the readers.
 
 
 ## Image service contracts (Stage 2)

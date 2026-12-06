@@ -67,6 +67,16 @@ def archive_sources() -> dict[str, bytes]:
         }
 
 
+def backend_on_path() -> None:
+    """Make the backend's standard-library modules importable, from the checkout or the zipapp's api-source/."""
+    import sys
+
+    source = Path(__file__).parents[2] / "api"
+    entry = str(source) if source.is_dir() else str(Path(sys.argv[0]) / "api-source")
+    if entry not in sys.path:
+        sys.path.append(entry)
+
+
 def sync_sources(files: dict[str, bytes], target: Path) -> bool:
     """Make the build context hold exactly these sources, besides the template files.
 

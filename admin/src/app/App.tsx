@@ -7,6 +7,7 @@ import { Sessions } from "@/features/sessions/Sessions"
 import { SessionDetail } from "@/features/session/Session"
 import { Stats } from "@/features/stats/Stats"
 import { Usage } from "@/features/usage/Usage"
+import { Accounts } from "@/features/settings/Accounts"
 import { Keys } from "@/features/settings/Keys"
 import { Prices } from "@/features/settings/Prices"
 import { Users } from "@/features/settings/Users"
@@ -58,6 +59,7 @@ export function App() {
                 <Route path="sessions/:id" element={<SessionDetail />} />
                 <Route path="usage" element={<Usage />} />
                 <Route path="stats" element={<Stats />} />
+                <Route path="settings/accounts" element={<Accounts />} />
                 <Route path="settings/keys" element={<Keys />} />
                 <Route path="settings/users" element={<Users identity={identity} />} />
                 <Route path="settings/prices" element={<Prices />} />

@@ -9,7 +9,7 @@ import secrets as secrets_mod
 from dataclasses import dataclass
 from pathlib import Path
 
-from .common import CliError, edit_lines, write_file
+from .common import CliError, write_file
 from .configuration import HostIdentity, host_identity
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24,}$")
@@ -189,6 +189,30 @@ def launcher_token(state: Deployment) -> None:
     (path.parent).chmod(0o755)
 
 
+def control_token(state: Deployment, identity: HostIdentity) -> bool:
+    """Ensure the token that opens the launcher's account routes to the api, and to nobody else.
+
+    Args:
+        state: The deployment.
+        identity: The deployment's host user, who owns the token.
+
+    Returns:
+        Whether the token was created.
+    """
+    path = state.path / "secrets" / "control" / "token"
+    if path.exists():
+        return False
+    owned = os.getuid() in (0, identity.uid)
+    # without its owner's account the api could not read a private file: secrets/ (0700) still hides it on the host
+    write_file(path, secrets_mod.token_urlsafe(32) + "\n", 0o600 if owned else 0o644)
+    path.parent.chmod(0o700)
+    (state.path / "secrets").chmod(0o700)
+    if os.getuid() == 0:
+        os.chown(path.parent, identity.uid, identity.gid)
+        os.chown(path, identity.uid, identity.gid)
+    return True
+
+
 def env_value(raw: str) -> tuple[str, str]:
     """Split a setting into its value and optional trailing comment."""
     match = re.fullmatch(r"""(['"])(.*?)\1([ \t]*(?:#.*)?)""", raw.strip())
@@ -235,11 +259,6 @@ def edit_env(state: Deployment, values: dict[str, str]) -> None:
     write_file(path, "\n".join(lines) + "\n")
 
 
-def edit_accounts(state: Deployment, values: dict[str, str]) -> None:
-    """Update the deployment account settings."""
-    edit_lines(state.path / "secrets" / "accounts.env", values, 0o600)
-
-
 def write_env(state: Deployment, settings: DeploymentSettings, limits: dict[str, str]) -> None:
     """Render the deployment environment file."""
     env = {**settings.environment(), **limits}
@@ -257,7 +276,7 @@ def write_env(state: Deployment, settings: DeploymentSettings, limits: dict[str,
 
 
 def read_accounts(state: Deployment) -> dict[str, str]:
-    """Read the deployment account settings."""
+    """Read the former account settings, secrets/accounts.env, for their move to the accounts folder."""
     vals = {}
     try:
         with (state.path / "secrets" / "accounts.env").open(encoding="utf-8") as f:

@@ -11,10 +11,12 @@ Functions call the injected Docker client and the persistent record helpers.
 - `__init__`: exports the entry point, state and configuration.
 - `configuration`: frozen environment settings and forwarded worker settings.
 - `context`: launcher state, lock, live table, worker phases, token reading and logging.
-- `docker`: Docker HTTP transport and request protocol.
+- `docker`: Docker HTTP transport and request protocol, and the attached exec stream (hijack).
 - `models`: typed container listing.
 - `containers`: container, exec and network operations.
 - `logins`: prepare homes and synchronize renewed credentials.
+- `account_logins`: account status and subscription logins run in the sandbox container for the backend.
+- `login_output`: plain text, link and device code from a login's terminal output.
 - `workers`: persistent task state and worker lifecycle.
 - `service`: startup and periodic reaper.
 - `http`: request routing, authentication and response formatting.
@@ -31,6 +33,8 @@ Let `project` be the configured project name.
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Engine socket. |
 | `SANDBOX_LAUNCHER_LISTEN` | `0.0.0.0:8767` | HTTP listen address. |
 | `SANDBOX_LAUNCHER_TOKEN_FILE` | `/etc/sandbox/launcher/token` | Gateway authorization token. |
+| `SANDBOX_LAUNCHER_CONTROL_TOKEN_FILE` | `/etc/sandbox/control/token` | The backend's token for the account routes. |
+| `SANDBOX_ACCOUNTS_DIR` | `/etc/sandbox/accounts` | The accounts folder set in the admin, read at each container creation. |
 | `SANDBOX_TASKS_VOLUME` | `<project>_tasks` | Task folder volume. |
 | `SANDBOX_WORKERS_VOLUME` | `<project>_workers` | Worker home volume. |
 | `SANDBOX_WORKERS_NETWORK` | `<project>_workers` | Task network. |
@@ -56,6 +60,28 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
 - Docker API v1.45; command output may be a multiplexed binary stream rather than JSON.
   The HTTP API serves `/healthz`, `/workers`, `/task/<id>`, `/turn`, `/session` and `/session/end`.
   Authorization uses the token file, reread per request; startup requires at least 16 characters.
+- Account settings come from `SANDBOX_ACCOUNTS_DIR`, read by `account_store` each time a container is created:
+  its secrets (only those set), `SANDBOX_AUTONOMOUS` and the models and efforts replace the same variables of
+  `PASS_ENV`, so an admin change reaches the next task or session without a restart. Containers already running
+  keep the environment they were created with. When the folder is missing (a deployment not yet migrated) the
+  launcher's own environment is forwarded as before.
+- `/accounts/status` (GET), `/accounts/login` (POST `{"agent"}` → `{"id"}`), `/accounts/login/<id>` (GET, DELETE)
+  and `/accounts/login/<id>/input` (POST `{"text"}`) serve the backend only: they accept the control token and
+  nothing else, and the task routes refuse the control token, so the gateway's token cannot start logins and the
+  backend's cannot run tasks. Errors: 400 for a bad request, 404 for an unknown login, 409 when a login of that
+  agent is already running or the sandbox container is not running.
+- A login is `docker exec` with a TTY in the main container (`claude auth login --claudeai` with `BROWSER=false`,
+  `codex login --device-auth`), as the agent user through `sandbox-run`. `POST /exec/<id>/start` with
+  `Connection: Upgrade` takes over the socket after `101`; a reader thread keeps the last 64 KiB of output with
+  escapes removed (OSC 8 link targets kept) and extracts the first `https://` link and Codex's code. Typed text is
+  sent with a carriage return, the Enter of a terminal. One login per agent at a time; the reaper cancels a
+  login after 15 minutes and forgets a finished one 10 minutes later. The login's first process writes its id to
+  `/tmp/sandbox-login-<id>.pid` in the main container and becomes the login (`exec`), so it leads its own process
+  group: cancelling closes the stream and runs `pkill -TERM -g` on that group, then `-KILL` two seconds later
+  (the programs do not end on a closed terminal, and the main container's `sh` is dash, whose `kill` takes no
+  group). `codex login` deletes the stored login as it starts, so Codex logs in to a fresh `CODEX_HOME` and its
+  `auth.json` replaces `~/.codex/auth.json` only on success: a cancelled or failed login keeps the old one.
+  A successful login is stored in the sandbox home and reaches new workers through the existing login copies.
 - `<workers>/.launcher/<id>.json` records starts, turns, current container and removal; task IDs and session
   UUIDs select the existing naming scheme. The task prompt must exist before starting a turn.
 - The lock serializes slot checks/creation and phase transitions. `make_room` runs before the locked

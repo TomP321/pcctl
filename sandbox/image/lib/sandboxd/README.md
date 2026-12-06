@@ -11,6 +11,7 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 - `__init__`: package marker.
 - `configuration`: frozen configuration for account attachment, tracing, recording, usage and limit records.
 - `accounts`: account configuration and agent notes.
+- `account_store`: read the accounts folder set in the admin: its settings and secrets as environment variables.
 - `exectrace`: program-start datagrams and rotating records.
 - `recorder`: continuous screen recording and local retention.
 - `usage`: resource sample collection and rotation.
@@ -31,7 +32,7 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 | `SANDBOX_DESKTOP` | `1` | Select desktop or headless notes. |
 | `SANDBOX_CLAUDE_MODEL`, `SANDBOX_CODEX_MODEL` | `claude-opus-5-5`, `gpt-6.2-sol` | Agent model preferences. |
 | `SANDBOX_CLAUDE_EFFORT`, `SANDBOX_CODEX_EFFORT` | empty | Use model default effort if unset. |
-| `SANDBOX_AUTONOMOUS` | false | Existing unattended account setting. |
+| `SANDBOX_AUTONOMOUS` | false | Existing unattended account setting; `/run/secrets/settings.json` wins over it and the two above. |
 | `SANDBOX_ENV_OUT` | unset | File to receive the attached session environment. |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_AUTH_JSON` | unset | Credentials, with /run/secrets taking precedence. |
 | `SANDBOX_EXEC_SOCKET` | `/run/sandbox/exec.sock` | Program-start datagram socket. |
@@ -56,6 +57,11 @@ to their documented defaults with one log line per invalid setting.
   renewal takes precedence over the supplied initial login (plain JSON or base64). Model settings are applied
   at each start; an explicitly empty model leaves the agent choice in place. An account failure is logged
   without preventing session startup.
+- The accounts folder (`DIR/accounts/`, written by the admin and `sandboxctl`) is mounted at `/run/secrets`.
+  `sandbox-accounts` reads `settings.json` there first: `autonomous`, models and efforts replace the
+  environment's; a damaged file is ignored. `account_store` is the image's own reader of that folder (the backend
+  has `sandboxapi.agent_accounts`); `tests/test_agent_accounts.py` checks that both read a fixture alike. The
+  status says "set in the admin settings" for a token or key found there.
 - `~/.local/state/sandbox/exec.jsonl` contains program starts from the dynamically linked executable
   tracing library. Statically linked programs do not announce themselves; dynamic children do. The socket
   accepts program notices from any user. Malformed datagrams are skipped, command text is redacted and limited

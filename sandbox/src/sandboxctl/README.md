@@ -24,7 +24,9 @@ The checkout [launcher](../../sandboxctl) and the zipapp call `__main__.entrypoi
 - `init`: port selection and initial deployment.
 - `init_settings`: merge deployment environment settings and explicit init options.
 - `proxy`: proxy build context, generated Compose service and migration.
-- `accounts`: login method selection and account application.
+- `accounts`: the `login` command: login method selection and interactive subscription logins.
+- `account_folder`: write the accounts folder through the backend's `sandboxapi.agent_accounts` and give it to the host user.
+- `account_migration`: move `secrets/accounts.env` and the `.env` logins to `accounts/`, and update Compose.
 - `keys`: API key commands through the running backend, legacy file operations otherwise.
 - `api`: administration contexts, secret files and idempotent Compose migration.
 - `admin`: deployment owner password recovery.
@@ -79,7 +81,7 @@ When no settings file and no hostname/local option exist, init writes only the c
   toolkit version. The CUDA build shares base layers with the plain image. Multi-platform builds use one tag.
 - Image tags identify the release and kind; the default build tag is `agent-sandbox`; default deployment
   uses that release's published CPU tag. An unchanged pinned release does not need pulling.
-- The deployment contains `.env`, Compose YAML, nginx configuration and `secrets/accounts.env`. Key-value
+- The deployment contains `.env`, Compose YAML, nginx configuration and the accounts folder `accounts/`. Key-value
   edits preserve comments and order, append new keys, and leave unrelated values in place.
 - Before API bootstrap, clear API keys are kept in `secrets/api_keys` (mode 0600); afterwards the database is authoritative and nginx receives the enabled MCP authorization map; its bind-mounted directory and file have modes 0755 and 0644,
   but the host parent `nginx/` is private (0700), allowing the configured proxy UID to read the mount
@@ -110,10 +112,21 @@ When no settings file and no hostname/local option exist, init writes only the c
 - Worker memory on engines below 24 GiB is half available memory, clamped to 2–8 GiB; the count is the number
   that fits plus one, clamped to 1–6 for tasks and sessions. Above that threshold (or with no available engine),
   omit overrides. Removing or upgrading workers preserves their home volumes unless removing the deployment.
-- Subscription and API-key login selections clear conflicting credentials. Selecting `none` clears both stored
-  credentials for the selected agent in `secrets/accounts.env`, without deleting the agent's home volume.
-  A changed Codex API key replaces the
-  retained subscription login. Start/recreate the deployment before applying credentials.
+- `accounts/` holds `settings.json` (autonomous mode, and per agent the login method, model and effort) and one
+  file per secret (`claude_code_oauth_token`, `anthropic_api_key`, `openai_api_key`, `codex_auth_json`); the folder
+  is 0700, the files 0600, given to the host user when run as root and by the ownership check of `start`.
+  `init`, `login` and the migration write it through `sandboxapi.agent_accounts`, imported from the checkout's
+  `sandbox/api` or the zipapp's `api-source`, so the CLI and the admin apply the same rules: a login method
+  clears the secrets of the others, `none` clears both, without deleting the agent's home volume. The launcher
+  reads the folder whenever it makes a container, so `login` restarts nothing; it only starts a stopped
+  deployment before a subscription login, which runs in the sandbox container.
+- `start` and `upgrade` run the accounts migration once: when `secrets/accounts.env` exists and
+  `accounts/settings.json` does not, its values and the `CLAUDE_LOGIN`/`CODEX_LOGIN` lines of `.env` go to the
+  folder, the file becomes `secrets/accounts.env.migrated` (0600) and the lines are dropped. Compose loses the
+  `env_file` lines and gains the accounts and control-token mounts, and the API joins the `inside` network of the launcher (the original
+  is saved once as `compose.yaml.before-accounts`). `secrets/control/token` is made when missing: 0600 when
+  sandboxctl runs as root or as the host user, otherwise 0644 inside the 0700 `secrets/`, so the API can read it
+  through its file mount.
 - Private-host Claude Desktop connections use the stdio/HTTP bridge because cloud connectors cannot reach them.
   For a local CA, Codex receives a bundle of the local and system CAs rather than replacing public trust.
 - A closed stdout pipe ends quietly; SIGPIPE retains Python's exception behavior for other connections.

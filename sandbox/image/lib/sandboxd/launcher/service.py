@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from ..common import Document
+from .account_logins import sweep_logins
 from .containers import ensure_network, is_session, sweep_networks, workers
 from .context import Launcher, WorkerState, say, token
 from .docker import DockerError
@@ -57,6 +58,7 @@ def reaper(state: Launcher) -> None:
                 sweep_networks(state)
                 forget_vanished(state)
             sync_logins(state)
+            sweep_logins(state)
             for tid, c in workers(state).items():
                 if not tid or state.running.get(tid) in (WorkerState.STARTING, WorkerState.STOPPING):
                     continue
