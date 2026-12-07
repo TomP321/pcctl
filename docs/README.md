@@ -22,7 +22,8 @@ Coordinates are pixels of the chosen monitor (`-m N`; default: the agents' monit
 
 ```
 Claude Code ─┐                       ┌─ Mutter RemoteDesktop + ScreenCast (D-Bus) ── screen, mouse, keyboard, clipboard
-Codex ───────┼─ pcctl mcp (stdio) ─┐ │
+Codex ───────┤                       │
+OpenCode ────┼─ pcctl mcp (stdio) ─┐ │
 shell/script ┴─ pcctl <command> ───┴─┤ pcctld  (systemd user service, Unix socket)
 hooks ───────── pcctl hook ──────────┤   ├─ activity journal ── pcctl log
 panel ───────── pcctl panel ─────────┤   └─ live state of the agents ── pcctl agents, the panel
@@ -43,8 +44,8 @@ so the primary stays the user's. Naming another one still works: a preference, n
 
 ### The band
 
-A coloured line around the monitor an agent is watching or controlling (orange = Claude, grey = Codex, blue =
-other). On at the first capture or input, off when the turn ends or after `overlay_hold_s` (45 s) of silence;
+A coloured line around the monitor an agent is watching or controlling (orange = Claude, grey = Codex, green =
+OpenCode, blue = other). On at the first capture or input, off when the turn ends or after `overlay_hold_s` (45 s) of silence;
 never in screenshots; removed by the shell if the daemon dies. Source: [`overlay/`](../pcctl/overlay/README.md),
 [`extension/`](../extension).
 
@@ -95,6 +96,7 @@ is rewritten, so updates and reinstalls heal within seconds.
 | daemon, watcher, timer | `~/.config/systemd/user/pcctl*.{service,path,timer}` |
 | Claude Code | `mcpServers.pc` in `~/.claude.json`; permission and 8 hooks in `~/.claude/settings.json`; note in `~/.claude/CLAUDE.md` |
 | Codex | `[mcp_servers.pc]` in `~/.codex/config.toml`; 6 hooks in `~/.codex/hooks.json` (approve once with `/hooks`); note in `~/.codex/AGENTS.md` |
+| OpenCode | `mcp.servers.pc` in `~/.config/opencode/opencode.json`; the plugin `~/.config/opencode/plugins/pcctl.js` (its hooks); note in `~/.config/opencode/AGENTS.md` |
 | panel launcher, extension | `~/.local/share/applications/`, `~/.local/share/gnome-shell/extensions/pcctl@local` |
 
 Source: [`ensure/`](../pcctl/ensure/README.md).
@@ -113,7 +115,7 @@ pcctl uninstall --check                   # what would be removed
 pcctl uninstall                           # the reverse of ensure
 ```
 
-`uninstall` removes the daemon, the registration, hooks and notes in Claude Code and Codex, the extension link,
+`uninstall` removes the daemon, the registration, hooks and notes in Claude Code, Codex and OpenCode, the extension link,
 the panel launcher and the command, and nothing else in those files. The sources, `~/.config/pcctl` and the
 journal in `~/.local/state/pcctl` stay.
 

@@ -198,6 +198,7 @@ class EnsureCheckTest(unittest.TestCase):
                     "ensure_systemd",
                     "ensure_claude",
                     "ensure_codex",
+                    "ensure_opencode",
                     "ensure_extension",
                     "ensure_launcher",
                 ):

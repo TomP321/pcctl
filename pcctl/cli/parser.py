@@ -175,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("stop", help="stop the daemon")
     s = sub.add_parser("overlay", help="preview the band shown while an agent uses the PC: show|hide|status")
     s.add_argument("action", nargs="?", choices=["show", "hide", "status"], default="status")
-    s.add_argument("kind", nargs="?", choices=["claude", "codex", "other"], default="claude")
+    s.add_argument("kind", nargs="?", choices=["claude", "codex", "opencode", "other"], default="claude")
     s.add_argument("-s", "--seconds", type=float, default=5.0, help="how long to show it (default 5)")
     s.add_argument("-m", "--monitor", default=None, help="only on this monitor (default: every monitor)")
     sub.add_parser(
@@ -225,7 +225,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="from this moment: 30m, 2h, 3d, today, yesterday, 16:30, 2026-11-28, '2026-11-28 16:30'",
     )
     s.add_argument("--until", metavar="WHEN", help="up to this moment (same formats)")
-    s.add_argument("--agent", metavar="WHO", help="claude, codex, other, manual, or one session such as claude:4821")
+    s.add_argument(
+        "--agent", metavar="WHO", help="claude, codex, opencode, other, manual, or one session such as claude:4821"
+    )
     s.add_argument(
         "--op",
         metavar="OPS",

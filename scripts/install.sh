@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install pcctl on this GNOME/Wayland desktop, or update it: get the sources, then `pcctl ensure`
-# (command, daemon, registration in Claude Code and Codex). No root, no pip.
+# (command, daemon, registration in Claude Code, Codex and OpenCode). No root, no pip.
 #
 #   curl -fsSL https://github.com/TomP321/pcctl/releases/latest/download/install.sh | bash
 #   bash scripts/install.sh    # from a checkout: installs that checkout
@@ -40,4 +40,4 @@ fi
 "$DIR/bin/pcctl" doctor || true
 echo
 echo "Installed from $DIR. Try: pcctl screenshot -o /tmp/s.png; pcctl agents; pcctl panel"
-echo "Claude Code and Codex get it as the MCP server \`pc\` at their next start."
+echo "Claude Code, Codex and OpenCode get it as the MCP server \`pc\` at their next start."

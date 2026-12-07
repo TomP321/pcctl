@@ -12,6 +12,7 @@ from .codex import ensure_codex
 from .configuration import EnsureConfiguration, load
 from .files import read_text, write_text
 from .local import ensure_extension, ensure_launcher, ensure_link, ensure_systemd
+from .opencode import ensure_opencode
 from .report import Report, problem
 
 
@@ -40,6 +41,8 @@ def backup_originals(settings: EnsureConfiguration) -> None:
         settings.codex_toml,
         settings.codex_hooks,
         settings.codex_md,
+        settings.opencode_json,
+        settings.opencode_md,
     ):
         if (path).is_file():
             name = os.path.relpath(path, settings.base.home).replace(os.sep, "__")
@@ -55,7 +58,15 @@ def run(settings: EnsureConfiguration, *, quiet: bool = False, check: bool = Fal
     if not check:
         settings.base.state_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
         backup_originals(settings)
-    for step in (ensure_link, ensure_systemd, ensure_claude, ensure_codex, ensure_extension, ensure_launcher):
+    for step in (
+        ensure_link,
+        ensure_systemd,
+        ensure_claude,
+        ensure_codex,
+        ensure_opencode,
+        ensure_extension,
+        ensure_launcher,
+    ):
         try:
             step(settings, rep)
         except Exception as e:  # one broken step must not prevent the others

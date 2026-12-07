@@ -311,6 +311,7 @@ def ensure_writes():
         for name, contents in {
             "claude": "exit 1",
             "codex": "exit 0",
+            "opencode": "exit 0",
             "systemctl": "exit 0",
             "gnome-shell": "exit 0",
             "gnome-extensions": "exit 0",
@@ -325,6 +326,10 @@ def ensure_writes():
         (home / ".claude.json").write_text('{"mcpServers":{"other":{"command":"fixture"}}}\n')
         (home / ".codex").mkdir()
         (home / ".codex/config.toml").write_text('model = "fixture"\n[mcp_servers.other]\ncommand = "fixture"\n')
+        (home / ".config/opencode").mkdir(parents=True)
+        (home / ".config/opencode/opencode.json").write_text(
+            '{"model":"fixture/model","mcp":{"servers":{"other":{"type":"local","command":["fixture"]}}}}\n'
+        )
         for path in (home / ".claude/settings.json", home / ".claude.json", home / ".codex/config.toml"):
             path.chmod(0o664)
         env = {"HOME": folder, "PATH": str(fake), "PYTHONPATH": str(ROOT), "TZ": "UTC"}

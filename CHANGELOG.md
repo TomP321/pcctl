@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Added
+- pcctl works with OpenCode 2: `pcctl ensure` registers the MCP server `pc` in `~/.config/opencode/opencode.json`, writes a plugin that reports prompts, tool calls, permission requests and the end of each turn to the journal, and the note in its `AGENTS.md`; `pcctl uninstall` removes them. OpenCode is the agent kind `opencode` in `pcctl agents`, `pcctl log --agent opencode` and the panel, with a green band (`pcctl overlay show opencode`).
+
 ## 1.9.0
 
 Added

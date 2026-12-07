@@ -169,6 +169,26 @@ class ToolCalls(unittest.TestCase):
         self.assertEqual(journal.describe(op), 'automatic prompt "remember the rules"')
         self.assertNotIn("auto", self.one("prompt", {"prompt": "why does <b> not work?"})["d"])
 
+    def test_opencode_tools(self):
+        oc = {"source": "opencode", "cwd": "/w", "session_id": "ses_1"}
+        op = self.one("post-tool", dict(oc, tool_name="shell", tool_input={"command": "make"}, duration_ms=12))
+        self.assertEqual((journal.describe(op), op["ms"]), ("$ make", 12))
+        failed = dict(oc, tool_name="shell", tool_input={"command": "ls /x"}, error="Exit code 2\nls: cannot access")
+        op = self.one("tool-failed", failed)
+        self.assertEqual((op["d"]["exit"], journal.describe(op)), (2, "$ ls /x (exit 2)"))
+        written = dict(oc, tool_name="write", tool_input={"path": "a.txt", "content": "x\ny\n"})
+        op = self.one("post-tool", dict(written, tool_response={"type": "create"}))
+        self.assertEqual(op["d"], {"path": "/w/a.txt", "kind": "create", "add": 2})
+        edited = {"path": "a.txt", "oldString": "x", "newString": "x\nz"}
+        op = self.one("post-tool", dict(oc, tool_name="edit", tool_input=edited))
+        self.assertEqual(op["d"], {"path": "/w/a.txt", "kind": "edit", "add": 2, "del": 1})
+        op = self.one("post-tool", dict(oc, tool_name="read", tool_input={"path": "a.txt"}))
+        self.assertEqual(op["d"], {"path": "/w/a.txt"})
+        op = self.one("tool-failed", dict(oc, tool_name="read", tool_input={"path": "b"}, error="File not found: b"))
+        self.assertEqual((op["op"], op["err"]), ("read", "File not found: b"))
+        op = self.one("session-start", dict(oc, model="fixture-model"))
+        self.assertEqual(op["d"], {"source": "opencode", "model": "fixture-model"})
+
     def test_garbage_never_raises(self):
         for event in activity.EVENTS + ("unknown",):
             for data in (

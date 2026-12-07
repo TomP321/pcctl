@@ -16,12 +16,12 @@ examples:
   pcctl clipboard get | pcctl clipboard set 'text'
   pcctl perf [--watch] [--json]              CPU / RAM / GPU / VRAM / temperatures / top processes
   pcctl overlay show codex -s 8              preview the "agent at work" band (orange Claude, grey Codex,
-                                             blue any other agent)
+                                             green OpenCode, blue any other agent)
   pcctl record start -t 20 [--mp4] | stop    record a monitor to a WebM or MP4 video (see `pcctl record -h`)
   pcctl agents [-w]                          the agents running now: working / waiting for you / idle, and on what
   pcctl panel                                the same, live, in a window: agents, activity stream, hardware load
   pcctl log [-f] [--since 2h] [--summary]    what agents did on this PC: commands, file changes, desktop use
-  pcctl status | pcctl doctor                health of daemon, session, registration in Claude Code and Codex
+  pcctl status | pcctl doctor                health of daemon, session, registration in the agents
   pcctl ensure                               (re)install everything: daemon, MCP registration, hooks, extension
 
 Coordinates are pixels of the chosen monitor (-m; default: the monitor set aside for agents, "default_monitor"

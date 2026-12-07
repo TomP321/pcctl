@@ -268,6 +268,9 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(c("codex", ["/home/u/.codex/bin/codex", "app-server"]), "codex")
         self.assertEqual(c("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"]), "claude")
         self.assertEqual(c("node", ["node", "--no-warnings", "/opt/codex/bin/codex.js"]), "codex")
+        self.assertEqual(c("opencode", ["/home/u/.opencode/bin/opencode", "serve", "--service"]), "opencode")
+        self.assertEqual(c("bun", ["bun", "/opt/opencode/bin/opencode.js", "serve"]), "opencode")
+        self.assertEqual(agent.from_name("opencode"), "opencode")
         # not agents: helpers, and shells whose command line merely mentions an agent's directory
         self.assertIsNone(c("codex-code-mode", ["/x/codex-code-mode-host"]))
         self.assertIsNone(c("bash", ["/bin/bash", "-c", "source /home/u/.claude/shell-snapshots/s.sh && ls"]))

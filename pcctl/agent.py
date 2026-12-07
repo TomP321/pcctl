@@ -7,7 +7,7 @@ type ProcessRecord = dict[str, str | int | float | None]
 type Process = tuple[int, str, list[str]]
 
 
-KINDS = ("claude", "codex", "other")
+KINDS = ("claude", "codex", "opencode", "other")
 NAMED = KINDS[:-1]  # the agents recognised by the name of their process
 RUNTIMES = ("node", "nodejs", "bun", "deno")
 
@@ -36,19 +36,23 @@ def classify(comm: str, argv: list[str]) -> str | None:
         return "claude"
     if "codex" in names:  # the main binary only: codex-* helpers have a codex parent
         return "codex"
+    if "opencode" in names:  # the command and its background server are the same program
+        return "opencode"
     if names & set(RUNTIMES) or comm == "MainThread":  # agents shipped as a JavaScript package
         script = next((a for a in argv[1:] if not a.startswith("-")), "").lower()
         if "claude" in script:
             return "claude"
         if "codex" in script:
             return "codex"
+        if "opencode" in script:
+            return "opencode"
     return None
 
 
 def from_name(name: str | None) -> str | None:
     """Agent kind suggested by a free-form client name (e.g. MCP clientInfo.name), or None."""
     name = (name or "").lower()
-    for kind in ("claude", "codex"):
+    for kind in ("opencode", "claude", "codex"):
         if kind in name:
             return kind
     return None
@@ -130,6 +134,8 @@ def scan(known: tuple[str, ...] | set[str] | list[str] = ()) -> dict[str, Proces
         if info is None:
             continue
         kind = classify(info[1], info[2])
+        if kind == "opencode" and f"opencode:{pid}" not in known and "serve" not in info[2][1:]:
+            continue  # `opencode run` and the terminal interface are clients: the server is the agent
         if kind:
             found[pid] = (kind, info[0])
     known_keys, boot = set(known), boot_time()

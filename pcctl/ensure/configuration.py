@@ -23,6 +23,10 @@ class EnsureConfiguration:
     codex_toml: Path
     codex_hooks: Path
     codex_md: Path
+    opencode_dir: Path
+    opencode_json: Path
+    opencode_plugin: Path
+    opencode_md: Path
     systemd_dir: Path
     ext_dir: Path
     launcher: Path
@@ -35,6 +39,7 @@ def load() -> EnsureConfiguration:
     claude = home / ".claude"
     codex = Path(os.environ.get("CODEX_HOME") or (home / ".codex"))
     user_config = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    opencode = user_config / "opencode"
     user_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
     return EnsureConfiguration(
         base,
@@ -47,6 +52,10 @@ def load() -> EnsureConfiguration:
         codex / "config.toml",
         codex / "hooks.json",
         codex / "AGENTS.md",
+        opencode,
+        opencode / "opencode.json",
+        opencode / "plugins" / "pcctl.js",
+        opencode / "AGENTS.md",
         user_config / "systemd" / "user",
         user_data / "gnome-shell" / "extensions" / EXT_UUID,
         user_data / "applications" / "local.pcctl.Panel.desktop",

@@ -70,4 +70,6 @@ def who(e: Entry) -> str:
     return str(e.get("key") or e.get("agent") or "manual")
 
 
-COLORS = MappingProxyType({"claude": "38;5;209", "codex": "38;5;246", "other": "38;5;75", "manual": "38;5;150"})
+COLORS = MappingProxyType(
+    {"claude": "38;5;209", "codex": "38;5;246", "opencode": "38;5;43", "other": "38;5;75", "manual": "38;5;150"}
+)

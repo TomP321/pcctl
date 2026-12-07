@@ -18,7 +18,7 @@ STATES = MappingProxyType(
     }
 )
 STATE_ORDER = MappingProxyType({state: index for index, state in enumerate(STATES)})
-KINDS = MappingProxyType({"claude": "Claude", "codex": "Codex", "other": "Agente"})
+KINDS = MappingProxyType({"claude": "Claude", "codex": "Codex", "opencode": "OpenCode", "other": "Agente"})
 CHIPS = MappingProxyType({"all": "Tutto", "desktop": "Desktop", "shell": "Comandi", "file": "File", "errors": "Errori"})
 
 

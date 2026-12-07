@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/TomP321/pcctl/actions/workflows/ci.yml/badge.svg)](https://github.com/TomP321/pcctl/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/TomP321/pcctl)](https://github.com/TomP321/pcctl/releases/latest) [![Docker pulls](https://img.shields.io/docker/pulls/tomp32/agent-sandbox)](https://hub.docker.com/r/tomp32/agent-sandbox) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Lets AI coding agents (Claude Code, Codex, any MCP client) use a GNOME/Wayland desktop: screenshots, mouse and
+Lets AI coding agents (Claude Code, Codex, OpenCode, any MCP client) use a GNOME/Wayland desktop: screenshots, mouse and
 keyboard, windows, clipboard, CPU and GPU readings, and a journal of everything they do. Needs only the Python 3 of
 the desktop: no pip, no Node, no root.
 

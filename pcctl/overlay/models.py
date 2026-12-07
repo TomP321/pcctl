@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from types import MappingProxyType
 
-COLORS = MappingProxyType({"claude": "#D97757", "codex": "#8E8E93", "other": "#4A90D9"})
+COLORS = MappingProxyType({"claude": "#D97757", "codex": "#8E8E93", "opencode": "#2EB88A", "other": "#4A90D9"})
 KINDS = tuple(COLORS)
 USE_METHODS = ("screenshot", "actions", "clipboard_get", "clipboard_set")
 MIN_EXTENSION = 2

@@ -62,8 +62,18 @@ def uninstall(settings: EnsureConfiguration, rep: Report) -> Report:
     drop_json(settings.codex_hooks, rep, "Codex", drop_hooks)
     drop_note(settings.codex_md, rep, "Codex")
 
+    def opencode_json(doc: Wire) -> bool:
+        servers = (doc.get("mcp") or {}).get("servers") if isinstance(doc.get("mcp"), dict) else None
+        return isinstance(servers, dict) and servers.pop(SERVER, None) is not None
+
+    commented = settings.opencode_json.with_suffix(".jsonc")
+    plain = settings.opencode_json.exists() or not commented.exists()
+    drop_json(settings.opencode_json if plain else commented, rep, "OpenCode", opencode_json)
+    drop_note(settings.opencode_md, rep, "OpenCode")
+
     link = settings.base.home / ".local" / "bin" / "pcctl"
     for label, path in (
+        ("OpenCode: plugin", settings.opencode_plugin),
         ("panel: launcher", settings.launcher),
         ("extension: link", settings.ext_dir),
         ("command: ~/.local/bin/pcctl", link),

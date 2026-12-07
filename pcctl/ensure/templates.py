@@ -62,6 +62,15 @@ def codex_entry(settings: EnsureConfiguration) -> Wire:
     }
 
 
+def opencode_entry(settings: EnsureConfiguration) -> Wire:
+    """Return the OpenCode registration entry."""
+    return {
+        "type": "local",
+        "command": [str(settings.base.bin), "mcp"],
+        "environment": {"PCCTL_FEEDBACK_SCREENSHOT": "0"},
+    }
+
+
 def units(settings: EnsureConfiguration) -> dict[str, str]:
     """Render the managed systemd units."""
     return {
@@ -79,7 +88,7 @@ RestartSec=2
 WantedBy=graphical-session.target
 """,
         "pcctl-ensure.service": f"""[Unit]
-Description=pcctl: keep Claude Code and Codex registration in place
+Description=pcctl: keep Claude Code, Codex and OpenCode registration in place
 
 [Service]
 Type=oneshot
@@ -95,6 +104,7 @@ PathChanged={settings.claude_json}
 PathChanged={settings.claude_settings}
 PathChanged={settings.codex_toml}
 PathChanged={settings.codex_hooks}
+PathChanged={settings.opencode_json}
 Unit=pcctl-ensure.service
 
 [Install]
@@ -126,7 +136,7 @@ Exec={settings.base.bin!s} panel
 Icon={settings.base.root / "data" / "pcctl-panel.svg"}
 Terminal=false
 Categories=System;Monitor;
-Keywords=agent;agenti;claude;codex;pcctl;monitor;
+Keywords=agent;agenti;claude;codex;opencode;pcctl;monitor;
 StartupWMClass=local.pcctl.Panel
 StartupNotify=true
 """
