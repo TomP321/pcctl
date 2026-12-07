@@ -191,7 +191,7 @@ r = OpenAI().responses.create(
 | \`shell\` | run a command; \`background:true\` for GUI programs and long jobs |
 | \`files\` | read, write, list files (up to 8 MB inside a result) |
 | \`log\`, \`agents\` | the activity journal; which agents are running |
-| \`task\` | give a job to the sandbox's own Claude Code or Codex |
+| \`task\` | give a job to the sandbox's own Claude Code, Codex or OpenCode |
 
 \`\`\`
 task action=start agent=claude model=claude-sonnet-5-5 message="..." files=[{name, content}] wait_s=600
