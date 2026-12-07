@@ -27,7 +27,7 @@ Files too big for a tool result (videos, models, renders) are served by this ser
 gives the URL path of a file. `record` makes a video of the screen \
 (action=start / stop; ask stop for `frames` to see stills). Everything you do here is written to the journal.
 
-The machine has its own agents (Claude Code, Codex) on its own account: `task` hands one of them a job with a \
+The machine has its own agents (Claude Code, Codex, OpenCode) on its own account: `task` hands one of them a job with a \
 message and files, and returns its answer with the files it produced (small ones inside the result, larger \
 ones as download links); `reply` continues the same conversation. On a sandbox each task runs in a container \
 of its own (its own desktop, files and network), so several tasks can run at the same time without seeing \
@@ -46,7 +46,7 @@ Files too big for a tool result (videos, models, renders) are served by this ser
 `/files/home/<path below the home directory>` or `/files/root/<absolute path>`: `files` with action `info` \
 gives the URL path of a file. Everything you do here is written to the journal.
 
-The machine has its own agents (Claude Code, Codex) on its own account: `task` hands one of them a job with a \
+The machine has its own agents (Claude Code, Codex, OpenCode) on its own account: `task` hands one of them a job with a \
 message and files, and returns its answer with the files it produced (small ones inside the result, larger \
 ones as download links); `reply` continues the same conversation. On a sandbox each task runs in a container \
 of its own (its own files and network), so several tasks can run at the same time without seeing each other; \
@@ -106,7 +106,7 @@ def records() -> list[Wire]:
         },
         {
             "name": "task",
-            "description": "Give a job to an agent that runs on this machine (Claude Code or Codex, on the machine's own "
+            "description": "Give a job to an agent that runs on this machine (Claude Code, Codex or OpenCode, on the machine's own "
             "account) and get back its answer and the files it made. action=start sends a message with "
             "optional files (they land in the task's in/ folder) and waits up to `wait_s` seconds; "
             "action=reply sends a further message (and files) in the same conversation; action=result "
@@ -134,7 +134,7 @@ def records() -> list[Wire]:
                     },
                     "agent": {
                         "type": "string",
-                        "enum": ["claude", "codex"],
+                        "enum": ["claude", "codex", "opencode"],
                         "description": "start: which agent (default claude).",
                     },
                     "model": {"type": "string", "description": "start: the agent's model, if not its default."},
@@ -163,7 +163,10 @@ def records() -> list[Wire]:
                 {
                     "since": {"type": "string"},
                     "until": {"type": "string"},
-                    "agent": {"type": "string", "description": "claude, codex, other, manual, or one session key."},
+                    "agent": {
+                        "type": "string",
+                        "description": "claude, codex, opencode, other, manual, or one session key.",
+                    },
                     "kinds": {
                         "type": "string",
                         "description": "Comma separated: desktop, shell, file, look, agent, other.",
@@ -182,7 +185,7 @@ def records() -> list[Wire]:
         },
         {
             "name": "agents",
-            "description": "The AI agents running on the machine right now (Claude Code, Codex): working, waiting for "
+            "description": "The AI agents running on the machine right now (Claude Code, Codex, OpenCode): working, waiting for "
             "a person or idle, on what, and what each is doing at this moment.",
             "inputSchema": schema({}),
             "annotations": {"title": "Agents", "readOnlyHint": True},

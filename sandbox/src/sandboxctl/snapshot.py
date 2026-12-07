@@ -88,6 +88,7 @@ def cmd_snapshot(args: SnapshotOptions) -> int:
         pass
     seen["claude_code"] = first_match(["claude", "--version"], r"(\d+\.\d+\.\d+)")
     seen["codex"] = first_match(["codex", "--version"], r"(\d+\.\d+\.\d+)")
+    seen["opencode"] = first_match(["opencode", "--version"], r"(\d+\.\d+\.\d+)")
     blender = flatpak_version("org.blender.Blender") or first_match(
         ["blender", "--version"], r"Blender (\d+\.\d+(?:\.\d+)?)"
     )
@@ -109,6 +110,7 @@ def cmd_snapshot(args: SnapshotOptions) -> int:
         ("ubuntu", "Ubuntu"),
         ("claude_code", "Claude Code"),
         ("codex", "Codex"),
+        ("opencode", "OpenCode"),
         ("blender", "Blender"),
         ("freecad", "FreeCAD"),
         ("cuda", "CUDA (driver)"),

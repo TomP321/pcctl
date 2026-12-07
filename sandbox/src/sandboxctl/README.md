@@ -124,7 +124,8 @@ When no settings file and no hostname/local option exist, init writes only the c
   that fits plus one, clamped to 1–6 for tasks and sessions. Above that threshold (or with no available engine),
   omit overrides. Removing or upgrading workers preserves their home volumes unless removing the deployment.
 - `data/accounts/` holds `settings.json` (autonomous mode, and per agent the login method, model and effort) and one
-  file per secret (`claude_code_oauth_token`, `anthropic_api_key`, `openai_api_key`, `codex_auth_json`); the folder
+  file per secret (`claude_code_oauth_token`, `anthropic_api_key`, `openai_api_key`, `codex_auth_json`,
+  `opencode_endpoint_key`); the folder
   is 0700, the files 0600, given to the host user when run as root and by the ownership check of `start`.
   `init`, `login` and the migration write it through `sandboxapi.agent_accounts`, imported from the checkout's
   `sandbox/api` or the zipapp's `api-source`, so the CLI and the admin apply the same rules: a login method

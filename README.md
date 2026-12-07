@@ -92,7 +92,7 @@ flowchart TD
     subgraph demand["Created on demand, removed when idle"]
         sessionA["session A<br>shell, files, desktop"]
         sessionB["session B<br>shell, files, desktop"]
-        task["task<br>Claude Code or Codex"]
+        task["task<br>Claude Code, Codex or OpenCode"]
     end
 
     monitor["monitor<br>read-only copy"]
@@ -128,7 +128,7 @@ What happens:
 3. At the session's first `shell`, `files` or desktop call the gateway asks the launcher for a container: the same
    image, with its own home, network, desktop and the agents' logins. That call and every later one of the
    session go there, one at a time. Two clients work in two containers and do not see each other's files.
-4. `task` stays in the gateway: the launcher starts a container for the job, where Claude Code or Codex works;
+4. `task` stays in the gateway: the launcher starts a container for the job, where Claude Code, Codex or OpenCode works;
    it is removed 5 minutes after the agent answered, and `reply` starts a new one on the same home.
 5. A session's container is removed when the client ends the session or after 30 minutes without calls. If it
    vanished, the next call recreates it and is retried once.

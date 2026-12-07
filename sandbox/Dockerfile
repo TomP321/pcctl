@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
 # The agents' machine as an image: a GNOME desktop that needs neither a screen nor a graphics card, pcctl to see
-# and drive it, Claude Code and Codex to work in it, the 3D tools, and an MCP gateway to reach it from outside.
+# and drive it, Claude Code, Codex and OpenCode to work in it, the 3D tools, and an MCP gateway to reach it from outside.
 #
 # Everything in here is named in this file: nothing is copied from the machine that builds it except the pcctl
 # sources (see .dockerignore). No account, key or personal file can end up in the image because none is in the
@@ -150,6 +150,15 @@ RUN set -eux; cd /tmp; f="codex-package-$(uname -m)-unknown-linux-musl.tar.gz"; 
     ln -s bin/codex /opt/codex/codex; \
     HOME=/tmp/codex-home /opt/codex/codex --version; rm -rf /tmp/codex-home
 
+ARG OPENCODE_VERSION=2.4.5
+# The baseline build on x86_64: it also runs on processors without AVX2.
+RUN set -eux; cd /tmp; case "$(uname -m)" in x86_64) a=x64-baseline ;; *) a=arm64 ;; esac; \
+    curl -fsSL -o opencode.tar.gz \
+        "https://github.com/sst/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-$a.tar.gz"; \
+    mkdir -p /opt/opencode; tar -xzf opencode.tar.gz -C /opt/opencode --no-same-owner; rm -f opencode.tar.gz; \
+    ln -s /opt/opencode/opencode /usr/local/bin/opencode; \
+    HOME=/tmp/opencode-home /usr/local/bin/opencode --version; rm -rf /tmp/opencode-home
+
 # --- conda (Miniforge, conda-forge): environments are made when a job needs one, and live in the home volume ----
 ARG MINIFORGE_VERSION=26.9.4-2
 RUN set -eux; cd /tmp; f="Miniforge3-${MINIFORGE_VERSION}-Linux-$(uname -m).sh"; \
@@ -237,7 +246,7 @@ ARG DESKTOP=1
 ARG IMAGE_VERSION=dev
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title="agent-sandbox" \
-      org.opencontainers.image.description="Machine for AI agents: GNOME desktop without a screen (or, headless, no desktop at all), pcctl (screen, input, journal, video), Claude Code, Codex, 3D tools, MCP gateway" \
+      org.opencontainers.image.description="Machine for AI agents: GNOME desktop without a screen (or, headless, no desktop at all), pcctl (screen, input, journal, video), Claude Code, Codex, OpenCode, 3D tools, MCP gateway" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.revision="${IMAGE_REVISION}"
 

@@ -163,6 +163,11 @@ without asking for permission. **Log in with the browser** runs `claude auth log
 --device-auth` in the sandbox container and shows the sign-in link (and Codex's code); for Claude, paste the
 code shown after the approval. The page also shows what the sandbox reports about each account.
 
+OpenCode has no account: it works with a model served at an OpenAI-compatible endpoint (vLLM, llama.cpp,
+Ollama, a gateway). Give the page the base URL (`http://HOST:PORT/v1`), the model's name as the endpoint lists
+it, its context window, and a key when the endpoint asks for one. The endpoint must be reachable from the
+containers of the sandbox, so `localhost` is the container, not the host.
+
 The same from a terminal:
 
 ```
@@ -177,10 +182,11 @@ Everything is written to `DIR/data/accounts/`:
 
 | In `accounts/` | |
 |---|---|
-| `settings.json` | `autonomous` and, per agent, `login`, `model`, `effort` (absent: the defaults `claude-opus-5-5`, `gpt-6.2-sol`, the model's effort) |
+| `settings.json` | `autonomous` and, per agent, `login`, `model`, `effort` (absent: the defaults `claude-opus-5-5`, `gpt-6.2-sol`, the model's effort); for `opencode` also `base_url` and `context`, with `login` `endpoint` or `none` |
 | `claude_code_oauth_token` | a Claude subscription as a token (`claude setup-token`) |
 | `anthropic_api_key`, `openai_api_key` | API keys |
 | `codex_auth_json` | a Codex subscription's `auth.json`, as JSON or base64 |
+| `opencode_endpoint_key` | the key of OpenCode's endpoint, when it asks for one |
 
 Choosing a method clears the secrets of the others. The folder is mounted read-only in the sandbox (at
 `/run/secrets`) and in the launcher, read-write in the API. A change applies to the containers created after

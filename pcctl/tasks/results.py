@@ -64,6 +64,13 @@ def turn_result(
                 k: u.get(k)
                 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
             }
+    elif meta["agent"] == "opencode":
+        msg, session, tokens = opencode_answer(out)
+        if tokens:
+            info["tokens"] = tokens
+        if session and not meta.get("session"):
+            meta["session"] = session
+            save(d, meta)
     else:
         try:
             with p("msg").open(encoding="utf-8", errors="replace") as f:
@@ -88,6 +95,37 @@ def turn_result(
             err = ""
         msg = f"(the agent gave no answer; exit code {code})" + (f"\n{err[-3000:]}" if err else "")
     return True, code, msg, info
+
+
+def opencode_answer(out: str) -> tuple[str, str | None, Wire]:
+    """Read what `opencode run --format json` printed: the last message's text, the session and the tokens."""
+    texts: dict[str, list[str]] = {}
+    session = None
+    tokens: Wire = {}
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        part = ev.get("part") if isinstance(ev, dict) else None
+        if not isinstance(part, dict):
+            continue
+        session = session or ev.get("sessionID")
+        if ev.get("type") == "text" and part.get("text"):
+            texts.setdefault(str(part.get("messageID")), []).append(str(part["text"]))
+        elif ev.get("type") == "step_finish" and isinstance(part.get("tokens"), dict):
+            used = part["tokens"]
+            cache = used.get("cache") if isinstance(used.get("cache"), dict) else {}
+            for name, value in (
+                ("input", used.get("input")),
+                ("output", used.get("output")),
+                ("reasoning", used.get("reasoning")),
+                ("cache_read", cache.get("read")),
+                ("cache_write", cache.get("write")),
+            ):
+                tokens[name] = tokens.get(name, 0) + (value if isinstance(value, int) else 0)
+    last = list(texts.values())[-1] if texts else []
+    return "\n".join(last).strip(), session, tokens
 
 
 def limit_record(t: float, agent: str, windows: object, source: str, task: str | None = None) -> Wire:

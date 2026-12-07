@@ -41,7 +41,7 @@ HELP_TEXT = """sandboxctl - turn the agents' workstation into a Docker image, ch
     sandboxctl prices DIR [--dry-run]  update estimated model prices
     sandboxctl upgrade DIR | logs DIR | remove DIR    newer images, the containers' logs, delete it for good
     sandboxctl connect DIR              how to reach a deployment from Claude Code, Claude Desktop, Codex, curl
-    sandboxctl test DIR [--agent claude|codex] [--model M]   check that it works: ten jobs for the agent inside
+    sandboxctl test DIR [--agent claude|codex|opencode] [--model M]   check that it works: ten jobs for the agent inside
 
 The image is built from a list (the Dockerfile and manifest.json), not copied from the disk: nothing that is on
 this machine gets in unless it is named there, which is how the user's applications and accounts stay out.
@@ -230,8 +230,9 @@ def main(argv: list[str]) -> int:
     s.add_argument("--cacert", help="--url of a test deployment: its local-ca.pem")
     s.add_argument(
         "--agent",
-        choices=sorted(AGENTS),
-        help="which agent does the jobs (default: the one that is logged in; Claude Code when both are)",
+        choices=[*sorted(AGENTS), "opencode"],
+        help="which agent does the jobs (default: Claude Code or Codex, the one that is logged in; Claude Code "
+        "when both are); opencode uses the endpoint set in the admin",
     )
     s.add_argument(
         "--model",

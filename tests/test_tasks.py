@@ -30,6 +30,19 @@ printf '{"type":"result","result":"done: %s","session_id":"%s","total_cost_usd":
   "$(echo "$prompt" | tail -n 1)" "$(echo "$@" | sed -n 's/.*\(--session-id\|--resume\) \([^ ]*\).*/\2/p')"
 """
 
+FAKE_OPENCODE = r"""#!/bin/sh
+# a stand-in for `opencode run --format json`: remembers its arguments, answers from the prompt
+prompt=$(cat)
+echo "$@" >> args.log
+event() { printf '{"type":"%s","sessionID":"ses_fixture","part":%s}\n' "$1" "$2"; }
+event step_start '{"messageID":"m1"}'
+event text '{"messageID":"m1","text":"working on it"}'
+event tool_use '{"messageID":"m1","tool":"shell","state":{"status":"completed","input":{"command":"ls"}}}'
+event step_finish '{"reason":"tool-calls","tokens":{"input":100,"output":10,"reasoning":5,"cache":{"read":0,"write":0}}}'
+event text "{\"messageID\":\"m2\",\"text\":\"done: $(echo "$prompt" | tail -n 1)\"}"
+event step_finish '{"reason":"stop","tokens":{"input":20,"output":4,"reasoning":1,"cache":{"read":90,"write":0}}}'
+"""
+
 
 class TaskTest(unittest.TestCase):
     def setUp(self):
@@ -46,6 +59,9 @@ class TaskTest(unittest.TestCase):
         with open(os.path.join(bindir, "claude"), "w") as f:
             f.write(FAKE_CLAUDE)
         os.chmod(os.path.join(bindir, "claude"), 0o755)
+        with open(os.path.join(bindir, "opencode"), "w") as f:
+            f.write(FAKE_OPENCODE)
+        os.chmod(os.path.join(bindir, "opencode"), 0o755)
         self.env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
 
     def wait(self, d, meta):
@@ -95,6 +111,24 @@ class TaskTest(unittest.TestCase):
         self.assertIn(f"--session-id {meta['session']}", args[0])
         self.assertIn(f"--resume {meta['session']}", args[1])
         self.assertIn(meta["id"], tasks.listing())
+
+    def test_opencode_answer_session_tokens_and_reply(self):
+        d, meta, _p = tasks.create("opencode", "first", [], "fixture-model", self.env)
+        self.wait(d, meta)
+        done, code, msg, info = tasks.turn_result(d, meta, 1)
+        self.assertEqual((done, code, msg, meta["session"]), (True, 0, "done: first", "ses_fixture"))
+        self.assertEqual(
+            info["tokens"], {"input": 120, "output": 14, "reasoning": 6, "cache_read": 90, "cache_write": 0}
+        )
+        d2, meta2, _p = tasks.reply(meta["id"], "second", [], self.env)
+        self.wait(d2, meta2)
+        self.assertEqual(tasks.turn_result(d2, meta2, 2)[2], "done: second")
+        with open(os.path.join(d, "args.log")) as f:
+            args = f.read().splitlines()
+        self.assertEqual(args[0], "run --standalone --format json -m sandbox/fixture-model")
+        self.assertEqual(args[1], "run --standalone --format json --session ses_fixture -m sandbox/fixture-model")
+        with self.assertRaisesRegex(tasks.TaskError, "claude, codex or opencode"):
+            tasks.create("other", "x", [], None, self.env)
 
     def test_names_cannot_leave_the_task_and_ids_are_checked(self):
         d, meta, _p = tasks.create("claude", "x", [{"name": "../../etc/evil", "content": "no"}], None, self.env)

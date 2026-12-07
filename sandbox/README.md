@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/TomP321/pcctl/actions/workflows/ci.yml/badge.svg)](https://github.com/TomP321/pcctl/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/TomP321/pcctl)](https://github.com/TomP321/pcctl/releases/latest) [![Docker pulls](https://img.shields.io/docker/pulls/tomp32/agent-sandbox)](https://hub.docker.com/r/tomp32/agent-sandbox) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](../LICENSE)
 
-A Docker machine where Claude Code and Codex work freely and everything they do is recorded outside their reach.
+A Docker machine where Claude Code, Codex and OpenCode work freely and everything they do is recorded outside their reach.
 It runs from this folder of the repository with Docker Compose; no `.env` is needed on your own computer.
 
 ```

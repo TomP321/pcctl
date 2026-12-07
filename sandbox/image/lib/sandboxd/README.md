@@ -11,11 +11,13 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 - `__init__`: package marker.
 - `configuration`: frozen configuration for account attachment, tracing, recording, usage and limit records.
 - `accounts`: account configuration and agent notes.
+- `opencode_account`: OpenCode's `opencode.json` for the endpoint set in the admin, and its usage plugin.
 - `account_store`: read the accounts folder set in the admin: its settings and secrets as environment variables.
 - `account_report`: `sandbox-accounts status --json`: per agent its version, login method and source, whether it
   is logged in, the account, plan and expiry (`claude auth status`, the claims of Codex's `id_token`, read and
   never checked) and the models it offers (`additionalModelOptionsCache` of `~/.claude.json`, Codex's
-  `models_cache.json`), with the plain status lines.
+  `models_cache.json`), with the plain status lines. For OpenCode: whether the endpoint answers
+  `GET <base URL>/models`, and the models it lists.
 - `exectrace`: program-start datagrams and rotating records.
 - `recorder`: continuous screen recording and local retention.
 - `usage`: resource sample collection and rotation.
@@ -36,9 +38,11 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 | `SANDBOX_DESKTOP` | `1` | Select desktop or headless notes. |
 | `SANDBOX_CLAUDE_MODEL`, `SANDBOX_CODEX_MODEL` | `claude-opus-5-5`, `gpt-6.2-sol` | Agent model preferences. |
 | `SANDBOX_CLAUDE_EFFORT`, `SANDBOX_CODEX_EFFORT` | empty | Use model default effort if unset. |
+| `SANDBOX_OPENCODE_BASE_URL`, `SANDBOX_OPENCODE_MODEL` | empty | OpenCode's OpenAI-compatible endpoint and its model; both empty leave OpenCode without a provider. |
+| `SANDBOX_OPENCODE_EFFORT`, `SANDBOX_OPENCODE_CONTEXT` | empty, `131072` | The model's reasoning effort and context window in tokens. |
 | `SANDBOX_AUTONOMOUS` | false | Existing unattended account setting; `/run/secrets/settings.json` wins over it and the two above. |
 | `SANDBOX_ENV_OUT` | unset | File to receive the attached session environment. |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_AUTH_JSON` | unset | Credentials, with /run/secrets taking precedence. |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_AUTH_JSON`, `OPENCODE_ENDPOINT_KEY` | unset | Credentials, with /run/secrets taking precedence. |
 | `SANDBOX_EXEC_SOCKET` | `/run/sandbox/exec.sock` | Program-start datagram socket. |
 | `SANDBOX_USAGE` | `1` | Enable resource sampling. |
 | `SANDBOX_USAGE_INTERVAL_S` | `5` | Sample interval, at least one second. |
@@ -61,6 +65,16 @@ to their documented defaults with one log line per invalid setting.
   renewal takes precedence over the supplied initial login (plain JSON or base64). Model settings are applied
   at each start; an explicitly empty model leaves the agent choice in place. An account failure is logged
   without preventing session startup.
+- OpenCode has no account: `sandbox-accounts apply` writes in `~/.config/opencode/opencode.json` the provider
+  `sandbox` (`@ai-sdk/openai-compatible`, the base URL, one model with its context and effort) and makes it the
+  default model, keeping every other key of the file. The endpoint's key stays out of the file: it names
+  `{env:OPENCODE_ENDPOINT_KEY}`, and the key goes to the session environment. In unattended mode `permissions`
+  allows everything; that rule is removed only while it is still the one written here. `autoupdate` is off.
+  The model is declared with tool calls, reasoning and image input: an endpoint without them fails at use.
+- `share/opencode-usage.js` is installed as the plugin `~/.config/opencode/plugins/sandbox-usage.js`: it appends
+  one line per model request (`t`, `session`, `message`, `model`, `provider`, `tokens`, `cost`) to
+  `~/.local/share/opencode/usage/<session>.jsonl`, which the monitor reads. OpenCode keeps its sessions in a
+  database, so there is no transcript to tail.
 - The accounts folder (`DIR/accounts/`, written by the admin and `sandboxctl`) is mounted at `/run/secrets`.
   `sandbox-accounts` reads `settings.json` there first: `autonomous`, models and efforts replace the
   environment's; a damaged file is ignored. `account_store` is the image's own reader of that folder (the backend

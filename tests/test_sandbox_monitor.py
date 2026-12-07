@@ -196,6 +196,29 @@ class UsageTest(unittest.TestCase):
         poll_agents(a2)
         self.assertEqual(agent_summary(self.m, None, None)[0][0]["requests"], 2)
 
+    def test_opencode_requests_come_from_the_usage_plugin_lines(self):
+        step = lambda inp, read: {
+            "t": 1796000000.5,
+            "session": "ses_1",
+            "message": "m",
+            "model": "fixture-model",
+            "provider": "sandbox",
+            "tokens": {"input": inp, "output": 40, "reasoning": 7, "cache": {"read": read, "write": 0}},
+            "cost": 0,
+        }
+        self.write(".local/share/opencode/usage/ses_1.jsonl", [step(1000, 0), {"tokens": "damaged"}, step(50, 1000)])
+        options = {"options": {"reasoningEffort": "low"}}
+        document = {"providers": {"sandbox": {"models": {"fixture-model": options}}}}
+        self.write(".config/opencode/opencode.json", [document], mode="w")
+        poll_agents(AgentUsage(self.m))
+        r = agent_summary(self.m, None, None)[0][0]
+        self.assertEqual(
+            (r["agent"], r["session"], r["model"], r["requests"], r["input"], r["cache_read"], r["output"]),
+            ("opencode", "ses_1", "fixture-model", 2, 1050, 1000, 80),
+        )
+        self.assertIsNone(r["cost_usd"])
+        self.assertEqual(agent_summary(self.m, None, None, by="run")[0][0]["effort"], "low")
+
     def test_codex_counts_differences_of_totals_and_keeps_plan_limits(self):
         tc = lambda total, inp, cached, out: {
             "type": "event_msg",

@@ -13,5 +13,6 @@ from .following import follow as follow
 from .following import header as header
 from .rendering import claude_event as claude_event
 from .rendering import codex_event as codex_event
+from .rendering import opencode_event as opencode_event
 from .windows import open_window as open_window
 from .windows import window as window

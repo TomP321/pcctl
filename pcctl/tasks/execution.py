@@ -37,6 +37,12 @@ def command(meta: Wire, n: int, d: str) -> str:
         sess = ["--session-id", meta["session"]] if n == 1 else ["--resume", meta["session"]]
         # stream-json: besides the answer it carries Claude's rate_limit_event (5-hour and weekly windows)
         argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", *sess, *model]
+    elif meta["agent"] == "opencode":
+        # a model named without its provider is one of the endpoint sandbox-accounts configured
+        name = meta.get("model") or ""
+        model = ["-m", name if "/" in name else f"sandbox/{name}"] if name else []
+        sess = ["--session", meta["session"]] if n > 1 else []
+        argv = ["opencode", "run", "--standalone", "--format", "json", *sess, *model]
     else:
         model = ["-m", meta["model"]] if meta.get("model") else []
         if n == 1:
@@ -159,8 +165,8 @@ def create(
 ) -> tuple[str, Wire, subprocess.Popen[bytes] | None]:
     """Create a task and start its first turn."""
     settings = settings or configuration.read()
-    if agent not in ("claude", "codex"):
-        raise TaskError("agent must be claude or codex")
+    if agent not in ("claude", "codex", "opencode"):
+        raise TaskError("agent must be claude, codex or opencode")
     if not isinstance(message, str) or not message.strip():
         raise TaskError("a task needs a message")
     tid = time.strftime("t-%Y%m%d-%H%M%S-") + secrets.token_hex(2)

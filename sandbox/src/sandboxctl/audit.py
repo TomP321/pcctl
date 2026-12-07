@@ -56,7 +56,7 @@ for n in $CRED_NAMES; do
 done | head -50
 echo "== private keys"
 grep -rIl --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "-----BEGIN [A-Z ]*PRIVATE KEY-----" \
-    /home /root /etc /opt/pcctl /opt/claude /opt/codex /usr/local /srv /var/lib /tmp 2>/dev/null \
+    /home /root /etc /opt/pcctl /opt/claude /opt/codex /opt/opencode /usr/local /srv /var/lib /tmp 2>/dev/null \
     | grep -v -e "^/etc/ssl/private/ssl-cert-snakeoil" | head -20
 echo "== unwanted names"
 for w in $DENY_WORDS; do

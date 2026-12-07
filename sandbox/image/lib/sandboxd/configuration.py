@@ -49,6 +49,13 @@ class AccountsConfig:
     env_out: str | None
     secrets: Mapping[str, str | None]
     secrets_dir: Path = Path("/run/secrets")
+    opencode_dir: Path = Path("/nonexistent/opencode")
+    opencode_data: Path = Path("/nonexistent/opencode-data")
+    opencode_bin: str = "opencode"
+    opencode_model: str = ""
+    opencode_effort: str = ""
+    opencode_base_url: str = ""
+    opencode_context: int = 131072
 
     @classmethod
     def from_env(cls) -> AccountsConfig:
@@ -72,6 +79,7 @@ class AccountsConfig:
         codex_model = env.get("SANDBOX_CODEX_MODEL", "gpt-6.2-sol").strip()
         claude_effort = (env.get("SANDBOX_CLAUDE_EFFORT") or "").strip()
         codex_effort = (env.get("SANDBOX_CODEX_EFFORT") or "").strip()
+        context = (env.get("SANDBOX_OPENCODE_CONTEXT") or "").strip()
         return cls(
             home=home,
             claude_json=claude_json,
@@ -92,9 +100,21 @@ class AccountsConfig:
             secrets=MappingProxyType(
                 {
                     k: (env.get(k) or "").strip() or None
-                    for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_AUTH_JSON")
+                    for k in (
+                        "CLAUDE_CODE_OAUTH_TOKEN",
+                        "ANTHROPIC_API_KEY",
+                        "OPENAI_API_KEY",
+                        "CODEX_AUTH_JSON",
+                        "OPENCODE_ENDPOINT_KEY",
+                    )
                 }
             ),
+            opencode_dir=Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "opencode",
+            opencode_data=Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "opencode",
+            opencode_model=(env.get("SANDBOX_OPENCODE_MODEL") or "").strip(),
+            opencode_effort=(env.get("SANDBOX_OPENCODE_EFFORT") or "").strip(),
+            opencode_base_url=(env.get("SANDBOX_OPENCODE_BASE_URL") or "").strip(),
+            opencode_context=int(context) if context.isdigit() else 131072,
         )
 
 

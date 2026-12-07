@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 
 from ..common import Document, documents
 from ..records import SessionRecord
@@ -58,6 +59,9 @@ def windows(state: Monitor, meta: SessionRecord, sid: str, last: float, tasks: S
     return result
 
 
+HARNESSES = MappingProxyType({"claude": "claude-code", "codex": "codex", "opencode": "opencode"})
+
+
 def timestamp(value: float) -> str:
     """Format an unambiguous timestamp."""
     return datetime.fromtimestamp(value, UTC).isoformat()
@@ -84,7 +88,7 @@ def run(window: UsageWindow, rows: list[Document]) -> Document:
     usage_rows = [{**row, "tokens": {key: row[key] for key in TOKEN_FIELDS}} for row in rows]
     return {
         "task": window.task,
-        "harness": "claude-code" if latest["agent"] == "claude" else "codex",
+        "harness": HARNESSES.get(latest["agent"], "codex"),
         "model": latest["model"],
         "effort": latest.get("effort"),
         "started": timestamp(start),
@@ -103,7 +107,7 @@ def task_identities(folder: Path) -> dict[str, Document]:
                 if entry.get("tool") != "task" or not isinstance(args, dict) or args.get("action") != "start":
                     continue
                 agent = args.get("agent") or "claude"
-                if agent not in ("claude", "codex"):
+                if agent not in HARNESSES:
                     continue
                 result = entry.get("result")
                 for task in TASK_ID.findall(str(result)):
@@ -117,7 +121,7 @@ def empty_task_run(window: UsageWindow, identity: Document) -> Document:
     """Describe a task that has not recorded any model requests yet."""
     return {
         "task": window.task,
-        "harness": "claude-code" if identity["agent"] == "claude" else "codex",
+        "harness": HARNESSES.get(identity["agent"], "codex"),
         "model": identity.get("model"),
         "effort": None,
         "started": timestamp(window.started),

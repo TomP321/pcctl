@@ -20,7 +20,9 @@ and produced files. The command `pcctl task-run` runs a turn in a launcher-manag
 The folder is `~/work/tasks/<id>/`, where IDs have a timestamp and four hex digits. `in/` contains message
 attachments, `out/` contains returned files, `task.json` is rewritten atomically and `turn-N.*` retains each
 prompt, stream, errors, exit code and optional final message. The exit file is written by the shell after the
-agent has finished. Claude resumes its stored session; Codex records a thread ID from its first response.
+agent has finished. Claude resumes its stored session; Codex records a thread ID from its first response, OpenCode a session ID.
+OpenCode runs as `opencode run --standalone --format json` with the prompt on standard input; a model named
+without a provider is taken from the provider `sandbox`.
 A locally launched task survives a gateway restart: its turn records the PID and `pid_start` (Linux process
 start time in clock ticks since boot). Both must match; if the start time cannot be read the turn is lost,
 unless the exit file already exists. Older turns without `pid_start` retain the PID-only check.

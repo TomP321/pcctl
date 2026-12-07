@@ -8,7 +8,21 @@ import time
 from pathlib import Path
 from typing import cast
 
-from .rendering import BLUE, BOLD, CYAN, DIM, GREEN, RED, RESET, Wire, claude_event, codex_event, say, width
+from .rendering import (
+    BLUE,
+    BOLD,
+    CYAN,
+    DIM,
+    GREEN,
+    RED,
+    RESET,
+    Wire,
+    claude_event,
+    codex_event,
+    opencode_event,
+    say,
+    width,
+)
 
 
 def header(d: str | Path, n: int) -> str:
@@ -37,7 +51,7 @@ def header(d: str | Path, n: int) -> str:
 def follow(d: str | Path, n: int, linger: float = 20.0, poll: float = 0.3) -> int:
     """Print turn n of task folder d as it is written, until the agent's process ends."""
     agent = header(d, n)
-    handler = codex_event if agent == "codex" else claude_event
+    handler = {"codex": codex_event, "opencode": opencode_event}.get(agent, claude_event)
     out, done_file = Path(d) / f"turn-{n}.out", Path(d) / f"turn-{n}.exit"
     state: Wire = {}
     pos, buf = 0, ""

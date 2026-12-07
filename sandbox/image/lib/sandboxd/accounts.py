@@ -11,6 +11,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from . import opencode_account
 from .account_report import account_report
 from .account_store import read_settings, settings_environment
 from .common import Document, atomic_json
@@ -95,6 +96,10 @@ def stored_settings(config: Config) -> Config:
         claude_effort=environment["SANDBOX_CLAUDE_EFFORT"],
         codex_model=environment["SANDBOX_CODEX_MODEL"],
         codex_effort=environment["SANDBOX_CODEX_EFFORT"],
+        opencode_model=environment.get("SANDBOX_OPENCODE_MODEL", config.opencode_model),
+        opencode_effort=environment.get("SANDBOX_OPENCODE_EFFORT", config.opencode_effort),
+        opencode_base_url=environment.get("SANDBOX_OPENCODE_BASE_URL", config.opencode_base_url),
+        opencode_context=int(environment.get("SANDBOX_OPENCODE_CONTEXT") or config.opencode_context),
     )
 
 
@@ -241,6 +246,11 @@ def codex(config: Config, env: dict[str, str]) -> None:
             Path(config.codex_toml.with_name(config.codex_toml.name + ".tmp")).replace(config.codex_toml)
 
 
+def opencode(config: Config, env: dict[str, str]) -> None:
+    """Apply OpenCode account settings."""
+    opencode_account.apply(config, env, secret(config, opencode_account.KEY_VARIABLE), load_json, say)
+
+
 def notes(config: Config) -> None:
     """Install the agent notes."""
     try:
@@ -249,7 +259,7 @@ def notes(config: Config) -> None:
     except OSError:
         return
     block = f"{BEGIN}\n{body}\n{END}\n"
-    for path in (config.claude_dir / "CLAUDE.md", config.codex_dir / "AGENTS.md"):
+    for path in (config.claude_dir / "CLAUDE.md", config.codex_dir / "AGENTS.md", config.opencode_dir / "AGENTS.md"):
         try:
             with path.open(encoding="utf-8") as f:
                 text = f.read()
@@ -303,6 +313,10 @@ def status(config: Config, *, as_json: bool = False) -> int:
         f"Claude Code {config.claude_model or 'its own choice'} ({config.claude_effort or 'default effort'}),",
         f"Codex {config.codex_model or 'its own choice'} ({config.codex_effort or 'default effort'})",
     )
+    if config.opencode_base_url:
+        print(f"OpenCode: endpoint {config.opencode_base_url}, model {config.opencode_model or 'not chosen'}")
+    else:
+        print("OpenCode: no endpoint")
     return 0
 
 
@@ -313,7 +327,7 @@ def serve(config: Config, argv: list[str]) -> int:
         return status(config, as_json="--json" in argv[1:])
     config.work.mkdir(exist_ok=True, parents=True)
     env: dict[str, str] = {}
-    for step in (claude, codex):
+    for step in (claude, codex, opencode):
         try:
             step(config, env)
         except Exception as e:  # a problem with one account must not keep the desktop from starting

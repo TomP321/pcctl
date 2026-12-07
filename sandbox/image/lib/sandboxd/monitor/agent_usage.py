@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -13,7 +13,9 @@ from ..common import Document, atomic_json, documents, iso_timestamp
 from .context import Monitor
 from .models import AgentKind, TokenRecord
 
-ROOTS: Mapping[str, str] = MappingProxyType({"claude": ".claude/projects", "codex": ".codex/sessions"})
+ROOTS: Mapping[str, str] = MappingProxyType(
+    {"claude": ".claude/projects", "codex": ".codex/sessions", "opencode": ".local/share/opencode/usage"}
+)
 
 
 @dataclass(init=False)
@@ -191,6 +193,44 @@ def codex_line(state: AgentUsage, e: Document, st: Document, rel: str) -> TokenR
     )
 
 
+def opencode_effort(state: AgentUsage, model: object) -> str | None:
+    """Read the effort sandbox-accounts configured for an OpenCode model."""
+    try:
+        document = json.loads((state.home / ".config/opencode/opencode.json").read_text(encoding="utf-8"))
+        entry = document["providers"]["sandbox"]["models"][model]
+        return effort_value(entry["options"]["reasoningEffort"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def opencode_line(state: AgentUsage, e: Document, unused_position: Document, rel: str) -> TokenRecord | None:
+    """Extract a token record from a line of the sandbox's OpenCode usage plugin."""
+    tokens = e.get("tokens")
+    if not isinstance(tokens, dict):
+        return None
+    cache = cast(Document, tokens["cache"]) if isinstance(tokens.get("cache"), dict) else {}
+    return TokenRecord(
+        t=round(float(e["t"]), 3) if isinstance(e.get("t"), int | float) else round(time.time(), 3),
+        agent=AgentKind.OPENCODE,
+        session=e.get("session"),
+        model=e.get("model"),
+        input=int(tokens.get("input") or 0),
+        cache_read=int(cache.get("read") or 0),
+        cache_write_5m=int(cache.get("write") or 0),
+        cache_write_1h=0,
+        output=int(tokens.get("output") or 0),
+        reasoning=int(tokens.get("reasoning") or 0),
+        file=rel,
+        effort=opencode_effort(state, e.get("model")),
+    )
+
+
+LineReader = Callable[[AgentUsage, Document, Document, str], TokenRecord | None]
+LINE_READERS: Mapping[str, LineReader] = MappingProxyType(
+    {"claude": claude_line, "codex": codex_line, "opencode": opencode_line}
+)
+
+
 def poll_agents(state: AgentUsage) -> None:
     """Mirror incremental token records."""
     recs = []
@@ -220,7 +260,7 @@ def poll_agents(state: AgentUsage) -> None:
                 end = contents.rfind(b"\n") + 1
                 st["pos"] += end
                 for e in documents(contents[:end].splitlines()):
-                    r = claude_line(state, e, st, rel) if agent == "claude" else codex_line(state, e, st, rel)
+                    r = LINE_READERS[agent](state, e, st, rel)
                     if r:
                         recs.append(r)
     emit_agents(state, recs)

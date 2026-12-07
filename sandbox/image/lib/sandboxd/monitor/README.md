@@ -64,7 +64,8 @@ External paths retain their spelling for the historical literal prefix checks in
   `events.jsonl`. Tails persist inode and byte position in `.position`; resume only when the inode and size
   agree. Save the byte position after the last complete line, so a buffered partial line is read again
   after a restart. Follow rotations and report unexpected truncation or removal.
-- Model transcripts are read incrementally from Claude projects and Codex sessions; `agents/.state.json`
+- Model transcripts are read incrementally from Claude projects, Codex sessions and the lines of OpenCode's
+  usage plugin (`.local/share/opencode/usage`, effort from `opencode.json`); `agents/.state.json`
   saves positions. Deduplicate Claude content blocks for the same request and repeated Codex counters.
   Token records optionally contain `effort`: Codex uses the rollout turn context or `.codex/config.toml` `model_reasoning_effort`, Claude Code uses request
   effort when present or the worker home’s `.claude/settings.json` `effortLevel`. Older records omit it.

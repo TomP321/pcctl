@@ -89,8 +89,9 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
         raise CliError(
             f"no agent is logged in: `sandboxctl login {shlex.quote(args.dir)}` (or run the checks alone with --quick)"
         )
+    title = AGENTS[agent].title if agent in AGENTS else "OpenCode"
     if d and logins.get(agent) in ("", "none"):
-        out(f"Note: {AGENTS[agent].title} has no login in {d}/accounts; trying anyway.")
+        out(f"Note: {title} has no login in {d}/accounts; trying anyway.")
     try:
         chosen = sorted({int(x) for x in (args.only or "").replace(" ", "").split(",") if x}) or list(
             range(1, len(TESTS) + 1)
@@ -101,7 +102,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
         raise CliError(f"--only takes numbers from 1 to {len(TESTS)}, e.g. --only 1,4,9 (see --list)") from None
     jobs = max(1, args.jobs)
     out(
-        f"\n{len(chosen)} job(s) for {AGENTS[agent].title}, model {args.model or 'the sandbox default'}, "
+        f"\n{len(chosen)} job(s) for {title}, model {args.model or 'the sandbox default'}, "
         f"{'one at a time' if jobs == 1 else f'{jobs} at a time'}; each in an MCP session and a container of its own.\n"
         "They use the agent's account (on a subscription they count against its limits). Ctrl-C stops waiting,\n"
         "not the jobs already started.\n"

@@ -198,6 +198,68 @@ def codex_report(config: Config, secret: Secret) -> Document:
     }
 
 
+def endpoint_models(base_url: str, key: str | None, timeout: int = 5) -> tuple[list[str], str | None]:
+    """Ask an OpenAI-compatible endpoint which models it serves.
+
+    Args:
+        base_url: The endpoint's base URL, ending in /v1 for most servers.
+        key: Its API key, when one is set.
+        timeout: Seconds before giving up.
+
+    Returns:
+        The model ids and None, or an empty list and why the endpoint did not answer.
+    """
+    import urllib.error
+    import urllib.request
+
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        request = urllib.request.Request(base_url.rstrip("/") + "/models", headers=headers)
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            listed = json.load(answer).get("data")
+    except urllib.error.HTTPError as error:
+        return [], f"HTTP {error.code}"
+    except (OSError, ValueError, AttributeError) as error:
+        return [], str(getattr(error, "reason", error))[:120] or type(error).__name__
+    return [item["id"] for item in listed or [] if isinstance(item, dict) and text(item.get("id"))], None
+
+
+def opencode_report(config: Config, secret: Secret) -> Document:
+    """Describe OpenCode: its endpoint, whether it answers, its version and the models the endpoint serves.
+
+    Args:
+        config: The accounts configuration.
+        secret: Reads a credential the admin set.
+
+    Returns:
+        The agent's report.
+    """
+    models: list[str] = []
+    said = None
+    if config.opencode_base_url:
+        models, problem = endpoint_models(config.opencode_base_url, secret(config, "OPENCODE_ENDPOINT_KEY"))
+        count = f"{len(models)} model{'' if len(models) == 1 else 's'}"
+        said = f"the endpoint does not answer ({problem})" if problem else f"the endpoint answers: {count}"
+    return {
+        "version": version(config.opencode_bin),
+        "method": "endpoint" if config.opencode_base_url else "none",
+        "source": "admin" if config.opencode_base_url else None,
+        "logged_in": bool(config.opencode_base_url) and said is not None and "answers:" in said,
+        "auth": said,
+        "email": None,
+        "organization": None,
+        "plan": None,
+        "expires": None,
+        "plan_until": None,
+        "logged_in_at": None,
+        "stored": None,
+        "model": config.opencode_model or None,
+        "effort": config.opencode_effort or None,
+        "models": [{"model": model, "label": None, "description": None} for model in models],
+        "base_url": config.opencode_base_url or None,
+    }
+
+
 def account_report(config: Config, secret: Secret, lines: list[str]) -> Document:
     """Gather the report of both agents.
 
@@ -207,10 +269,14 @@ def account_report(config: Config, secret: Secret, lines: list[str]) -> Document
         lines: The plain status lines, kept for older admins.
 
     Returns:
-        {"agents": {"claude": ..., "codex": ...}, "autonomous": bool, "lines": [...]}.
+        {"agents": {"claude": ..., "codex": ..., "opencode": ...}, "autonomous": bool, "lines": [...]}.
     """
     return {
-        "agents": {"claude": claude_report(config, secret), "codex": codex_report(config, secret)},
+        "agents": {
+            "claude": claude_report(config, secret),
+            "codex": codex_report(config, secret),
+            "opencode": opencode_report(config, secret),
+        },
         "autonomous": config.autonomous,
         "lines": lines,
         "checked": datetime.now(UTC).isoformat(),

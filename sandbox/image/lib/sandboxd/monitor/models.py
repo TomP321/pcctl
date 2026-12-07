@@ -11,6 +11,7 @@ class AgentKind(StrEnum):
 
     CLAUDE = "claude"
     CODEX = "codex"
+    OPENCODE = "opencode"
 
 
 @dataclass(frozen=True, slots=True)

@@ -154,3 +154,50 @@ def codex_event(e: Wire, state: Wire) -> None:
     elif kind == "turn.failed":
         state["done"] = True
         say(f"■ failed: {(e.get('error') or {}).get('message') or ''}", RED)
+
+
+def opencode_tool(tool: str, state: Wire) -> None:
+    """One line, and maybe a body, for a finished tool call of OpenCode."""
+    supplied = state.get("input")
+    inp: Wire = supplied if isinstance(supplied, dict) else {}
+    failed = state.get("status") == "error"
+    if tool == "shell":
+        print(f"{BOLD}{YELLOW}$ {RESET}{YELLOW}{inp.get('command') or ''}{RESET}")
+        block(clip(state.get("output") or state.get("error")), RED if failed else DIM)
+    elif tool in ("write", "edit"):
+        print(f"{BOLD}{MAGENTA}✎ {tool}{RESET} {inp.get('path') or ''}")
+    elif tool in ("read", "grep", "glob"):
+        print(f"{CYAN}◉ {tool}{RESET} {inp.get('path') or inp.get('pattern') or ''}")
+    elif tool.startswith("pc_"):
+        print(f"{BOLD}{GREEN}🖱 {tool[3:]}{RESET} {json.dumps(inp, ensure_ascii=False)[: width() - 12]}")
+    else:
+        print(f"{CYAN}◉ {tool}{RESET} {json.dumps(inp, ensure_ascii=False)[: width() - len(tool) - 4]}")
+    if failed and tool != "shell":
+        block(clip(state.get("error")), RED)
+
+
+def opencode_event(e: Wire, state: Wire) -> None:
+    """Render an event of `opencode run --format json`."""
+    kind = e.get("type")
+    supplied = e.get("part")
+    part: Wire = supplied if isinstance(supplied, dict) else {}
+    if not state.get("started"):
+        state["started"] = True
+        print(f"{DIM}OpenCode · session {e.get('sessionID') or ''}{RESET}\n")
+    if kind == "text" and str(part.get("text") or "").strip():
+        print()
+        say(part["text"], BOLD)
+    elif kind == "reasoning" and str(part.get("text") or "").strip():
+        say(str(part["text"])[:600], DIM)
+    elif kind == "tool_use":
+        called = part.get("state")
+        opencode_tool(str(part.get("tool") or "?"), called if isinstance(called, dict) else {})
+    elif kind == "error":
+        say(f"■ failed: {json.dumps(e.get('error'), ensure_ascii=False)[:600]}", RED)
+    elif kind == "step_finish":
+        reported = part.get("tokens")
+        used: Wire = reported if isinstance(reported, dict) else {}
+        state["tokens"] = state.get("tokens", 0) + int(used.get("input") or 0) + int(used.get("output") or 0)
+        if part.get("reason") == "stop":
+            state["done"] = True
+            print(f"\n{BOLD}{GREEN}■ finished{RESET} {DIM}{state['tokens'] / 1000:.0f}k tokens{RESET}")

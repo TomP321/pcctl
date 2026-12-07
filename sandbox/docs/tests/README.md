@@ -7,6 +7,7 @@ sandboxctl test DIR --quick                                   # part one only: s
 sandboxctl test DIR                                           # the agent that is logged in, its default model
 sandboxctl test DIR --agent claude --model claude-opus-5-5    # also claude-sonnet-5-5, claude-haiku-5-5
 sandboxctl test DIR --agent codex --model gpt-6.2-sol         # also gpt-6.1-terra
+sandboxctl test DIR --agent opencode                          # the endpoint's model set in Accounts
 sandboxctl test DIR --only 1,4,9 -j 3 --timeout 45            # some jobs, three at a time, minutes per job
 sandboxctl test DIR --list
 SANDBOX_API_KEY=sbx_... sandboxctl test --url https://sandbox.example.org     # a sandbox elsewhere

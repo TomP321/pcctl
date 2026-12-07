@@ -13,7 +13,7 @@ sandbox/sandboxctl audit IMAGE [--platform linux/arm64]
 - `--flavor desktop|headless|all`, `--only plain|cuda|both`, `--no-3d`, `--no-cache`.
 - ARM64 on an x86_64 machine is emulated: `docker run --privileged --rm tonistiigi/binfmt --install arm64` once
   per boot, and Docker's containerd image store. About 20 minutes per image.
-- [`manifest.json`](../../manifest.json): versions (Ubuntu, Claude Code, Codex, Blender, FreeCAD, Miniforge, CUDA)
+- [`manifest.json`](../../manifest.json): versions (Ubuntu, Claude Code, Codex, OpenCode, Blender, FreeCAD, Miniforge, CUDA)
   and switches (`with_3d`, `with_firefox`, `agent_sudo`).
 - The CUDA version must not be newer than the hosts' drivers support.
 - Releases are built by the [release workflow](../../../.github/workflows/release.yml) from a tag `vX.Y.Z`:

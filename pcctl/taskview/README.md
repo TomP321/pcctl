@@ -1,6 +1,6 @@
 # Task view
 
-Displays a Claude stream-json or Codex JSON event stream from a task folder in a terminal, an optional window,
+Displays a Claude stream-json, Codex JSON or OpenCode JSON event stream from a task folder in a terminal, an optional window,
 or an asciicast recording. The task executor calls `open_window` and the CLI calls `main`.
 
 - `rendering`: event and output formatting.

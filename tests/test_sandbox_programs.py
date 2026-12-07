@@ -254,6 +254,70 @@ class AccountTest(unittest.TestCase):
                     self.assertEqual(json.loads((home / ".claude.json").read_text())["hasCompletedOnboarding"], True)
                     self.assertIn("Fixture instructions.", (home / ".codex/AGENTS.md").read_text())
 
+    def test_opencode_endpoint_is_written_beside_what_is_there_and_taken_away(self):
+        endpoint = {
+            "SANDBOX_OPENCODE_BASE_URL": "http://endpoint.example/v1",
+            "SANDBOX_OPENCODE_MODEL": "fixture-model",
+            "SANDBOX_OPENCODE_EFFORT": "low",
+            "SANDBOX_OPENCODE_CONTEXT": "64000",
+            "SANDBOX_AUTONOMOUS": "1",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            stored = home / ".config/opencode/opencode.json"
+            stored.parent.mkdir(parents=True)
+            stored.write_text(json.dumps({"mcp": {"servers": {"pc": {"type": "local"}}}, "model": "mine/model"}))
+            out, log, _calls = self.apply(home, endpoint, {"opencode_endpoint_key": "fixture-endpoint-key\n"})
+            document = json.loads(stored.read_text())
+            provider = document["providers"]["sandbox"]
+            model = provider["models"]["fixture-model"]
+            self.assertEqual(out, "OPENCODE_ENDPOINT_KEY=fixture-endpoint-key\nIS_SANDBOX=1\n")
+            self.assertNotIn("fixture-endpoint-key", log + stored.read_text())
+            self.assertIn("OpenCode: endpoint http://endpoint.example/v1 attached, model fixture-model", log)
+            self.assertEqual((document["model"], document["autoupdate"]), ("sandbox/fixture-model", False))
+            self.assertEqual(provider["settings"]["baseURL"], "http://endpoint.example/v1")
+            self.assertEqual(provider["settings"]["apiKey"], "{env:OPENCODE_ENDPOINT_KEY}")
+            self.assertEqual(model["limit"], {"context": 64000, "output": 16000})
+            self.assertEqual(model["options"], {"reasoningEffort": "low"})
+            self.assertEqual(document["permissions"], [{"action": "*", "resource": "*", "effect": "allow"}])
+            self.assertEqual(document["mcp"], {"servers": {"pc": {"type": "local"}}})
+            self.assertIn("Fixture instructions.", (home / ".config/opencode/AGENTS.md").read_text())
+            out, log, _calls = self.apply(home, {"SANDBOX_AUTONOMOUS": "0"})
+            document = json.loads(stored.read_text())
+            self.assertEqual((out, set(document)), ("", {"mcp", "autoupdate"}))
+            self.assertIn("OpenCode: no endpoint attached", log)
+
+    def test_opencode_report_asks_the_endpoint_for_its_models(self):
+        from sandboxd import account_report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"HOME": tmp, "SANDBOX_OPENCODE_BASE_URL": "http://endpoint.example/v1"}
+            with patch.dict(os.environ, {**env, "SANDBOX_OPENCODE_MODEL": "fixture-model"}, clear=True):
+                config = accounts.Config.from_env()
+            asked = []
+
+            def models(base_url, key, timeout=5):
+                asked.append((base_url, key))
+                return ["fixture-model", "other-model"], None
+
+            version = subprocess.CompletedProcess([], 0, "opencode v2.9.1", "")
+            with (
+                patch.object(account_report, "endpoint_models", models),
+                patch("sandboxd.account_report.subprocess.run", return_value=version),
+            ):
+                report = account_report.opencode_report(config, lambda unused_config, name: "fixture-key")
+                unreachable = lambda base_url, key, timeout=5: ([], "timed out")
+                with patch.object(account_report, "endpoint_models", unreachable):
+                    silent = account_report.opencode_report(config, lambda unused_config, name: None)
+                nothing = account_report.opencode_report(replace(config, opencode_base_url=""), lambda *unused: None)
+            self.assertEqual(asked, [("http://endpoint.example/v1", "fixture-key")])
+            self.assertEqual((report["version"], report["method"], report["source"]), ("2.9.1", "endpoint", "admin"))
+            self.assertEqual((report["logged_in"], report["auth"]), (True, "the endpoint answers: 2 models"))
+            self.assertEqual([model["model"] for model in report["models"]], ["fixture-model", "other-model"])
+            self.assertEqual((report["model"], report["base_url"]), ("fixture-model", "http://endpoint.example/v1"))
+            self.assertEqual((silent["logged_in"], silent["auth"]), (False, "the endpoint does not answer (timed out)"))
+            self.assertEqual((nothing["method"], nothing["logged_in"], nothing["auth"]), ("none", False, None))
+
     def test_models_effort_autonomous_and_renewed_auth(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

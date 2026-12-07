@@ -66,6 +66,34 @@ CODEX = [
     {"type": "turn.completed", "usage": {"input_tokens": 3000, "output_tokens": 100}},
 ]
 
+OPENCODE = [
+    {"type": "step_start", "sessionID": "ses_1", "part": {"messageID": "m1"}},
+    {"type": "text", "sessionID": "ses_1", "part": {"messageID": "m1", "text": "Computing the sum."}},
+    {
+        "type": "tool_use",
+        "sessionID": "ses_1",
+        "part": {
+            "tool": "shell",
+            "state": {"status": "completed", "input": {"command": "cat in/n.txt"}, "output": "7\n"},
+        },
+    },
+    {
+        "type": "tool_use",
+        "sessionID": "ses_1",
+        "part": {"tool": "write", "state": {"status": "completed", "input": {"path": "out/s.txt", "content": "7"}}},
+    },
+    {
+        "type": "tool_use",
+        "sessionID": "ses_1",
+        "part": {
+            "tool": "read",
+            "state": {"status": "error", "input": {"path": "gone.txt"}, "error": "File not found"},
+        },
+    },
+    {"type": "tool_use", "sessionID": "ses_1", "part": {"tool": "pc_click", "state": {"input": {"x": 3, "y": 4}}}},
+    {"type": "step_finish", "sessionID": "ses_1", "part": {"reason": "stop", "tokens": {"input": 2000, "output": 90}}},
+]
+
 
 def plain(text):
     return re.sub(r"\x1b\[[0-9;]*m", "", text)
@@ -117,6 +145,21 @@ class ViewTest(unittest.TestCase):
         for want in ("codex", "Computing the mean.", "$ cat in/v.txt", "│ 10", "✎ add out/m.txt", "finished"):
             self.assertIn(want, out)
         self.assertNotIn("bypass", out)
+
+    def test_opencode(self):
+        out = self.task("opencode", OPENCODE)
+        for want in (
+            "OpenCode · session ses_1",
+            "Computing the sum.",
+            "$ cat in/n.txt",
+            "│ 7",
+            "✎ write out/s.txt",
+            "◉ read gone.txt",
+            "│ File not found",
+            "click",
+            "finished 2k tokens",
+        ):
+            self.assertIn(want, out)
 
     def test_failed_exit(self):
         out = self.task("claude", CLAUDE[:2], exit_code="1")

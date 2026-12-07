@@ -32,6 +32,7 @@ def cmd_build(configuration: Configuration, args: BuildOptions) -> int:
         "UBUNTU_VERSION": doc["ubuntu"],
         "CLAUDE_CODE_VERSION": doc["claude_code"],
         "CODEX_VERSION": doc["codex"],
+        "OPENCODE_VERSION": doc["opencode"],
         "BLENDER_VERSION": doc["blender"] if doc["with_3d"] and not args.no_3d else "",
         "BLENDER_SHA256": doc.get("blender_sha256") or "",
         "FREECAD_VERSION": doc["freecad"] if doc["with_3d"] and not args.no_3d else "",
