@@ -6,10 +6,12 @@ from sqlmodel import Session
 
 from .agent_accounts import (
     AGENTS,
+    ENDPOINT_KEYS,
     KNOWN_MODELS,
     SECRETS,
     AccountChange,
     AccountsError,
+    AgentSettings,
     read_settings,
     secret_state,
     update_accounts,
@@ -36,12 +38,13 @@ def model_choices(agent: str, stored: str, report: dict[str, Any] | None) -> lis
     """List the models the admin can choose for an agent: those its account offers, the known ones, the stored one.
 
     Args:
-        agent: claude or codex.
+        agent: The agent's name.
         stored: The model in the settings.
         report: The agent's entry in the sandbox's report, None when there is none.
 
     Returns:
-        [{"model", "label", "description", "offered"}], the offered first in the agent's own order for Codex.
+        [{"model", "label", "description", "offered"}], the offered first in the agent's own order for Codex;
+        for an agent with an endpoint only what the endpoint serves.
     """
     offered = [entry for entry in (report or {}).get("models") or [] if isinstance(entry, dict) and entry.get("model")]
     known = [
@@ -61,9 +64,31 @@ def model_choices(agent: str, stored: str, report: dict[str, Any] | None) -> lis
     unique: dict[str, dict[str, Any]] = {}
     for choice in choices:
         unique.setdefault(str(choice["model"]), choice)
-    if stored and stored not in unique:
+    if stored and stored not in unique and agent not in ENDPOINT_KEYS:
         unique[stored] = {"model": stored, "label": None, "description": None, "offered": False}
     return list(unique.values())
+
+
+def agent_document(config: Settings, agent: str, stored: AgentSettings) -> dict[str, Any]:
+    """Describe one agent's account without its secrets.
+
+    Args:
+        config: The service settings.
+        agent: The agent's name.
+        stored: The agent's settings.
+
+    Returns:
+        The login, model, effort and each secret's state; base_url and context for an agent with an endpoint.
+    """
+    document: dict[str, Any] = {"login": stored.login.value, "model": stored.model, "effort": stored.effort}
+    if agent in ENDPOINT_KEYS:
+        document.update(base_url=stored.base_url, context=stored.context)
+    document["secrets"] = {
+        name: {"set": state.stored, "hint": state.hint}
+        for name in SECRETS[agent]
+        for state in (secret_state(config.accounts, name),)
+    }
+    return document
 
 
 def account_settings(config: Settings) -> dict[str, Any]:
@@ -73,23 +98,11 @@ def account_settings(config: Settings) -> dict[str, Any]:
         config: The service settings.
 
     Returns:
-        autonomous and, per agent, the login, model, effort and whether each secret is set with its hint.
+        autonomous and, per agent, the document of agent_document.
     """
     try:
         settings = read_settings(config.accounts)
-        agents = {
-            agent: {
-                "login": settings.agents[agent].login.value,
-                "model": settings.agents[agent].model,
-                "effort": settings.agents[agent].effort,
-                "secrets": {
-                    name: {"set": state.stored, "hint": state.hint}
-                    for name in SECRETS[agent]
-                    for state in (secret_state(config.accounts, name),)
-                },
-            }
-            for agent in AGENTS
-        }
+        agents = {agent: agent_document(config, agent, settings.agents[agent]) for agent in AGENTS}
     except AccountsError as error:
         raise AdminError(500, sentence(error)) from error
     return {"autonomous": settings.autonomous, "agents": agents}

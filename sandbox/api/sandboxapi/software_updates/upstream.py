@@ -1,4 +1,4 @@
-"""The versions published upstream: Claude Code's release channels, Codex's GitHub releases, the image's tags."""
+"""The versions published upstream: Claude Code's channels, Codex's and OpenCode's releases, the image's tags."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import httpx
 
 CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases"
 CODEX_RELEASE = "https://api.github.com/repos/openai/codex/releases/latest"
+OPENCODE_RELEASES = "https://api.github.com/repos/sst/opencode/releases?per_page=100"
+OPENCODE_TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 IMAGE_TAGS = "https://hub.docker.com/v2/repositories/{repository}/tags?page_size=100&ordering=last_updated"
 VERSION = re.compile(r"\d+(?:\.\d+)+")
 MAX_AGE_S = 6 * 3600
@@ -27,6 +29,7 @@ class Upstream:
     codex: str | None = None
     image_tags: tuple[str, ...] = ()
     errors: tuple[str, ...] = field(default_factory=tuple)
+    opencode: tuple[str, ...] = ()
 
 
 def version_key(text: str | None) -> tuple[int, ...]:
@@ -51,6 +54,27 @@ def plain_version(text: str) -> str | None:
     """Keep a bare version such as 2.1.337, refusing any other answer."""
     text = text.strip()
     return text if re.fullmatch(r"\d+\.\d+\.\d+", text) else None
+
+
+def stable_versions(releases: object) -> tuple[str, ...]:
+    """Keep the versions of the releases tagged vMAJOR.MINOR.PATCH that are neither drafts nor prereleases.
+
+    Args:
+        releases: The parsed answer of GitHub's list of releases.
+
+    Returns:
+        The versions without their v, in the order of the answer.
+    """
+    if not isinstance(releases, list):
+        raise ValueError("the releases are not a list")
+    found: list[str] = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get("prerelease") or release.get("draft"):
+            continue
+        tag = OPENCODE_TAG.fullmatch(str(release.get("tag_name")))
+        if tag:
+            found.append(tag.group(1))
+    return tuple(found)
 
 
 def fetch(client: httpx.Client, image: str | None) -> Upstream:
@@ -80,6 +104,13 @@ def fetch(client: httpx.Client, image: str | None) -> Upstream:
         codex = tag.removeprefix("rust-v") if isinstance(tag, str) else None
     except (httpx.HTTPError, ValueError, AttributeError) as error:
         errors.append(f"Codex's GitHub releases did not answer: {reason(error)}.")
+    opencode: tuple[str, ...] = ()
+    try:
+        response = client.get(OPENCODE_RELEASES, headers={"Accept": "application/vnd.github+json"})
+        response.raise_for_status()
+        opencode = stable_versions(response.json())
+    except (httpx.HTTPError, ValueError) as error:
+        errors.append(f"OpenCode's GitHub releases did not answer: {reason(error)}.")
     tags: tuple[str, ...] = ()
     repository = image.split("@")[0].rsplit(":", 1)[0] if image and "/" in image else None
     if repository and repository.count("/") == 1:
@@ -94,7 +125,7 @@ def fetch(client: httpx.Client, image: str | None) -> Upstream:
             )
         except (httpx.HTTPError, ValueError, AttributeError, TypeError) as error:
             errors.append(f"The tags of {repository} on Docker Hub did not answer: {reason(error)}.")
-    return Upstream(found.get("stable"), found.get("latest"), codex, tags, tuple(errors))
+    return Upstream(found.get("stable"), found.get("latest"), codex, tags, tuple(errors), opencode)
 
 
 @dataclass

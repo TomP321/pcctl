@@ -5,14 +5,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Request
 
-from ...agent_accounts import AGENTS, MODEL
+from ...agent_accounts import MODEL
 from ...audit import record
 from ...context import Context, client_ip, context
 from ...errors import AdminError
 from ...launcher_control import call_launcher
 from ...models.user import User
 from ...security.sessions import require_admin
-from ...software_updates import cached, dismiss, read_dismissed, updates_document
+from ...software_updates import SUGGESTED_AGENTS, cached, dismiss, read_dismissed, updates_document
 
 
 def check(state: Context, *, refresh: bool) -> dict[str, Any]:
@@ -59,7 +59,7 @@ def router() -> APIRouter:
         user: Annotated[User, Depends(require_admin)],
     ) -> dict[str, Any]:
         """Stop suggesting a model to an agent."""
-        if agent not in AGENTS or not MODEL.fullmatch(model):
+        if agent not in SUGGESTED_AGENTS or not MODEL.fullmatch(model):
             raise AdminError(422, "Name claude or codex and a model.")
         state = context(request)
         dismiss(state.settings.accounts, agent, model)

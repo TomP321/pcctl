@@ -11,11 +11,15 @@ from types import MappingProxyType
 from typing import Any
 
 from .model import (
+    AGENT_LOGINS,
     AGENTS,
     API_KEYS,
+    CONTEXT_RANGE,
+    DEFAULT_CONTEXT,
     DEFAULT_MODELS,
     EFFORTS,
-    LOGINS,
+    ENDPOINT_KEYS,
+    HINTED_LENGTH,
     SECRETS,
     SETTINGS,
     SUBSCRIPTION_SECRETS,
@@ -65,16 +69,19 @@ def read_secret(folder: Path, name: str) -> str:
         raise AccountsError(f"{folder / name} cannot be read ({error})") from error
 
 
-def inferred_login(folder: Path, agent: str) -> Login:
-    """Choose the login of an agent whose settings do not name one, from the secrets stored.
+def inferred_login(folder: Path, agent: str, base_url: str = "") -> Login:
+    """Choose the login of an agent whose settings do not name one, from what is stored.
 
     Args:
         folder: The accounts folder.
         agent: The agent's name.
+        base_url: The stored endpoint of an agent that has one.
 
     Returns:
-        The login the stored secrets imply.
+        The login the stored secrets imply, or the stored endpoint.
     """
+    if agent in ENDPOINT_KEYS:
+        return Login.ENDPOINT if base_url else Login.NONE
     if read_secret(folder, SUBSCRIPTION_SECRETS[agent]):
         return Login.SUBSCRIPTION
     return Login.API_KEY if read_secret(folder, API_KEYS[agent]) else Login.NONE
@@ -96,11 +103,29 @@ def agent_settings(folder: Path, document: Mapping[str, Any], agent: str) -> Age
     login = entry.get("login")
     model = entry.get("model")
     effort = entry.get("effort")
+    base_url = entry.get("base_url")
+    endpoint = base_url if agent in ENDPOINT_KEYS and isinstance(base_url, str) else ""
     return AgentSettings(
-        login=Login(login) if login in LOGINS else inferred_login(folder, agent),
+        login=Login(login) if login in AGENT_LOGINS[agent] else inferred_login(folder, agent, endpoint),
         model=model if isinstance(model, str) and model else DEFAULT_MODELS[agent],
         effort=effort if effort in EFFORTS else "",
+        base_url=endpoint,
+        context=stored_context(entry.get("context")) if agent in ENDPOINT_KEYS else 0,
     )
+
+
+def stored_context(context: object) -> int:
+    """Read a stored context window.
+
+    Args:
+        context: The value of settings.json.
+
+    Returns:
+        The window in tokens, DEFAULT_CONTEXT when it is missing or out of CONTEXT_RANGE.
+    """
+    if isinstance(context, int) and not isinstance(context, bool) and CONTEXT_RANGE[0] <= context <= CONTEXT_RANGE[1]:
+        return context
+    return DEFAULT_CONTEXT
 
 
 def read_settings(folder: Path) -> AccountSettings:
@@ -110,7 +135,7 @@ def read_settings(folder: Path) -> AccountSettings:
         folder: The accounts folder.
 
     Returns:
-        The settings of both agents.
+        The settings of every agent.
     """
     document = read_document(folder)
     autonomous = document.get("autonomous")
@@ -128,12 +153,13 @@ def secret_state(folder: Path, name: str) -> SecretState:
         name: The secret's name.
 
     Returns:
-        Whether it is set, and its last four characters except for the Codex login.
+        Whether it is set, and its last four characters except for the Codex login and a secret too short to hint.
     """
     value = read_secret(folder, name)
     if not value:
         return SecretState(stored=False, hint=None)
-    return SecretState(stored=True, hint=None if name == "codex_auth_json" else "…" + value[-4:])
+    hidden = name == "codex_auth_json" or len(value) < HINTED_LENGTH
+    return SecretState(stored=True, hint=None if hidden else "…" + value[-4:])
 
 
 def write_atomic(folder: Path, name: str, contents: str) -> None:
@@ -190,12 +216,13 @@ def import_environment(folder: Path, values: Mapping[str, str]) -> None:
     document: dict[str, Any] = {
         "autonomous": (values.get("SANDBOX_AUTONOMOUS") or "").strip().lower() in ("1", "true", "yes", "on")
     }
-    for agent in AGENTS:
+    # the former accounts.env knew only the agents that log in with a subscription or an API key
+    for agent in API_KEYS:
         for name in SECRETS[agent]:
             write_secret(folder, name, (values.get(name.upper()) or "").strip())
         entry: dict[str, str] = {}
         login = (values.get(f"{agent.upper()}_LOGIN") or "").strip()
-        entry["login"] = login if login in LOGINS else inferred_login(folder, agent).value
+        entry["login"] = login if login in AGENT_LOGINS[agent] else inferred_login(folder, agent).value
         model = (values.get(f"SANDBOX_{agent.upper()}_MODEL") or "").strip()
         if model:
             entry["model"] = model

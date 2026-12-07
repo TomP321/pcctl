@@ -12,6 +12,7 @@ from sandboxapi.agent_accounts import (
     AccountsError,
     AgentChange,
     Login,
+    SecretState,
     change_from_document,
     import_environment,
     read_secret,
@@ -23,6 +24,8 @@ from sandboxapi.agent_accounts import (
 CLAUDE_KEY = "sk-ant-api03-" + "a" * 30
 CLAUDE_TOKEN = "sk-ant-oat01-" + "b" * 30
 OPENAI_KEY = "sk-proj-" + "c" * 30
+ENDPOINT = "http://endpoint.example/v1"
+ENDPOINT_KEY = "fixture-endpoint-key"
 
 
 def agent(name: str, **fields: object) -> AccountChange:
@@ -44,8 +47,9 @@ class AgentAccountsTest(unittest.TestCase):
         self.assertTrue(settings.autonomous)
         self.assertEqual(
             [(s.login, s.model, s.effort) for s in settings.agents.values()],
-            [(Login.NONE, "claude-opus-5-5", ""), (Login.NONE, "gpt-6.2-sol", "")],
+            [(Login.NONE, "claude-opus-5-5", ""), (Login.NONE, "gpt-6.2-sol", ""), (Login.NONE, "", "")],
         )
+        self.assertEqual([(s.base_url, s.context) for s in settings.agents.values()], [("", 0), ("", 0), ("", 131072)])
 
     def test_selection_rules(self) -> None:
         changed = update_accounts(
@@ -72,6 +76,64 @@ class AgentAccountsTest(unittest.TestCase):
         self.assertEqual(read_secret(self.folder, "openai_api_key"), "")
         stored = json.loads((self.folder / "settings.json").read_text())
         self.assertEqual(stored, {"claude": {"login": "none"}, "codex": {"login": "subscription"}})
+
+    def test_the_endpoint_of_opencode(self) -> None:
+        with self.assertRaisesRegex(AccountsError, "OpenCode: the endpoint login needs a base URL"):
+            update_accounts(self.folder, agent("opencode", login=Login.ENDPOINT, model="fixture-model"))
+        with self.assertRaisesRegex(AccountsError, "OpenCode: the endpoint login needs a model"):
+            update_accounts(self.folder, agent("opencode", login=Login.ENDPOINT, base_url=ENDPOINT))
+        self.assertFalse(self.folder.exists())
+        endpoint = agent(
+            "opencode",
+            login=Login.ENDPOINT,
+            model="fixture-model",
+            base_url=ENDPOINT,
+            context=65536,
+            secrets={"opencode_endpoint_key": ENDPOINT_KEY},
+        )
+        names = ("login", "model", "base_url", "context", "opencode_endpoint_key")
+        self.assertEqual(update_accounts(self.folder, endpoint), [f"opencode.{name}" for name in names])
+        stored = json.loads((self.folder / "settings.json").read_text())
+        expected = {"login": "endpoint", "model": "fixture-model", "base_url": ENDPOINT, "context": 65536}
+        self.assertEqual(stored, {"opencode": expected})
+        self.assertEqual(stat.S_IMODE((self.folder / "opencode_endpoint_key").stat().st_mode), 0o600)
+        self.assertEqual(update_accounts(self.folder, endpoint), [])
+        self.assertEqual(update_accounts(self.folder, agent("opencode", effort="high")), ["opencode.effort"])
+        self.assertEqual(read_secret(self.folder, "opencode_endpoint_key"), ENDPOINT_KEY)
+        self.assertEqual(secret_state(self.folder, "opencode_endpoint_key").hint, "…-key")
+        with self.assertRaisesRegex(AccountsError, "needs a base URL"):
+            update_accounts(self.folder, agent("opencode", base_url=""))
+        with self.assertRaisesRegex(AccountsError, "needs a model"):
+            update_accounts(self.folder, agent("opencode", model=""))
+        changed = update_accounts(self.folder, agent("opencode", login=Login.NONE))
+        self.assertEqual(changed, ["opencode.login", "opencode.opencode_endpoint_key"])
+        self.assertFalse((self.folder / "opencode_endpoint_key").exists())
+        settings = read_settings(self.folder).agents["opencode"]
+        self.assertEqual((settings.login, settings.base_url, settings.context), (Login.NONE, ENDPOINT, 65536))
+        with self.assertRaisesRegex(AccountsError, "OpenCode endpoint key is used only with another login"):
+            update_accounts(self.folder, agent("opencode", secrets={"opencode_endpoint_key": ENDPOINT_KEY}))
+        self.assertEqual(update_accounts(self.folder, agent("opencode", login=Login.ENDPOINT)), ["opencode.login"])
+        self.assertFalse(secret_state(self.folder, "opencode_endpoint_key").stored)
+        update_accounts(self.folder, agent("opencode", secrets={"opencode_endpoint_key": "short"}))
+        self.assertEqual(secret_state(self.folder, "opencode_endpoint_key"), SecretState(stored=True, hint=None))
+
+    def test_a_missing_login_of_opencode_follows_the_base_url(self) -> None:
+        self.folder.mkdir()
+        for entry, login, context in (
+            ({"base_url": ENDPOINT, "context": 8192}, Login.ENDPOINT, 8192),
+            ({"login": "api-key", "base_url": ENDPOINT, "context": True}, Login.ENDPOINT, 131072),
+            ({"model": "fixture-model", "context": 1000}, Login.NONE, 131072),
+            ({"login": "none", "base_url": ENDPOINT, "context": "8192"}, Login.NONE, 131072),
+            ({"login": "endpoint", "base_url": 7}, Login.ENDPOINT, 131072),
+        ):
+            with self.subTest(entry=entry):
+                (self.folder / "settings.json").write_text(json.dumps({"opencode": entry}))
+                settings = read_settings(self.folder).agents["opencode"]
+                self.assertEqual((settings.login, settings.context), (login, context))
+        self.assertEqual(read_settings(self.folder).agents["opencode"].base_url, "")
+        (self.folder / "settings.json").write_text(json.dumps({"claude": {"login": "endpoint", "base_url": ENDPOINT}}))
+        claude = read_settings(self.folder).agents["claude"]
+        self.assertEqual((claude.login, claude.base_url, claude.context), (Login.NONE, "", 0))
 
     def test_models_efforts_and_autonomous(self) -> None:
         changed = update_accounts(
@@ -124,6 +186,22 @@ class AgentAccountsTest(unittest.TestCase):
             agent("codex", effort="extreme"),
             agent("codex", model="gpt fixture; rm"),
             AccountChange(agents={"other": AgentChange()}),
+            agent("opencode", login=Login.SUBSCRIPTION),
+            agent("opencode", login=Login.API_KEY),
+            agent("claude", login=Login.ENDPOINT),
+            agent("codex", login=Login.ENDPOINT),
+            agent("claude", base_url=ENDPOINT),
+            agent("codex", context=8192),
+            agent("opencode", base_url="ftp://endpoint.example/v1"),
+            agent("opencode", base_url="http://endpoint.example/v1 extra"),
+            agent("opencode", base_url="http://endpoint.example/" + "v" * 300),
+            agent("opencode", context=1023),
+            agent("opencode", context=4000001),
+            agent("opencode", context=True),
+            agent("opencode", model="fixture model"),
+            agent("opencode", secrets={"openai_api_key": OPENAI_KEY}),
+            agent("opencode", login=Login.ENDPOINT, secrets={"opencode_endpoint_key": "two words"}),
+            agent("opencode", login=Login.ENDPOINT, secrets={"opencode_endpoint_key": "k" * 501}),
         )
         for change in refused:
             with self.subTest(change=change), self.assertRaises(AccountsError):
@@ -137,6 +215,14 @@ class AgentAccountsTest(unittest.TestCase):
             {"claude": {"model": 5}},
             {"claude": {"secrets": {"anthropic_api_key": 5}}},
             {"claude": {"colour": "red"}},
+            {"claude": {"login": "endpoint"}},
+            {"claude": {"base_url": ENDPOINT}},
+            {"codex": {"context": 8192}},
+            {"opencode": {"login": "subscription"}},
+            {"opencode": {"base_url": 5}},
+            {"opencode": {"context": "8192"}},
+            {"opencode": {"context": 8192.5}},
+            {"opencode": {"context": True}},
         ):
             with self.subTest(document=document), self.assertRaises(AccountsError):
                 change_from_document(document)
@@ -144,6 +230,8 @@ class AgentAccountsTest(unittest.TestCase):
             {"autonomous": True, "codex": {"login": "none", "secrets": {"openai_api_key": None}}}
         )
         self.assertEqual(change.agents["codex"].login, Login.NONE)
+        change = change_from_document({"opencode": {"login": "endpoint", "base_url": f" {ENDPOINT} ", "context": 8192}})
+        self.assertEqual(change.agents["opencode"], AgentChange(login=Login.ENDPOINT, base_url=ENDPOINT, context=8192))
         (self.folder).mkdir()
         (self.folder / "settings.json").write_text("{broken")
         with self.assertRaisesRegex(AccountsError, "cannot be read"):

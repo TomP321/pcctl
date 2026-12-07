@@ -5,15 +5,27 @@ from pathlib import Path
 
 from .common import Document
 
-DEFAULT_MODELS = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"}
+DEFAULT_MODELS = {"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol", "opencode": ""}
 EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
-SECRET_VARIABLES = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_AUTH_JSON")
+CONTEXT_RANGE = (1024, 4000000)
+DEFAULT_CONTEXT = 131072
+SECRET_VARIABLES = (
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "CODEX_AUTH_JSON",
+    "OPENCODE_ENDPOINT_KEY",
+)
 SETTING_VARIABLES = (
     "SANDBOX_AUTONOMOUS",
     "SANDBOX_CLAUDE_MODEL",
     "SANDBOX_CLAUDE_EFFORT",
     "SANDBOX_CODEX_MODEL",
     "SANDBOX_CODEX_EFFORT",
+    "SANDBOX_OPENCODE_MODEL",
+    "SANDBOX_OPENCODE_EFFORT",
+    "SANDBOX_OPENCODE_BASE_URL",
+    "SANDBOX_OPENCODE_CONTEXT",
 )
 ACCOUNT_VARIABLES = SECRET_VARIABLES + SETTING_VARIABLES
 
@@ -44,7 +56,7 @@ def settings_environment(document: Document) -> dict[str, str]:
         document: The stored settings.json.
 
     Returns:
-        SANDBOX_AUTONOMOUS and the model and effort of each agent.
+        SANDBOX_AUTONOMOUS, the model and effort of each agent and OpenCode's endpoint.
     """
     autonomous = document.get("autonomous")
     environment = {"SANDBOX_AUTONOMOUS": "0" if autonomous is False else "1"}
@@ -54,7 +66,25 @@ def settings_environment(document: Document) -> dict[str, str]:
         model, effort = stored.get("model"), stored.get("effort")
         environment[f"SANDBOX_{agent.upper()}_MODEL"] = model if isinstance(model, str) and model else default
         environment[f"SANDBOX_{agent.upper()}_EFFORT"] = effort if effort in EFFORTS else ""
-    return environment
+    return {**environment, **endpoint_environment(document.get("opencode"))}
+
+
+def endpoint_environment(entry: object) -> dict[str, str]:
+    """Turn OpenCode's stored endpoint into the variables sandbox-accounts reads.
+
+    Args:
+        entry: The opencode object of settings.json.
+
+    Returns:
+        SANDBOX_OPENCODE_BASE_URL, empty when the login is none, and SANDBOX_OPENCODE_CONTEXT with its default.
+    """
+    stored: Document = entry if isinstance(entry, dict) else {}
+    base_url, context = stored.get("base_url"), stored.get("context")
+    endpoint = base_url if isinstance(base_url, str) and stored.get("login") != "none" else ""
+    window = DEFAULT_CONTEXT
+    if isinstance(context, int) and not isinstance(context, bool) and CONTEXT_RANGE[0] <= context <= CONTEXT_RANGE[1]:
+        window = context
+    return {"SANDBOX_OPENCODE_BASE_URL": endpoint, "SANDBOX_OPENCODE_CONTEXT": str(window)}
 
 
 def secret_environment(folder: Path) -> dict[str, str]:

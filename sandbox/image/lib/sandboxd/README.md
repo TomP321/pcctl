@@ -37,8 +37,12 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 | `SANDBOX_CLAUDE_MODEL`, `SANDBOX_CODEX_MODEL` | `claude-opus-5-5`, `gpt-6.2-sol` | Agent model preferences. |
 | `SANDBOX_CLAUDE_EFFORT`, `SANDBOX_CODEX_EFFORT` | empty | Use model default effort if unset. |
 | `SANDBOX_AUTONOMOUS` | false | Existing unattended account setting; `/run/secrets/settings.json` wins over it and the two above. |
+| `SANDBOX_OPENCODE_MODEL`, `SANDBOX_OPENCODE_EFFORT` | empty | The model id OpenCode's endpoint serves, and its effort. |
+| `SANDBOX_OPENCODE_BASE_URL` | empty | OpenCode's OpenAI-compatible endpoint; empty when its login is none. |
+| `SANDBOX_OPENCODE_CONTEXT` | `131072` | The context window of OpenCode's model, in tokens. |
 | `SANDBOX_ENV_OUT` | unset | File to receive the attached session environment. |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_AUTH_JSON` | unset | Credentials, with /run/secrets taking precedence. |
+| `OPENCODE_ENDPOINT_KEY` | unset | The optional API key of OpenCode's endpoint, from the file `opencode_endpoint_key` of the accounts folder. |
 | `SANDBOX_EXEC_SOCKET` | `/run/sandbox/exec.sock` | Program-start datagram socket. |
 | `SANDBOX_USAGE` | `1` | Enable resource sampling. |
 | `SANDBOX_USAGE_INTERVAL_S` | `5` | Sample interval, at least one second. |
@@ -64,8 +68,9 @@ to their documented defaults with one log line per invalid setting.
 - The accounts folder (`DIR/accounts/`, written by the admin and `sandboxctl`) is mounted at `/run/secrets`.
   `sandbox-accounts` reads `settings.json` there first: `autonomous`, models and efforts replace the
   environment's; a damaged file is ignored. `account_store` is the image's own reader of that folder (the backend
-  has `sandboxapi.agent_accounts`); `tests/test_agent_accounts.py` checks that both read a fixture alike. The
-  status says "set in the admin settings" for a token or key found there.
+  has `sandboxapi.agent_accounts`); `tests/test_agent_accounts.py` checks that both read a fixture alike,
+  OpenCode's `base_url` (left empty when its login is none) and `context` (131072 when missing or outside 1024 to
+  4000000) included. The status says "set in the admin settings" for a token or key found there.
 - `~/.local/state/sandbox/exec.jsonl` contains program starts from the dynamically linked executable
   tracing library. Statically linked programs do not announce themselves; dynamic children do. The socket
   accepts program notices from any user. Malformed datagrams are skipped, command text is redacted and limited
