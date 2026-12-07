@@ -70,7 +70,7 @@ class JournalFollowTest(unittest.TestCase):
                 with path.open("a") as output:
                     output.write('{"t": 1, "op": "key"}\n')
 
-            with patch("pcctl.journal.reading.time.sleep", side_effect=lambda unused_poll: append()):
+            with patch("pcctl.journal.reading.time", Mock(sleep=Mock(side_effect=lambda unused_poll: append()))):
                 self.assertEqual(next(stream)["t"], 1)
 
             original_open = Path.open
@@ -88,7 +88,10 @@ class JournalFollowTest(unittest.TestCase):
 
             with (
                 patch.object(Path, "open", rotate),
-                patch("pcctl.journal.reading.time.sleep", side_effect=AssertionError("replacement was not opened")),
+                patch(
+                    "pcctl.journal.reading.time",
+                    Mock(sleep=Mock(side_effect=AssertionError("replacement was not opened"))),
+                ),
             ):
                 self.assertEqual(next(stream)["t"], 2)
                 self.assertEqual(next(stream)["t"], 3)
@@ -106,7 +109,7 @@ class JournalFollowTest(unittest.TestCase):
                 with path.open("a") as output:
                     output.write('{"t": 1, "op": "key"}\n')
 
-            with patch("pcctl.journal.reading.time.sleep", side_effect=append):
+            with patch("pcctl.journal.reading.time", Mock(sleep=Mock(side_effect=append))):
                 self.assertEqual(next(stream)["t"], 1)
             path.rename(path.with_suffix(".1"))
             path.write_text('{"t": 2, "op": "key"}\n')
@@ -122,7 +125,7 @@ class JournalFollowTest(unittest.TestCase):
                     path.write_text('{"t": 3, "op": "key"}\n')
                 return original(fd)
 
-            with patch("pcctl.journal.reading.os.fstat", side_effect=rotate):
+            with patch("pcctl.journal.reading.os", Mock(wraps=os, fstat=Mock(side_effect=rotate))):
                 self.assertEqual(next(stream)["t"], 2)
                 self.assertEqual(next(stream)["t"], 3)
 
