@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { admin } from "@/api/client"
-import type { AccountsChange, AgentAccountChange, AgentName } from "@/api/types"
+import type { Accounts as AccountsDocument, AccountsChange, AgentAccountChange, AgentName } from "@/api/types"
 import { Heading } from "@/app/heading"
 import { QueryState } from "@/components/states"
 import { agentTitles } from "./account-fields"
@@ -13,6 +13,11 @@ import { useUpdates } from "./update-check"
 
 function failureMessage(error: unknown) {
     return error instanceof Error ? error.message : String(error)
+}
+
+/** The agents the backend describes, in the order of their titles: an older backend knows fewer. */
+function agentsOf(accounts: AccountsDocument) {
+    return (Object.keys(agentTitles) as AgentName[]).filter((agent) => accounts.agents[agent] !== undefined)
 }
 
 function Autonomous({ on, busy, onChange }: { on: boolean; busy: boolean; onChange: (on: boolean) => void }) {
@@ -68,7 +73,7 @@ export function Accounts() {
         <>
             <Heading
                 title="Accounts"
-                description="How Claude Code and Codex log in, and with which model. Changes apply to new task and session containers."
+                description="How Claude Code, Codex and OpenCode log in, and with which model. Changes apply to new task and session containers."
             />
             <QueryState query={accounts}>
                 {(value) => (
@@ -85,7 +90,7 @@ export function Accounts() {
                             onChange={(on) => change.mutate({ autonomous: on })}
                         />
                         <div className="grid gap-4 lg:grid-cols-2">
-                            {(Object.keys(agentTitles) as AgentName[]).map((agent) => (
+                            {agentsOf(value).map((agent) => (
                                 <AgentCard
                                     key={`${agent}-${JSON.stringify(value.agents[agent])}`}
                                     agent={agent}

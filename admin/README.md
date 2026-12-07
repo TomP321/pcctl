@@ -10,8 +10,8 @@ recordings are tabs of its page, so the sidebar has no separate pages for them.
 
 ## Accounts
 
-Settings → **Accounts** chooses how Claude Code and Codex log in and with which model; a change applies to the
-task and session containers created after it. The page shows a card per agent with what the sandbox reports about its
+Settings → **Accounts** chooses how Claude Code, Codex and OpenCode log in and with which model; a change applies
+to the task and session containers created after it. The page shows a card per agent with what the sandbox reports about its
 login (logged in, expiring within 3 days, expired or not; how: browser subscription login, token, API key; the
 account, plan, expiry, last refresh, version with a link to Updates when a newer one is out; the plain lines under
 "What the sandbox printed"; Refresh asks again; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
@@ -25,11 +25,23 @@ dialog that polls every two seconds: the sign-in link (new tab), Codex's one-tim
 Claude the field "Paste the code shown after you approve". The dialog ends with success (and refreshes the status)
 or the last lines of the output; Cancel stops the login.
 
+OpenCode talks to an OpenAI-compatible endpoint, so its card differs: the login method is **OpenAI-compatible
+endpoint** or **None**, and there is no browser login. With the endpoint the card shows the Base URL, the optional
+API key (`set (…abcd)` with Replace and Clear like the other keys; no hint for a key shorter than 12 characters),
+the Model as free text with the models the endpoint serves as suggestions when the sandbox reported them, the
+Context window in tokens (emptying the field keeps the stored one) and the Effort; with None they are hidden and
+the backend clears the key. The backend refuses the endpoint without a base URL or a model, in one sentence. Its
+login card reads **Endpoint answers** or **Endpoint does not answer** (the sandbox asked the endpoint for its
+models), shows the Base URL and what the sandbox says about it, and **Not in this image** when the sandbox's
+report has no OpenCode, as from an image older than this admin. A backend that describes only two agents gets two
+cards.
+
 ## Updates
 
 Settings → **Updates** lists the suggestions of `GET /api/admin/updates`: a newer sandbox image or agent with the
 command that takes it (Copy), and the models an account offers above the one in use (**Use** saves it, **Dismiss**
-stops suggesting it); then the installed and published versions, and the sources that did not answer. **Check
+stops suggesting it); then the installed and published versions of the image, Claude Code, Codex and OpenCode
+(no model is suggested for OpenCode: its models are its endpoint's), and the sources that did not answer. **Check
 now** reads the sources again; otherwise the page and the sidebar ask at most every ten minutes.
 
 ## Docs
@@ -72,7 +84,8 @@ it resets and how old the reading is. Agents report their limits only while they
 hours old. When a window reset after the last reading, the card says Unknown: the account may also be
 used outside the sandbox, so what is left is not guessed. The share used in the selected
 period follows. The table below lists requests, input, output and cache tokens and estimated cost by session
-or model; filter it by text, harness and model (the totals above it follow the filters) and sort any column.
+or model; filter it by text, harness (`claude-code`, `codex`, `opencode`) and model (the totals above it follow
+the filters) and sort any column.
 
 The Conversation, Commands and Journal tabs of a session have a
 **Copy all** button that copies the whole text, regardless of the line filter.

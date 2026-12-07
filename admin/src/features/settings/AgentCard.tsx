@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { LogIn } from "lucide-react"
-import type { AgentAccount, AgentAccountChange, AgentName, LoginMethod, ModelChoice, StoredSecret } from "@/api/types"
+import type { AgentAccount, AgentAccountChange, AgentName, ModelChoice, StoredSecret } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -10,6 +10,7 @@ import {
     changeOf,
     draftOf,
     efforts,
+    loginMethods,
     loginTitles,
     secretFields,
     type SecretEdit,
@@ -94,7 +95,95 @@ function modelGroups(choices: ModelChoice[]): [string, ModelChoice[]][] {
     return groups.filter(([, items]) => items.length > 0)
 }
 
-/** One agent's login method, secrets, model and effort, saved together. */
+function ModelSelect({
+    id,
+    account,
+    model,
+    onChange,
+}: {
+    id: string
+    account: AgentAccount
+    model: string
+    onChange: (model: string) => void
+}) {
+    const selected = account.choices?.find((choice) => choice.model === model)
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>Model</Label>
+            <select
+                id={id}
+                className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+                value={model}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                {modelGroups(modelOptions(account, model)).map(([group, choices]) => (
+                    <optgroup key={group} label={group}>
+                        {choices.map((choice) => (
+                            <option key={choice.model} value={choice.model} title={choice.description ?? undefined}>
+                                {choice.label ? `${choice.label} (${choice.model})` : choice.model}
+                            </option>
+                        ))}
+                    </optgroup>
+                ))}
+            </select>
+            {selected?.description && <p className="text-xs text-muted-foreground">{selected.description}</p>}
+        </div>
+    )
+}
+
+/** A model typed freely, with the models the endpoint serves as suggestions when the sandbox reported them. */
+function ModelInput({
+    id,
+    choices,
+    model,
+    onChange,
+}: {
+    id: string
+    choices: ModelChoice[]
+    model: string
+    onChange: (model: string) => void
+}) {
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>Model</Label>
+            <Input
+                id={id}
+                list={`${id}-choices`}
+                autoComplete="off"
+                placeholder="The model id the endpoint serves"
+                value={model}
+                onChange={(event) => onChange(event.target.value)}
+            />
+            <datalist id={`${id}-choices`}>
+                {choices.map((choice) => (
+                    <option key={choice.model} value={choice.model} />
+                ))}
+            </datalist>
+        </div>
+    )
+}
+
+function EffortSelect({ id, effort, onChange }: { id: string; effort: string; onChange: (effort: string) => void }) {
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>Effort</Label>
+            <select
+                id={id}
+                className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+                value={effort}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                {efforts.map((value) => (
+                    <option key={value} value={value}>
+                        {value || "default"}
+                    </option>
+                ))}
+            </select>
+        </div>
+    )
+}
+
+/** One agent's login method, secrets, model and effort, and OpenCode's endpoint, saved together. */
 export function AgentCard({
     agent,
     account,
@@ -111,7 +200,7 @@ export function AgentCard({
     const [draft, setDraft] = useState(() => draftOf(account))
     const change = changeOf(agent, account, draft)
     const title = agentTitles[agent]
-    const selected = account.choices?.find((choice) => choice.model === draft.model)
+    const endpoint = draft.login === "endpoint"
     function editSecret(field: SecretField, edit: SecretEdit) {
         // without its key the API key method would be refused: clearing it selects None
         const login = edit.mode === "clear" && !field.optional && draft.login === "api-key" ? "none" : draft.login
@@ -126,7 +215,7 @@ export function AgentCard({
                 <fieldset className="grid gap-2">
                     <legend className="mb-2 text-sm font-medium">Login method</legend>
                     <div className="flex flex-wrap gap-4">
-                        {(Object.keys(loginTitles) as LoginMethod[]).map((method) => (
+                        {loginMethods(agent).map((method) => (
                             <label key={method} className="flex items-center gap-2 text-sm">
                                 <input
                                     type="radio"
@@ -140,6 +229,19 @@ export function AgentCard({
                         ))}
                     </div>
                 </fieldset>
+                {endpoint && (
+                    <div className="grid gap-2">
+                        <Label htmlFor={`${agent}-base-url`}>Base URL</Label>
+                        <Input
+                            id={`${agent}-base-url`}
+                            type="url"
+                            autoComplete="off"
+                            placeholder="http://host:port/v1"
+                            value={draft.baseUrl}
+                            onChange={(event) => setDraft({ ...draft, baseUrl: event.target.value })}
+                        />
+                    </div>
+                )}
                 {secretFields(agent, draft.login).map((field) => (
                     <SecretInput
                         key={field.name}
@@ -157,49 +259,48 @@ export function AgentCard({
                         </Button>
                     </div>
                 )}
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                        <Label htmlFor={`${agent}-model`}>Model</Label>
-                        <select
+                {endpoint && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <ModelInput
                             id={`${agent}-model`}
-                            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-                            value={draft.model}
-                            onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                        >
-                            {modelGroups(modelOptions(account, draft.model)).map(([group, choices]) => (
-                                <optgroup key={group} label={group}>
-                                    {choices.map((choice) => (
-                                        <option
-                                            key={choice.model}
-                                            value={choice.model}
-                                            title={choice.description ?? undefined}
-                                        >
-                                            {choice.label ? `${choice.label} (${choice.model})` : choice.model}
-                                        </option>
-                                    ))}
-                                </optgroup>
-                            ))}
-                        </select>
-                        {selected?.description && (
-                            <p className="text-xs text-muted-foreground">{selected.description}</p>
-                        )}
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor={`${agent}-effort`}>Effort</Label>
-                        <select
+                            choices={account.choices ?? []}
+                            model={draft.model}
+                            onChange={(model) => setDraft({ ...draft, model })}
+                        />
+                        <div className="grid gap-2">
+                            <Label htmlFor={`${agent}-context`}>Context window</Label>
+                            <Input
+                                id={`${agent}-context`}
+                                type="number"
+                                min={1024}
+                                max={4000000}
+                                step={1}
+                                value={draft.context}
+                                onChange={(event) => setDraft({ ...draft, context: event.target.value })}
+                            />
+                        </div>
+                        <EffortSelect
                             id={`${agent}-effort`}
-                            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-                            value={draft.effort}
-                            onChange={(event) => setDraft({ ...draft, effort: event.target.value })}
-                        >
-                            {efforts.map((effort) => (
-                                <option key={effort} value={effort}>
-                                    {effort || "default"}
-                                </option>
-                            ))}
-                        </select>
+                            effort={draft.effort}
+                            onChange={(effort) => setDraft({ ...draft, effort })}
+                        />
                     </div>
-                </div>
+                )}
+                {agent !== "opencode" && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <ModelSelect
+                            id={`${agent}-model`}
+                            account={account}
+                            model={draft.model}
+                            onChange={(model) => setDraft({ ...draft, model })}
+                        />
+                        <EffortSelect
+                            id={`${agent}-effort`}
+                            effort={draft.effort}
+                            onChange={(effort) => setDraft({ ...draft, effort })}
+                        />
+                    </div>
+                )}
             </CardContent>
             <CardFooter className="justify-end gap-2 border-t py-3">
                 <Button variant="ghost" disabled={saving} onClick={() => setDraft(draftOf(account))}>

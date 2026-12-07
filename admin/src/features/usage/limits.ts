@@ -10,7 +10,7 @@ export interface WindowNow {
     readAt: number
     periodUsed: number | null
 }
-const agents: Record<string, string> = { claude: "Claude Code", codex: "Codex" }
+const agents: Record<string, string> = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" }
 const windows: Record<string, string> = { five_hour: "5-hour window", seven_day: "Weekly" }
 /** Readings older than this may no longer match the account. */
 export const STALE_AFTER = 3600
