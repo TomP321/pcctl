@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { CircleAlert, CircleCheck, CircleX, Globe, KeyRound, RefreshCw, Ticket, FileKey } from "lucide-react"
+import { CircleAlert, CircleCheck, CircleX, Globe, KeyRound, Plug, RefreshCw, Ticket, FileKey } from "lucide-react"
 import type { Accounts, AgentName, AgentReport, ReportedMethod, SoftwareVersion } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,12 +17,14 @@ const methods: Record<ReportedMethod, { icon: typeof Globe; title: string }> = {
     token: { icon: Ticket, title: "Subscription token set in these settings" },
     "api-key": { icon: KeyRound, title: "API key" },
     "auth-json": { icon: FileKey, title: "Codex login (auth.json) set in these settings" },
+    endpoint: { icon: Plug, title: "OpenAI-compatible endpoint" },
     none: { icon: CircleX, title: "No login" },
 }
 
 const plans: Record<string, string> = { prolite: "Pro Lite", pro: "Pro", max: "Max", plus: "Plus", team: "Team" }
 
-function where(report: AgentReport) {
+function where(agent: AgentName, report: AgentReport) {
+    if (report.method === "none" && agent === "opencode") return "Set an OpenAI-compatible endpoint below."
     if (report.method === "none") return "Choose a login method below, or log in with the browser."
     if (report.source === "admin") return "Stored in these settings and given to every new container."
     if (report.method === "browser") return "Stored in the sandbox's home: every container uses and refreshes it."
@@ -30,6 +32,10 @@ function where(report: AgentReport) {
 }
 
 function health(report: AgentReport, now: number) {
+    if (report.method === "endpoint")
+        return report.logged_in
+            ? { icon: CircleCheck, text: "Endpoint answers", tone: "text-emerald-600 dark:text-emerald-400" }
+            : { icon: CircleX, text: "Endpoint does not answer", tone: "text-destructive" }
     if (!report.logged_in) return { icon: CircleX, text: "Not logged in", tone: "text-destructive" }
     const left = report.expires ? (Date.parse(report.expires) - now) / 86400000 : null
     if (left !== null && left < 0) return { icon: CircleX, text: "Login expired", tone: "text-destructive" }
@@ -70,6 +76,7 @@ export function AgentLogin({
     const state = health(report, now)
     const method = methods[report.method] ?? methods.none
     const plan = report.plan ? (plans[report.plan] ?? report.plan.replace(/^./, (first) => first.toUpperCase())) : null
+    const model = agent === "opencode" ? report.model || "not set" : (report.model ?? "its default")
     return (
         <article aria-label={`${agentTitles[agent]} login`} className="space-y-3 rounded-xl border bg-card p-4">
             <header className="flex flex-wrap items-center justify-between gap-2">
@@ -91,10 +98,11 @@ export function AgentLogin({
                 <method.icon className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <div>
                     <p className="font-medium">{method.title}</p>
-                    <p className="text-muted-foreground">{where(report)}</p>
+                    <p className="text-muted-foreground">{where(agent, report)}</p>
                 </div>
             </div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                {report.base_url && <Fact label="Base URL">{report.base_url}</Fact>}
                 {report.email && <Fact label="Account">{report.email}</Fact>}
                 {report.organization && <Fact label="Organization">{report.organization}</Fact>}
                 {plan && <Fact label="Plan">{plan}</Fact>}
@@ -118,9 +126,11 @@ export function AgentLogin({
                         <When value={report.stored} now={now} />
                     </Fact>
                 )}
-                {report.auth && report.method !== "none" && <Fact label="Agent says">{report.auth}</Fact>}
+                {report.auth && report.method !== "none" && (
+                    <Fact label={report.method === "endpoint" ? "Sandbox says" : "Agent says"}>{report.auth}</Fact>
+                )}
                 <Fact label="Model">
-                    {report.model ?? "its default"}
+                    {model}
                     {report.effort ? `, ${report.effort} effort` : ""}
                 </Fact>
             </dl>
@@ -128,7 +138,21 @@ export function AgentLogin({
     )
 }
 
-/** The sandbox's view of both logins, with the plain lines of older images as a fallback. */
+/** An agent the sandbox's report does not describe: its image is older than the agent. */
+function AbsentAgent({ agent }: { agent: AgentName }) {
+    return (
+        <article aria-label={`${agentTitles[agent]} login`} className="space-y-3 rounded-xl border bg-card p-4">
+            <h3 className="font-semibold">{agentTitles[agent]}</h3>
+            <p className="flex items-center gap-2 text-base font-medium text-muted-foreground">
+                <CircleAlert className="size-5" aria-hidden />
+                Not in this image
+            </p>
+            <p className="text-sm text-muted-foreground">The sandbox runs an image older than this admin.</p>
+        </article>
+    )
+}
+
+/** The sandbox's view of every agent's login, with the plain lines of older images as a fallback. */
 export function LoginStatus({
     accounts,
     software,
@@ -152,15 +176,20 @@ export function LoginStatus({
             </div>
             {report ? (
                 <div className="grid gap-4 lg:grid-cols-2">
-                    {(Object.keys(agentTitles) as AgentName[]).map((agent) => (
-                        <AgentLogin
-                            key={agent}
-                            agent={agent}
-                            report={report.agents[agent]}
-                            update={software?.find((item) => item.name === agentTitles[agent])}
-                            now={now}
-                        />
-                    ))}
+                    {(Object.keys(agentTitles) as AgentName[]).map((agent) => {
+                        const reported = report.agents[agent]
+                        return reported ? (
+                            <AgentLogin
+                                key={agent}
+                                agent={agent}
+                                report={reported}
+                                update={software?.find((item) => item.name === agentTitles[agent])}
+                                now={now}
+                            />
+                        ) : (
+                            <AbsentAgent key={agent} agent={agent} />
+                        )
+                    })}
                 </div>
             ) : accounts.status ? (
                 <ul className="space-y-1 rounded-xl border bg-card p-4 font-mono text-xs">

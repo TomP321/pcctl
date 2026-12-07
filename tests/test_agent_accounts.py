@@ -22,8 +22,13 @@ def backend_view(folder):
     settings = agent_accounts.read_settings(folder)
     environment = {"SANDBOX_AUTONOMOUS": "1" if settings.autonomous else "0"}
     for agent in agent_accounts.AGENTS:
-        environment[f"SANDBOX_{agent.upper()}_MODEL"] = settings.agents[agent].model
-        environment[f"SANDBOX_{agent.upper()}_EFFORT"] = settings.agents[agent].effort
+        stored = settings.agents[agent]
+        environment[f"SANDBOX_{agent.upper()}_MODEL"] = stored.model
+        environment[f"SANDBOX_{agent.upper()}_EFFORT"] = stored.effort
+        if agent in agent_accounts.ENDPOINT_KEYS:
+            used = stored.login is not agent_accounts.Login.NONE
+            environment[f"SANDBOX_{agent.upper()}_BASE_URL"] = stored.base_url if used else ""
+            environment[f"SANDBOX_{agent.upper()}_CONTEXT"] = str(stored.context)
         for name in agent_accounts.SECRETS[agent]:
             value = agent_accounts.read_secret(folder, name)
             if value:
@@ -37,6 +42,19 @@ class AgreementTest(unittest.TestCase):
         self.assertEqual(account_store.worker_environment(FIXTURE)["SANDBOX_CODEX_EFFORT"], "")
         self.assertEqual(account_store.worker_environment(FIXTURE)["SANDBOX_AUTONOMOUS"], "0")
         self.assertNotIn("OPENAI_API_KEY", account_store.worker_environment(FIXTURE))
+        opencode = {k: v for k, v in account_store.worker_environment(FIXTURE).items() if "OPENCODE" in k}
+        self.assertEqual(
+            opencode,
+            {
+                "SANDBOX_OPENCODE_MODEL": "fixture-model",
+                "SANDBOX_OPENCODE_EFFORT": "high",
+                "SANDBOX_OPENCODE_BASE_URL": "http://endpoint.example/v1",
+                "SANDBOX_OPENCODE_CONTEXT": "200000",
+                "OPENCODE_ENDPOINT_KEY": "fixture-endpoint-key",
+            },
+        )
+        self.assertEqual(account_store.DEFAULT_CONTEXT, agent_accounts.DEFAULT_CONTEXT)
+        self.assertEqual(set(account_store.worker_environment(FIXTURE)) - set(account_store.ACCOUNT_VARIABLES), set())
         self.assertEqual(account_store.DEFAULT_MODELS, dict(agent_accounts.DEFAULT_MODELS))
         self.assertEqual(account_store.EFFORTS, agent_accounts.EFFORTS)
         self.assertEqual(
@@ -47,6 +65,20 @@ class AgreementTest(unittest.TestCase):
             {},
             {"autonomous": "yes", "claude": "subscription", "codex": {"model": "", "effort": ["high"]}},
             {"autonomous": True, "claude": {"model": 7, "effort": "max"}, "codex": {"model": "gpt-fixture"}},
+            {"opencode": {"login": "none", "base_url": "http://endpoint.example/v1", "context": 1024}},
+            {"opencode": {"base_url": "http://endpoint.example/v1", "model": "fixture-model", "context": 4000001}},
+            {"opencode": {"login": "subscription", "base_url": "http://endpoint.example/v1", "context": True}},
+            {"opencode": {"login": "endpoint", "base_url": 7, "context": "8192", "effort": "max"}},
+            {"opencode": {"login": ["none"], "base_url": "http://endpoint.example/v1", "context": 1023}},
+            {"opencode": "endpoint"},
+        )
+        defaults = account_store.settings_environment({})
+        names = ("SANDBOX_OPENCODE_MODEL", "SANDBOX_OPENCODE_BASE_URL", "SANDBOX_OPENCODE_CONTEXT")
+        self.assertEqual([defaults[name] for name in names], ["", "", "131072"])
+        login_none, login_missing = variants[3], variants[4]
+        self.assertEqual(account_store.settings_environment(login_none)["SANDBOX_OPENCODE_BASE_URL"], "")
+        self.assertEqual(
+            account_store.settings_environment(login_missing)["SANDBOX_OPENCODE_BASE_URL"], "http://endpoint.example/v1"
         )
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "accounts"

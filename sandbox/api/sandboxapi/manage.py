@@ -43,12 +43,14 @@ def parser() -> argparse.ArgumentParser:
     keys.add_argument("--value", help="the key's value instead of a generated one")
     keys.add_argument("--rotate", action="store_true", help="give an existing key a new value")
     keys.add_argument("--show", action="store_true", help="list the full values")
-    accounts = groups.add_parser("accounts", help="show or set how Claude Code and Codex log in")
+    accounts = groups.add_parser("accounts", help="show or set how Claude Code, Codex and OpenCode log in")
     accounts.add_argument("action", choices=["show", "set"])
     accounts.add_argument("--agent", choices=AGENTS)
     accounts.add_argument("--login", choices=LOGINS)
     accounts.add_argument("--model", help="the model; empty for the default")
     accounts.add_argument("--effort", choices=[effort or "default" for effort in EFFORTS])
+    accounts.add_argument("--base-url", help="the OpenAI-compatible endpoint of OpenCode; empty removes it")
+    accounts.add_argument("--context", type=int, help="the context window of OpenCode's model, in tokens")
     accounts.add_argument("--autonomous", choices=["on", "off"])
     accounts.add_argument(
         "--secret",
@@ -149,7 +151,10 @@ def print_accounts(config: Settings) -> None:
     document = account_settings(config)
     print(f"autonomous: {'on' if document['autonomous'] else 'off'}")
     for agent, entry in document["agents"].items():
-        print(f"{agent}: {entry['login']}, model {entry['model']}, effort {entry['effort'] or 'default'}")
+        line = f"{agent}: {entry['login']}, model {entry['model'] or 'not set'}, effort {entry['effort'] or 'default'}"
+        if "base_url" in entry:
+            line += f", base URL {entry['base_url'] or 'not set'}, context {entry['context']}"
+        print(line)
         for name, secret in entry["secrets"].items():
             print(
                 f"  {name}: " + (f"set ({secret['hint']})" if secret["hint"] else "set" if secret["set"] else "not set")
@@ -178,11 +183,20 @@ def accounts_command(config: Settings, session: Session, args: argparse.Namespac
     agent_fields = (args.login, args.model, args.effort, secrets or None)
     if args.agent is None and any(value is not None for value in agent_fields):
         raise AdminError(422, "--login, --model, --effort and --secret need --agent")
+    if args.agent is None and (args.base_url is not None or args.context is not None):
+        raise AdminError(422, "--base-url and --context need --agent")
     agents = {}
     if args.agent is not None:
         effort = None if args.effort is None else "" if args.effort == "default" else args.effort
         login = Login(args.login) if args.login else None
-        agents[args.agent] = AgentChange(login=login, model=args.model, effort=effort, secrets=secrets)
+        agents[args.agent] = AgentChange(
+            login=login,
+            model=args.model,
+            effort=effort,
+            secrets=secrets,
+            base_url=None if args.base_url is None else args.base_url.strip(),
+            context=args.context,
+        )
     autonomous = None if args.autonomous is None else args.autonomous == "on"
     changed = change_accounts(config, session, AccountChange(autonomous=autonomous, agents=agents), ACTOR, "")
     print("Changed: " + (", ".join(changed) if changed else "nothing"))

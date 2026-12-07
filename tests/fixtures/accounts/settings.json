@@ -1,5 +1,7 @@
 {
   "autonomous": false,
   "claude": {"login": "api-key", "model": "claude-fixture", "effort": "xhigh"},
-  "codex": {"login": "subscription", "effort": "not-an-effort"}
+  "codex": {"login": "subscription", "effort": "not-an-effort"},
+  "opencode": {"login": "endpoint", "model": "fixture-model", "effort": "high",
+               "base_url": "http://endpoint.example/v1", "context": 200000}
 }

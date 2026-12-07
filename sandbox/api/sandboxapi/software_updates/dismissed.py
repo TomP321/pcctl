@@ -31,7 +31,7 @@ def dismiss(folder: Path, agent: str, model: str) -> dict[str, list[str]]:
 
     Args:
         folder: The accounts folder.
-        agent: claude or codex.
+        agent: An agent that gets model suggestions.
         model: The model no longer to suggest.
 
     Returns:

@@ -316,8 +316,10 @@ class LauncherTest(LauncherFixture):
         folder = os.path.join(self.tmp, "accounts")
         os.makedirs(folder)
         settings = {"autonomous": False, "claude": {"login": "api-key", "model": "claude-fixture", "effort": "high"}}
+        settings["opencode"] = {"login": "endpoint", "model": "fixture-model", "base_url": "http://endpoint.example/v1"}
         open(os.path.join(folder, "settings.json"), "w").write(json.dumps(settings))
         open(os.path.join(folder, "anthropic_api_key"), "w").write("sk-ant-fixture-one\n")
+        open(os.path.join(folder, "opencode_endpoint_key"), "w").write("fixture-endpoint-key\n")
         open(os.path.join(folder, "openai_api_key"), "w").write("")
         self.m.config = replace(self.m.config, accounts=folder)
         first, second = "t-20261201-002731-a001", "t-20261201-002731-a002"
@@ -331,6 +333,11 @@ class LauncherTest(LauncherFixture):
             "SANDBOX_CLAUDE_EFFORT=high",
             "SANDBOX_CODEX_MODEL=gpt-6.2-sol",
             "SANDBOX_CODEX_EFFORT=",
+            "SANDBOX_OPENCODE_MODEL=fixture-model",
+            "SANDBOX_OPENCODE_EFFORT=",
+            "SANDBOX_OPENCODE_BASE_URL=http://endpoint.example/v1",
+            "SANDBOX_OPENCODE_CONTEXT=131072",
+            "OPENCODE_ENDPOINT_KEY=fixture-endpoint-key",
             "TZ=Europe/Rome",
         ):
             self.assertIn(entry, env)

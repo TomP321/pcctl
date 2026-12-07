@@ -43,6 +43,15 @@ function report(): AccountReport {
                 model: "claude-opus-5-5",
             }),
             codex: agent({ version: "0.174.0", auth: "Not logged in" }),
+            opencode: agent({
+                version: "2.4.1",
+                method: "endpoint",
+                source: "admin",
+                logged_in: true,
+                auth: "the endpoint answers: 2 models",
+                model: "fixture-model",
+                base_url: "http://endpoint.example/v1",
+            }),
         },
         autonomous: true,
         lines: ["Claude Code: login stored in the home"],
@@ -50,13 +59,14 @@ function report(): AccountReport {
     }
 }
 
-function accounts(): AccountsDocument {
+function accounts(reported = report()): AccountsDocument {
     const stored = { login: "subscription" as const, model: "", effort: "", secrets: {} }
+    const endpoint = { ...stored, login: "endpoint" as const, base_url: "http://endpoint.example/v1", context: 131072 }
     return {
         autonomous: true,
-        agents: { claude: stored, codex: stored },
+        agents: { claude: stored, codex: stored, opencode: endpoint },
         status: ["Claude Code: login stored in the home"],
-        report: report(),
+        report: reported,
         status_error: null,
     }
 }
@@ -68,6 +78,7 @@ function updates(): UpdatesDocument {
             { name: "Sandbox image", installed: "owner/agent-sandbox:1.8.0-cpu", available: "1.9.0-cpu", update: true },
             { name: "Claude Code", installed: "2.1.300", available: "2.1.310", update: true },
             { name: "Codex", installed: "0.174.0", available: "0.174.0", update: false },
+            { name: "OpenCode", installed: "2.4.1", available: "2.4.5", update: true },
         ],
         suggestions: [
             {
@@ -91,22 +102,22 @@ function updates(): UpdatesDocument {
     }
 }
 
-function view(page: "accounts" | "updates") {
+function view(page: "accounts" | "updates", document = accounts()) {
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
         const path = String(input)
-        if (path === "/api/admin/accounts") return Response.json(accounts())
+        if (path === "/api/admin/accounts") return Response.json(document)
         if (path.startsWith("/api/admin/updates/dismiss")) return Response.json({ ...updates(), suggestions: [] })
         if (path.startsWith("/api/admin/updates")) return Response.json(updates())
         return new Response("{}", { status: 404 })
     })
     vi.stubGlobal("fetch", fetch)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    const rendered = render(
         <QueryClientProvider client={client}>
             <MemoryRouter>{page === "accounts" ? <Accounts /> : <Updates />}</MemoryRouter>
         </QueryClientProvider>,
     )
-    return fetch
+    return { fetch, unmount: rendered.unmount }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -129,15 +140,65 @@ describe("Logins in the sandbox", () => {
         expect(within(codex).getByText("No login")).toBeVisible()
         expect(within(codex).queryByRole("link")).toBeNull()
     })
+
+    it("shows the endpoint of OpenCode, whether it answers, and its newer version", async () => {
+        view("accounts")
+        const opencode = await screen.findByRole("article", { name: "OpenCode login" })
+        expect(within(opencode).getByText("Endpoint answers")).toBeVisible()
+        expect(within(opencode).getByText("OpenAI-compatible endpoint")).toBeVisible()
+        expect(within(opencode).getByText("Stored in these settings and given to every new container.")).toBeVisible()
+        expect(within(opencode).getByText("Base URL")).toBeVisible()
+        expect(within(opencode).getByText("http://endpoint.example/v1")).toBeVisible()
+        expect(within(opencode).getByText("the endpoint answers: 2 models")).toBeVisible()
+        expect(within(opencode).getByText("fixture-model")).toBeVisible()
+        expect(within(opencode).getByText("v2.4.1")).toBeVisible()
+        expect(await within(opencode).findByRole("link", { name: "2.4.5 available" })).toBeVisible()
+    })
+
+    it("says when the endpoint does not answer, and when none is set", async () => {
+        const silent = report()
+        silent.agents.opencode = agent({
+            method: "endpoint",
+            source: "admin",
+            auth: "the endpoint does not answer (timed out)",
+            model: "fixture-model",
+            base_url: "http://endpoint.example/v1",
+        })
+        const { unmount } = view("accounts", accounts(silent))
+        const opencode = await screen.findByRole("article", { name: "OpenCode login" })
+        expect(within(opencode).getByText("Endpoint does not answer")).toBeVisible()
+        expect(within(opencode).getByText("the endpoint does not answer (timed out)")).toBeVisible()
+        unmount()
+        const unset = report()
+        unset.agents.opencode = agent({ version: "2.4.1", model: "" })
+        view("accounts", accounts(unset))
+        const none = await screen.findByRole("article", { name: "OpenCode login" })
+        expect(within(none).getByText("Not logged in")).toBeVisible()
+        expect(within(none).getByText("Set an OpenAI-compatible endpoint below.")).toBeVisible()
+        expect(within(none).getByText("not set")).toBeVisible()
+    })
+
+    it("shows OpenCode as not in the image when an older image reports two agents", async () => {
+        const older = report()
+        delete older.agents.opencode
+        view("accounts", accounts(older))
+        const opencode = await screen.findByRole("article", { name: "OpenCode login" })
+        expect(within(opencode).getByText("Not in this image")).toBeVisible()
+        expect(within(opencode).queryByText("Not logged in")).toBeNull()
+        expect(within(screen.getByRole("article", { name: "Codex login" })).getByText("Not logged in")).toBeVisible()
+    })
 })
 
 describe("Updates", () => {
     it("lists the versions and suggests the image, with its command, and the models", async () => {
-        const fetch = view("updates")
+        const { fetch } = view("updates")
         expect(await screen.findByText("Sandbox image 1.9.0-cpu is published")).toBeVisible()
         expect(screen.getByText(/docker compose pull/)).toBeVisible()
-        expect(screen.getAllByText("Update available")).toHaveLength(2)
+        expect(screen.getAllByText("Update available")).toHaveLength(3)
         expect(screen.getByText("Up to date")).toBeVisible()
+        const opencode = screen.getByRole("row", { name: /OpenCode/ })
+        expect(within(opencode).getByText("2.4.1")).toBeVisible()
+        expect(within(opencode).getByText("2.4.5")).toBeVisible()
         expect(screen.getByText(/Docker Hub did not answer/)).toBeVisible()
         fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
         await waitFor(() => expect(screen.getByText("Everything is up to date.")).toBeVisible())
@@ -150,7 +211,7 @@ describe("Updates", () => {
     })
 
     it("uses a suggested model", async () => {
-        const fetch = view("updates")
+        const { fetch } = view("updates")
         fireEvent.click(await screen.findByRole("button", { name: "Use gpt-top for Codex" }))
         await waitFor(() =>
             expect(

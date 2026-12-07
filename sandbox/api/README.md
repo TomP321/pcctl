@@ -24,16 +24,19 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `monitor_proxy.py`: cookie authentication, CSRF and streamed monitor requests.
 - `pricing.py`: standard-library price source selection, merge, report and atomic publication.
 - `price_updates.py`: shared administrative price refresh and audit records.
-- [`agent_accounts/`](sandboxapi/agent_accounts/README.md): the accounts folder of Claude Code and Codex, standard library only, shared with sandboxctl.
+- [`agent_accounts/`](sandboxapi/agent_accounts/README.md): the accounts folder of Claude Code, Codex and OpenCode, standard library only, shared with sandboxctl.
 - `account_updates.py`: the accounts as the admin shows them, and a change with its audit row.
 - `launcher_control.py`: calls to the launcher's account routes with the control token.
 - `software_updates/`: `upstream.py` reads what is published (Claude Code's `stable` and `latest` channels, Codex's
-  latest GitHub release, the Docker Hub tags of the running image's repository) and caches it in the context for
+  latest GitHub release, the releases of `sst/opencode` tagged `vMAJOR.MINOR.PATCH` that are neither drafts nor
+  prereleases, the Docker Hub tags of the running image's repository) and caches it in the context for
   6 hours, 10 minutes after a source failed, since GitHub limits unauthenticated clients; `advice.py` compares it
   with the sandbox's report and turns each newer version into a suggestion with its command, the image first
-  (the newest tag of the same variant, `1.9.0-cpu` for `1.8.0-cpu`); model suggestions are the extra models
-  Claude Code's account offers and the Codex models ranked above the one in use; `dismissed.py` keeps the
-  dismissed ones in `dismissed-models.json` of the accounts folder.
+  (the newest tag of the same variant, `1.9.0-cpu` for `1.8.0-cpu`); OpenCode is compared with the newest
+  release of its installed major version, since two major versions are published side by side; model suggestions
+  are the extra models Claude Code's account offers and the Codex models ranked above the one in use, none for
+  OpenCode, whose models are whatever its endpoint serves; `dismissed.py` keeps the dismissed ones in
+  `dismissed-models.json` of the accounts folder.
 - `manage.py`: the owner's commands for users, keys, accounts and prices (below), on the same functions as the admin.
 - `bootstrap.py`: the `init` service's role and `sandboxctl init`'s: create what a deployment's `data/` lacks (secrets, tokens, the first API key and its three key files, `restrictions.conf`, the price table, the default accounts), never overwriting, and give it to `SANDBOX_UID:SANDBOX_GID` when run as root. Standard library and Python 3.9 syntax, like `agent_accounts/`, because the zipapp imports it.
 - `key_files.py`: the first API key and the three files of the keys (`secrets/api_keys` in clear, `nginx/keys/api_keys.map`, the gateway's digests), shared by the bootstrap and `sandboxctl key`; standard library.
@@ -91,19 +94,26 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
 - `GET /api/admin/accounts`: `autonomous`, per agent `login`, `model`, `effort`, `choices` (the models to choose:
   `{model, label, description, offered}`, those the account offers per the sandbox's report with the ones
   `agent_accounts.KNOWN_MODELS` lists, Codex's in its catalog order) and `secrets` (`{set, hint}`, the
-  hint `…` and the last four characters, null for `codex_auth_json`), `status` (the lines of
+  hint `…` and the last four characters, null for `codex_auth_json` and for a secret shorter than 12
+  characters), `status` (the lines of
   `sandbox-accounts status` in the sandbox) and `report` (its JSON report, null from an older image), or
-  `status_error`. Secret values are never returned.
+  `status_error`. Secret values are never returned. The agents are `claude`, `codex` and `opencode`; `opencode`
+  alone also has `base_url` and `context`, its `login` is `endpoint` or `none`, and its `choices` are only the
+  models its endpoint serves per the report (none when the report has no `agents.opencode`, as from an older
+  image).
 - `PUT /api/admin/accounts`: any of `autonomous` and, per agent, `login`, `model`, `effort` and `secrets`
-  (a string sets, `""` clears, null or absent keeps); 422 with one sentence when refused; answers the GET document.
+  (a string sets, `""` clears, null or absent keeps), and for `opencode` `base_url` (`""` removes it) and
+  `context` (a whole number); 422 with one sentence when refused; answers the GET document.
 - `POST /api/admin/accounts/{agent}/login` (`{id}`), `GET|DELETE /api/admin/accounts/logins/{id}`,
   `POST /api/admin/accounts/logins/{id}/input` (`{text}`, one line): forwarded to the launcher with a 10-second
   timeout; 502 with one sentence when the launcher cannot be reached or refuses the token; its 400, 404 and 409
-  become 422, 404 and 409.
+  become 422, 404 and 409. Only `claude` and `codex` log in with the browser: `opencode` is refused with 422
+  before the launcher is called.
 - `GET /api/admin/updates?refresh=`: `checked`, `software` (`name`, `installed`, `available`, `update`),
   `suggestions` (`kind` image, agent or model, `title`, `detail`, `agent`, `model`, `command`) and `errors` (one
   sentence per source that did not answer); `refresh=true` reads the sources again.
-- `POST /api/admin/updates/dismiss` (`{agent, model}`): stop suggesting that model; answers as the GET.
+- `POST /api/admin/updates/dismiss` (`{agent, model}`): stop suggesting that model to `claude` or `codex`;
+  answers as the GET.
 - `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
 - `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
   `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.
@@ -136,9 +146,11 @@ manage key add NAME --rotate                  a new value for an existing key
 manage key list [--show]
 manage key enable|disable|revoke NAME
 manage accounts show                          the accounts, without secret values
-manage accounts set [--agent claude|codex] [--login subscription|api-key|none] [--model M]
+manage accounts set [--agent claude|codex|opencode] [--login subscription|api-key|endpoint|none] [--model M]
     [--effort default|low|medium|high|xhigh|max] [--autonomous on|off] [--secret NAME=- | NAME=]
-                                              a secret from standard input (one per call); NAME= clears it
+    [--base-url URL] [--context TOKENS]
+                                              a secret from standard input (one per call); NAME= clears it;
+                                              --base-url and --context are OpenCode's endpoint and context window
 manage prices [--dry-run] [--source URL_OR_FILE]  refresh estimated prices
 manage password                               the password of the user admin, from standard input
 ```
@@ -153,7 +165,7 @@ default using the same standard-library module.
 
 Accounts are written through `agent_accounts` (atomic replacement, files 0600), the same module `sandboxctl`
 uses. Each change records `accounts.updated` whose target lists the fields that changed (`claude.login,
-claude.anthropic_api_key`), never values; `accounts.login_started` records the agent, and
+claude.anthropic_api_key`, `opencode.base_url`), never values; `accounts.login_started` records the agent, and
 `accounts.login_finished` the agent and its final state, once, the first time the API sees it (the identifiers
 already recorded are kept in memory). The control token is not the gateway's: the launcher accepts it only on
 its account routes, so neither token opens the other's routes. A change reaches containers created after it.

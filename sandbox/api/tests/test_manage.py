@@ -166,3 +166,45 @@ class ManageTest(unittest.TestCase):
             events = session.exec(select(Audit).where(Audit.action == "accounts.updated")).all()
             self.assertEqual([event.target for event in events][-1], "claude.login, claude.anthropic_api_key")
             self.assertTrue(all(key not in event.target for event in events))
+
+    def test_accounts_of_opencode(self) -> None:
+        """Set the endpoint, its key from standard input, and refuse what does not belong to the agent."""
+        endpoint = ("--base-url", "http://endpoint.example/v1", "--model", "fixture-model", "--context", "65536")
+        status, output, errors = self.run_command(
+            "accounts",
+            "set",
+            "--agent",
+            "opencode",
+            "--login",
+            "endpoint",
+            *endpoint,
+            "--secret",
+            "opencode_endpoint_key=-",
+            stdin="fixture-endpoint-key\n",
+        )
+        changed = "opencode.login, opencode.model, opencode.base_url, opencode.context, opencode.opencode_endpoint_key"
+        self.assertEqual((status, output, errors), (0, f"Changed: {changed}\n", ""))
+        status, output, unused_errors = self.run_command("accounts", "show")
+        self.assertNotIn("fixture-endpoint-key", output)
+        stored = "model fixture-model, effort default, base URL http://endpoint.example/v1, context 65536"
+        self.assertIn(f"opencode: endpoint, {stored}\n", output)
+        self.assertIn("  opencode_endpoint_key: set (…-key)", output)
+        self.assertIn("codex: none, model gpt-6.2-sol, effort default\n", output)
+        status, output, unused_errors = self.run_command("accounts", "set", "--agent", "opencode", "--login", "none")
+        self.assertEqual(output, "Changed: opencode.login, opencode.opencode_endpoint_key\n")
+        self.assertIn(f"opencode: none, {stored}\n", self.run_command("accounts", "show")[1])
+        for arguments, message in (
+            (("--base-url", "http://endpoint.example/v1"), "sandboxapi: --base-url and --context need --agent"),
+            (("--context", "8192"), "sandboxapi: --base-url and --context need --agent"),
+            (("--agent", "opencode", "--login", "api-key"), "sandboxapi: OpenCode: the login must be one of endpoint"),
+            (("--agent", "claude", "--login", "endpoint"), "sandboxapi: Claude Code: the login must be one of"),
+            (("--agent", "codex", "--context", "8192"), "sandboxapi: Codex has no base URL and no context window."),
+            (
+                ("--agent", "opencode", "--login", "endpoint", "--base-url", ""),
+                "sandboxapi: OpenCode: the endpoint login needs a base URL.",
+            ),
+        ):
+            with self.subTest(arguments=arguments):
+                status, unused_output, errors = self.run_command("accounts", "set", *arguments)
+                self.assertTrue(errors.startswith(message), errors)
+                self.assertEqual(status, 1)

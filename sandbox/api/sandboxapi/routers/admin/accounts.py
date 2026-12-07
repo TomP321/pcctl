@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, Depends, Request
 
 from ...account_updates import account_settings, change_accounts, model_choices, sentence
-from ...agent_accounts import AGENTS, AccountsError, change_from_document
+from ...agent_accounts import SUBSCRIPTION_SECRETS, TITLES, AccountsError, change_from_document
 from ...audit import record
 from ...context import Context, client_ip, context
 from ...errors import AdminError
@@ -101,7 +101,7 @@ def router() -> APIRouter:
     def edit_accounts(
         request: Request, body: Annotated[dict[str, Any], Body()], user: Annotated[User, Depends(require_admin)]
     ) -> dict[str, Any]:
-        """Change the login methods, models, efforts, secrets or the unattended mode."""
+        """Change the login methods, models, efforts, endpoint, secrets or the unattended mode."""
         state = context(request)
         try:
             change = change_from_document(body)
@@ -114,7 +114,9 @@ def router() -> APIRouter:
     @routes.post("/{agent}/login")
     def start_login(request: Request, agent: str, user: Annotated[User, Depends(require_admin)]) -> dict[str, Any]:
         """Start a subscription login in the sandbox container."""
-        if agent not in AGENTS:
+        if agent not in SUBSCRIPTION_SECRETS and agent in TITLES:
+            raise AdminError(422, f"{TITLES[agent]} has no browser login: it uses the endpoint set in its account.")
+        if agent not in SUBSCRIPTION_SECRETS:
             raise AdminError(422, "The agent must be claude or codex.")
         state = context(request)
         started = call_launcher(state, "POST", "/accounts/login", {"agent": agent})

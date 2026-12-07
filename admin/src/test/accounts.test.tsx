@@ -28,6 +28,18 @@ function accounts(): AccountsDocument {
                     { model: "gpt-fixture", label: null, description: "Most capable", offered: false },
                 ],
             },
+            opencode: {
+                login: "endpoint",
+                model: "fixture-model",
+                effort: "",
+                base_url: "http://endpoint.example/v1",
+                context: 131072,
+                secrets: { opencode_endpoint_key: { set: true, hint: "…-key" } },
+                choices: [
+                    { model: "fixture-model", label: null, description: null, offered: true },
+                    { model: "fixture-other", label: null, description: null, offered: true },
+                ],
+            },
         },
         status: ["Claude Code: API key set in the admin settings", "Codex: Logged in using ChatGPT"],
         status_error: null,
@@ -112,6 +124,99 @@ describe("Accounts", () => {
         fireEvent.click(screen.getByRole("switch", { name: "Agents act without asking for permission" }))
         await waitFor(() => expect(sent(fetch, "PUT")).toHaveLength(3))
         expect(sent(fetch, "PUT")[2]!.body).toEqual({ autonomous: false })
+    })
+
+    it("sets the endpoint of OpenCode and sends only what changed", async () => {
+        const fetch = view()
+        await screen.findByText("Codex: Logged in using ChatGPT")
+        const opencode = card("OpenCode")
+        const methods = within(opencode).getAllByRole("radio")
+        expect(methods.map((method) => method.getAttribute("value"))).toEqual(["endpoint", "none"])
+        expect(within(opencode).getByRole("radio", { name: "OpenAI-compatible endpoint" })).toBeChecked()
+        expect(within(opencode).queryByRole("button", { name: "Log in with the browser" })).toBeNull()
+        expect(within(opencode).getByLabelText("Base URL")).toHaveValue("http://endpoint.example/v1")
+        expect(within(opencode).getByText("set (…-key)")).toBeVisible()
+        const model = within(opencode).getByLabelText("Model")
+        expect(model.tagName).toBe("INPUT")
+        expect(model).toHaveValue("fixture-model")
+        const suggested = Array.from(opencode.querySelectorAll("datalist option"))
+        expect(suggested.map((option) => option.getAttribute("value"))).toEqual(["fixture-model", "fixture-other"])
+        expect(within(opencode).getByLabelText("Context window")).toHaveValue(131072)
+        expect(within(opencode).getByLabelText("Effort")).toHaveValue("")
+        expect(within(opencode).getByRole("button", { name: "Save OpenCode" })).toBeDisabled()
+        fireEvent.change(within(opencode).getByLabelText("Base URL"), {
+            target: { value: " http://other.example:8080/v1 " },
+        })
+        fireEvent.change(model, { target: { value: "fixture-typed" } })
+        fireEvent.change(within(opencode).getByLabelText("Context window"), { target: { value: "65536" } })
+        fireEvent.click(within(opencode).getByRole("button", { name: "Replace" }))
+        fireEvent.change(within(opencode).getByLabelText("API key (optional)"), { target: { value: "new-key" } })
+        fireEvent.click(within(opencode).getByRole("button", { name: "Save OpenCode" }))
+        await waitFor(() => expect(sent(fetch, "PUT")).toHaveLength(1))
+        expect(sent(fetch, "PUT")[0]).toEqual({
+            body: {
+                opencode: {
+                    model: "fixture-typed",
+                    base_url: "http://other.example:8080/v1",
+                    context: 65536,
+                    secrets: { opencode_endpoint_key: "new-key" },
+                },
+            },
+            csrf: "sandbox-admin",
+        })
+    })
+
+    it("keeps the stored context window when the field is emptied, and None hides the endpoint", async () => {
+        const fetch = view()
+        await screen.findByText("Codex: Logged in using ChatGPT")
+        const opencode = card("OpenCode")
+        fireEvent.change(within(opencode).getByLabelText("Context window"), { target: { value: "" } })
+        expect(within(opencode).getByRole("button", { name: "Save OpenCode" })).toBeDisabled()
+        fireEvent.click(within(opencode).getByRole("radio", { name: "None" }))
+        for (const label of ["Base URL", "Model", "Context window", "Effort"])
+            expect(within(opencode).queryByLabelText(label)).toBeNull()
+        expect(within(opencode).queryByText("set (…-key)")).toBeNull()
+        fireEvent.click(within(opencode).getByRole("button", { name: "Save OpenCode" }))
+        await waitFor(() => expect(sent(fetch, "PUT")).toHaveLength(1))
+        expect(sent(fetch, "PUT")[0]!.body).toEqual({ opencode: { login: "none" } })
+    })
+
+    it("types the model of an endpoint the sandbox has not reported, and shows two cards to an older backend", async () => {
+        const document = accounts()
+        document.agents.opencode = {
+            login: "none",
+            model: "",
+            effort: "",
+            base_url: "",
+            context: 131072,
+            secrets: { opencode_endpoint_key: { set: false, hint: null } },
+            choices: [],
+        }
+        const fetch = view(() => undefined, document)
+        await screen.findByText("Codex: Logged in using ChatGPT")
+        const opencode = card("OpenCode")
+        expect(within(opencode).getByRole("radio", { name: "None" })).toBeChecked()
+        fireEvent.click(within(opencode).getByRole("radio", { name: "OpenAI-compatible endpoint" }))
+        expect(opencode.querySelectorAll("datalist option")).toHaveLength(0)
+        expect(within(opencode).getByLabelText("API key (optional)")).toHaveAttribute("type", "password")
+        fireEvent.change(within(opencode).getByLabelText("Base URL"), {
+            target: { value: "http://endpoint.example/v1" },
+        })
+        fireEvent.change(within(opencode).getByLabelText("Model"), { target: { value: "fixture-model" } })
+        fireEvent.click(within(opencode).getByRole("button", { name: "Save OpenCode" }))
+        await waitFor(() => expect(sent(fetch, "PUT")).toHaveLength(1))
+        expect(sent(fetch, "PUT")[0]!.body).toEqual({
+            opencode: { login: "endpoint", model: "fixture-model", base_url: "http://endpoint.example/v1" },
+        })
+    })
+
+    it("shows the two agents an older backend describes", async () => {
+        const { claude, codex } = accounts().agents
+        view(() => undefined, { ...accounts(), agents: { claude, codex } } as unknown as AccountsDocument)
+        await screen.findByText("Codex: Logged in using ChatGPT")
+        expect(card("Claude Code")).toBeVisible()
+        expect(card("Codex")).toBeVisible()
+        expect(screen.queryByText("OpenCode", { selector: "[data-slot=card-title]" })).toBeNull()
     })
 
     it("clears a key, which leaves the API key method", async () => {

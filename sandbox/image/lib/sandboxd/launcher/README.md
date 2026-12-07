@@ -54,7 +54,7 @@ Let `project` be the configured project name.
 | `SANDBOX_DEV_SOURCE` | empty | A checkout whose `pcctl` and `sandbox/image/lib/sandboxd` are mounted read-only over the image's in every new container; a relative path is taken from the Compose project's folder (the main container's `com.docker.compose.project.working_dir`). Set by `compose.dev.yaml`. |
 
 The worker environment forwards only configured entries from `PASS_ENV` in `configuration.py`:
-account credentials, unattended mode, agent model/effort and watch settings (see [image settings](../README.md#settings)),
+account credentials, unattended mode, agent model/effort, OpenCode's endpoint and watch settings (see [image settings](../README.md#settings)),
 resolution and task window (see [session settings](../session/README.md#settings)), and TZ (inherited time zone).
 External paths retain their original spelling for logs, environment and literal checks. The CLI validates
 the deployment IDs; invalid numeric launcher ID settings are reported and fall back to the published IDs.
@@ -65,7 +65,7 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   The HTTP API serves `/healthz`, `/workers`, `/task/<id>`, `/turn`, `/session` and `/session/end`.
   Authorization uses the token file, reread per request; startup requires at least 16 characters.
 - Account settings come from `SANDBOX_ACCOUNTS_DIR`, read by `account_store` each time a container is created:
-  its secrets (only those set), `SANDBOX_AUTONOMOUS` and the models and efforts replace the same variables of
+  its secrets (only those set), `SANDBOX_AUTONOMOUS`, the models and efforts and OpenCode's endpoint replace the same variables of
   `PASS_ENV`, so an admin change reaches the next task or session without a restart. Containers already running
   keep the environment they were created with. When the folder is missing (a deployment not yet migrated) the
   launcher's own environment is forwarded as before.

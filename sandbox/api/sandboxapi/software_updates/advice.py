@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import shlex
 from dataclasses import asdict, dataclass
+from types import MappingProxyType
 from typing import Any
 
 from ..agent_accounts import DEFAULT_MODELS, TITLES
 from .upstream import Upstream, newer, version_key
+
+SUGGESTED_AGENTS = ("claude", "codex")
+MANIFEST_KEYS = MappingProxyType(
+    {"Claude Code": ("claude_code", "claude"), "Codex": ("codex", "codex"), "OpenCode": ("opencode", "opencode")}
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,13 @@ def newest_image(image: str | None, tags: tuple[str, ...]) -> str | None:
     return best if best and newer(best.partition("-")[0], running[0]) else None
 
 
+def newest_in_major(versions: tuple[str, ...], installed: str | None) -> str | None:
+    """Find the newest published version of the installed one's major version, or of any when none is installed."""
+    major = version_key(installed)[:1]
+    same = [version for version in versions if not major or version_key(version)[:1] == major]
+    return max(same, key=version_key, default=None)
+
+
 def compose_command(deployment: dict[str, Any], *steps: str) -> str:
     """Write the commands that update the deployment, with the -f files that started it when they are known."""
     folder = deployment.get("folder")
@@ -63,10 +76,12 @@ def compose_command(deployment: dict[str, Any], *steps: str) -> str:
 
 
 def software(report: dict[str, Any], deployment: dict[str, Any], upstream: Upstream) -> list[Component]:
-    """List the image and both agents with their installed and published versions."""
+    """List the image and the agents with their installed and published versions."""
     agents = report.get("agents") or {}
     claude = (agents.get("claude") or {}).get("version")
     codex = (agents.get("codex") or {}).get("version")
+    opencode = (agents.get("opencode") or {}).get("version")
+    opencode_published = newest_in_major(upstream.opencode, opencode)
     image = deployment.get("image")
     running = image_parts(image)
     published = newest_image(image, upstream.image_tags)
@@ -74,6 +89,7 @@ def software(report: dict[str, Any], deployment: dict[str, Any], upstream: Upstr
         Component("Sandbox image", image, published, published is not None),
         Component("Claude Code", claude, upstream.claude_latest, newer(upstream.claude_latest, claude)),
         Component("Codex", codex, upstream.codex, newer(upstream.codex, codex)),
+        Component("OpenCode", opencode, opencode_published, newer(opencode_published, opencode)),
     ][0 if running else 1 :]
 
 
@@ -85,11 +101,12 @@ def model_suggestions(report: dict[str, Any], dismissed: dict[str, list[str]]) -
         dismissed: The models dismissed per agent.
 
     Returns:
-        For Claude Code the extra models its account offers; for Codex those its catalog ranks higher.
+        For Claude Code the extra models its account offers; for Codex those its catalog ranks higher;
+        none for OpenCode, whose models are whatever its endpoint serves.
     """
     found: list[Suggestion] = []
     for agent, entry in (report.get("agents") or {}).items():
-        if agent not in TITLES or not isinstance(entry, dict):
+        if agent not in SUGGESTED_AGENTS or not isinstance(entry, dict):
             continue
         current = entry.get("model") or DEFAULT_MODELS[agent]
         offered = [model for model in entry.get("models") or [] if isinstance(model, dict) and model.get("model")]
@@ -137,7 +154,7 @@ def suggestions(
     for item in components:
         if item.name == "Sandbox image" or not item.update:
             continue
-        key, agent = ("claude_code", "claude") if item.name == "Claude Code" else ("codex", "codex")
+        key, agent = MANIFEST_KEYS[item.name]
         detail = (
             f"The sandbox has {item.installed}. A newer sandbox image will include it; to have it now, build the "
             f'image with "{key}": "{item.available}" in manifest.json and set SANDBOX_IMAGE in .env.'

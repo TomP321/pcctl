@@ -1,5 +1,5 @@
 export interface RunIdentity {
-    harness: "claude-code" | "codex"
+    harness: "claude-code" | "codex" | "opencode"
     model: string | null
     effort: string | null
 }
@@ -65,7 +65,7 @@ export interface Status {
     task_containers?: { known: number; followed: string[] }
 }
 export interface AgentRow extends Tokens {
-    agent: "claude" | "codex"
+    agent: "claude" | "codex" | "opencode"
     session: string | null
     model: string | null
     requests: number
@@ -229,20 +229,23 @@ export type PriceReport = {
     kept: string[]
 }
 
-export type AgentName = "claude" | "codex"
-export type LoginMethod = "subscription" | "api-key" | "none"
+export type AgentName = "claude" | "codex" | "opencode"
+export type LoginMethod = "subscription" | "api-key" | "endpoint" | "none"
 export type StoredSecret = { set: boolean; hint: string | null }
 /** A model the admin can choose: offered by the agent's account, or known to this release. */
 export type ModelChoice = { model: string; label: string | null; description: string | null; offered: boolean }
+/** One agent's stored account; only an agent with an endpoint (OpenCode) has base_url and context. */
 export type AgentAccount = {
     login: LoginMethod
     model: string
     effort: string
+    base_url?: string
+    context?: number
     secrets: Record<string, StoredSecret>
     choices?: ModelChoice[]
 }
 /** How an agent logs in: a browser login stored in the home, or what the admin set. */
-export type ReportedMethod = "browser" | "token" | "api-key" | "auth-json" | "none"
+export type ReportedMethod = "browser" | "token" | "api-key" | "auth-json" | "endpoint" | "none"
 export type OfferedModel = { model: string; label: string | null; description: string | null; priority?: number | null }
 /** What the sandbox says about an agent's login, version and models. */
 export type AgentReport = {
@@ -261,9 +264,11 @@ export type AgentReport = {
     model: string | null
     effort: string | null
     models: OfferedModel[]
+    base_url?: string | null
 }
+/** The report of an image older than an agent has no entry for it. */
 export type AccountReport = {
-    agents: Record<AgentName, AgentReport>
+    agents: Partial<Record<AgentName, AgentReport>>
     autonomous: boolean
     lines: string[]
     checked: string
@@ -295,6 +300,8 @@ export type AgentAccountChange = {
     login?: LoginMethod
     model?: string
     effort?: string
+    base_url?: string
+    context?: number
     secrets?: Record<string, string>
 }
 export type AccountsChange = { autonomous?: boolean } & Partial<Record<AgentName, AgentAccountChange>>

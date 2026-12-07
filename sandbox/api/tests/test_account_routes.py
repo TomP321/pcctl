@@ -30,6 +30,22 @@ REPORT = {
     },
     "lines": [],
 }
+ENDPOINT = "http://endpoint.example/v1"
+ENDPOINT_KEY = "fixture-endpoint-key"
+OPENCODE = {
+    "version": "2.4.1",
+    "method": "endpoint",
+    "source": "admin",
+    "logged_in": True,
+    "auth": "the endpoint answers: 2 models",
+    "model": "fixture-model",
+    "effort": None,
+    "models": [
+        {"model": "fixture-model", "label": None, "description": None},
+        {"model": "fixture-other", "label": None, "description": None},
+    ],
+    "base_url": ENDPOINT,
+}
 DEPLOYMENT = {
     "image": "owner/agent-sandbox:1.8.0-cpu",
     "compose_files": ["/srv/pcctl/sandbox/compose.yaml", "/srv/pcctl/sandbox/compose.local.yaml"],
@@ -75,6 +91,7 @@ class AccountRoutesTest(unittest.TestCase):
         self.launcher: list[httpx.Request] = []
         self.login_state = "running"
         self.reachable = True
+        self.report = REPORT
 
         def launcher(request: httpx.Request) -> httpx.Response:
             if not self.reachable:
@@ -85,7 +102,7 @@ class AccountRoutesTest(unittest.TestCase):
             path = request.url.path
             if path == "/accounts/status":
                 lines = ["Claude Code: no account", "Codex: Not logged in"]
-                return httpx.Response(200, json={"lines": lines, "report": REPORT, "deployment": DEPLOYMENT})
+                return httpx.Response(200, json={"lines": lines, "report": self.report, "deployment": DEPLOYMENT})
             if path == "/accounts/login" and request.method == "POST":
                 if json.loads(request.content)["agent"] == "codex":
                     return httpx.Response(409, json={"error": "a login of codex is already running"})
@@ -130,6 +147,7 @@ class AccountRoutesTest(unittest.TestCase):
                 ("Sandbox image", "owner/agent-sandbox:1.8.0-cpu", "1.9.0-cpu", True),
                 ("Claude Code", "2.1.300", "2.1.310", True),
                 ("Codex", "0.174.0", "0.174.0", False),
+                ("OpenCode", None, None, False),
             ],
         )
         kinds = [(item["kind"], item.get("model")) for item in shown["suggestions"]]
@@ -144,8 +162,24 @@ class AccountRoutesTest(unittest.TestCase):
         dismissed = self.client.post("/api/admin/updates/dismiss", json=body, headers=CSRF).json()
         self.assertEqual([item["kind"] for item in dismissed["suggestions"]], ["image", "agent"])
         self.assertIn("gpt-top", (self.config.accounts / "dismissed-models.json").read_text())
-        refused = self.client.post("/api/admin/updates/dismiss", json={"agent": "x", "model": "m"}, headers=CSRF)
-        self.assertEqual(refused.status_code, 422)
+        for agent in ("x", "opencode"):
+            body = {"agent": agent, "model": "m"}
+            refused = self.client.post("/api/admin/updates/dismiss", json=body, headers=CSRF)
+            self.assertEqual(refused.status_code, 422)
+
+    def test_updates_list_opencode_within_its_major_version(self) -> None:
+        from sandboxapi.software_updates import Upstream
+
+        self.report = {"agents": {**REPORT["agents"], "opencode": OPENCODE}, "lines": []}
+        published = ("3.0.0", "2.4.5", "2.4.1", "1.19.6")
+        self.state.upstream.upstream = Upstream("2.1.300", "2.1.300", "0.174.0", opencode=published)
+        self.state.upstream.checked, self.state.upstream.image = time.time(), DEPLOYMENT["image"]
+        shown = self.client.get("/api/admin/updates").json()
+        opencode = {"name": "OpenCode", "installed": "2.4.1", "available": "2.4.5", "update": True}
+        self.assertEqual(shown["software"][-1], opencode)
+        suggested = [item for item in shown["suggestions"] if item["agent"] == "opencode"]
+        self.assertEqual([(item["kind"], item["title"]) for item in suggested], [("agent", "OpenCode 2.4.5 is out")])
+        self.assertIn('"opencode": "2.4.5" in manifest.json', suggested[0]["detail"])
 
     def test_signed_in_only_and_changes_need_csrf(self) -> None:
         anonymous = TestClient(self.client.app, base_url="https://testserver")
@@ -186,6 +220,60 @@ class AccountRoutesTest(unittest.TestCase):
         with self.state.db.session() as session:
             self.assertFalse([row for row in session.exec(select(Audit)) if KEY in row.target])
 
+    def test_opencode_takes_an_endpoint_and_its_models_come_from_the_report(self) -> None:
+        shown = self.client.get("/api/admin/accounts").json()
+        self.assertEqual(
+            shown["agents"]["opencode"],
+            {
+                "login": "none",
+                "model": "",
+                "effort": "",
+                "base_url": "",
+                "context": 131072,
+                "secrets": {"opencode_endpoint_key": {"set": False, "hint": None}},
+                "choices": [],
+            },
+        )
+        self.assertNotIn("base_url", shown["agents"]["claude"])
+        self.assertNotIn("context", shown["agents"]["codex"])
+        self.report = {"agents": {**REPORT["agents"], "opencode": OPENCODE}, "lines": []}
+        endpoint = {"login": "endpoint", "base_url": ENDPOINT, "model": "fixture-stored", "context": 65536}
+        body = {"opencode": {**endpoint, "secrets": {"opencode_endpoint_key": ENDPOINT_KEY}}}
+        response = self.client.put("/api/admin/accounts", json=body, headers=CSRF)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(ENDPOINT_KEY, response.text)
+        opencode = response.json()["agents"]["opencode"]
+        self.assertEqual({name: opencode[name] for name in endpoint}, endpoint)
+        self.assertEqual(opencode["secrets"], {"opencode_endpoint_key": {"set": True, "hint": "…-key"}})
+        self.assertEqual(
+            opencode["choices"],
+            [
+                {"model": "fixture-model", "label": None, "description": None, "offered": True},
+                {"model": "fixture-other", "label": None, "description": None, "offered": True},
+            ],
+        )
+        self.assertEqual(response.json()["report"]["agents"]["opencode"]["base_url"], ENDPOINT)
+        self.assertEqual((self.config.accounts / "opencode_endpoint_key").read_text().strip(), ENDPOINT_KEY)
+        cleared = self.client.put("/api/admin/accounts", json={"opencode": {"login": "none"}}, headers=CSRF)
+        self.assertEqual(cleared.json()["agents"]["opencode"]["secrets"]["opencode_endpoint_key"]["set"], False)
+        self.assertEqual(cleared.json()["agents"]["opencode"]["base_url"], ENDPOINT)
+        fields = "opencode.login, opencode.model, opencode.base_url, opencode.context, opencode.opencode_endpoint_key"
+        self.assertEqual(
+            self.audit(),
+            [("accounts.updated", fields), ("accounts.updated", "opencode.login, opencode.opencode_endpoint_key")],
+        )
+        with self.state.db.session() as session:
+            self.assertFalse([row for row in session.exec(select(Audit)) if ENDPOINT_KEY in row.target])
+
+    def test_opencode_has_no_browser_login(self) -> None:
+        refused = self.client.post("/api/admin/accounts/opencode/login", headers=CSRF)
+        self.assertEqual(refused.status_code, 422)
+        self.assertEqual(
+            refused.json(), {"detail": "OpenCode has no browser login: it uses the endpoint set in its account."}
+        )
+        self.assertEqual([request.url.path for request in self.launcher], [])
+        self.assertEqual(self.audit(), [])
+
     def test_refusals_are_one_sentence(self) -> None:
         for body, message in (
             ({"claude": {"login": "api-key"}}, "Claude Code: the API key login needs an Anthropic API key."),
@@ -195,6 +283,26 @@ class AccountRoutesTest(unittest.TestCase):
                 "The Anthropic API key does not have the expected format.",
             ),
             ({"other": {}}, "Unknown field other."),
+            (
+                {"opencode": {"login": "endpoint", "model": "fixture-model"}},
+                "OpenCode: the endpoint login needs a base URL.",
+            ),
+            ({"opencode": {"login": "endpoint", "base_url": ENDPOINT}}, "OpenCode: the endpoint login needs a model."),
+            ({"opencode": {"login": "api-key"}}, "Opencode.login must be one of endpoint, none."),
+            ({"claude": {"login": "endpoint"}}, "Claude.login must be one of subscription, api-key, none."),
+            ({"codex": {"base_url": ENDPOINT}}, "Unknown field codex.base_url."),
+            (
+                {"opencode": {"base_url": "endpoint.example"}},
+                "OpenCode: the base URL must start with http:// or https:// and be at most 300 characters.",
+            ),
+            (
+                {"opencode": {"context": 512}},
+                "OpenCode: the context window must be between 1024 and 4000000 tokens.",
+            ),
+            (
+                {"opencode": {"login": "endpoint", "secrets": {"opencode_endpoint_key": "two words"}}},
+                "The OpenCode endpoint key must be at most 500 characters without whitespace.",
+            ),
         ):
             with self.subTest(body=body):
                 response = self.client.put("/api/admin/accounts", json=body, headers=CSRF)

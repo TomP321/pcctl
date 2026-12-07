@@ -8,9 +8,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
 
-AGENTS = ("claude", "codex")
-TITLES = MappingProxyType({"claude": "Claude Code", "codex": "Codex"})
-DEFAULT_MODELS = MappingProxyType({"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol"})
+AGENTS = ("claude", "codex", "opencode")
+TITLES = MappingProxyType({"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"})
+DEFAULT_MODELS = MappingProxyType({"claude": "claude-opus-5-5", "codex": "gpt-6.2-sol", "opencode": ""})
 KNOWN_MODELS = MappingProxyType(
     {
         "claude": (
@@ -25,19 +25,27 @@ KNOWN_MODELS = MappingProxyType(
             ("gpt-6.1-terra", "GPT-6.1 Terra"),
             ("gpt-6.1-sol", "GPT-6.1-Sol"),
         ),
+        "opencode": (),
     }
 )
 EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
 SETTINGS = "settings.json"
 API_KEYS = MappingProxyType({"claude": "anthropic_api_key", "codex": "openai_api_key"})
 SUBSCRIPTION_SECRETS = MappingProxyType({"claude": "claude_code_oauth_token", "codex": "codex_auth_json"})
-SECRETS = MappingProxyType({agent: (SUBSCRIPTION_SECRETS[agent], API_KEYS[agent]) for agent in AGENTS})
+ENDPOINT_KEYS = MappingProxyType({"opencode": "opencode_endpoint_key"})
+SECRETS = MappingProxyType(
+    {
+        **{agent: (SUBSCRIPTION_SECRETS[agent], API_KEYS[agent]) for agent in API_KEYS},
+        **{agent: (name,) for agent, name in ENDPOINT_KEYS.items()},
+    }
+)
 SECRET_TITLES = MappingProxyType(
     {
         "claude_code_oauth_token": "Claude subscription token",
         "anthropic_api_key": "Anthropic API key",
         "openai_api_key": "OpenAI API key",
         "codex_auth_json": "Codex login (auth.json)",
+        "opencode_endpoint_key": "OpenCode endpoint key",
     }
 )
 PATTERNS = MappingProxyType(
@@ -48,6 +56,12 @@ PATTERNS = MappingProxyType(
     }
 )
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,99}")
+BASE_URL = re.compile(r"https?://\S+")
+BASE_URL_LENGTH = 300
+ENDPOINT_KEY_LENGTH = 500
+HINTED_LENGTH = 12
+CONTEXT_RANGE = (1024, 4000000)
+DEFAULT_CONTEXT = 131072
 
 
 class AccountsError(ValueError):
@@ -59,24 +73,33 @@ class Login(str, Enum):  # noqa: UP042 - StrEnum needs Python 3.11, sandboxctl r
 
     SUBSCRIPTION = "subscription"
     API_KEY = "api-key"
+    ENDPOINT = "endpoint"
     NONE = "none"
 
 
 LOGINS = tuple(login.value for login in Login)
+AGENT_LOGINS = MappingProxyType(
+    {
+        **dict.fromkeys(API_KEYS, (Login.SUBSCRIPTION.value, Login.API_KEY.value, Login.NONE.value)),
+        **dict.fromkeys(ENDPOINT_KEYS, (Login.ENDPOINT.value, Login.NONE.value)),
+    }
+)
 
 
 @dataclass(frozen=True)
 class AgentSettings:
-    """One agent's login method, model and effort."""
+    """One agent's login method, model and effort, and the endpoint of an agent that has one."""
 
     login: Login
     model: str
     effort: str
+    base_url: str = ""
+    context: int = 0
 
 
 @dataclass(frozen=True)
 class AccountSettings:
-    """The settings of both agents and the unattended mode."""
+    """The settings of every agent and the unattended mode."""
 
     autonomous: bool
     agents: Mapping[str, AgentSettings]
@@ -98,6 +121,8 @@ class AgentChange:
     model: str | None = None
     effort: str | None = None
     secrets: Mapping[str, str | None] = field(default_factory=dict)
+    base_url: str | None = None
+    context: int | None = None
 
 
 @dataclass(frozen=True)

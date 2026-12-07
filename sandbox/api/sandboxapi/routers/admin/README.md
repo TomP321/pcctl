@@ -7,6 +7,6 @@ signed-in browser session; mutations also require the CSRF header. Each module p
 - `users.py`: list, create, change and delete administrative users.
 - `audit.py`: list audit events in reverse chronological order.
 - `prices.py`: list price rates and refresh them in a worker thread through `price_updates.py`.
-- `accounts.py`: show and change the agents' accounts, and forward subscription logins to the launcher.
+- `accounts.py`: show and change the agents' accounts, and forward the subscription logins of Claude Code and Codex to the launcher.
 
 See the [service guide](../../../README.md) for the endpoints, settings and authorization.

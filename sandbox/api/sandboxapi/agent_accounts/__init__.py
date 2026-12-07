@@ -1,11 +1,14 @@
-"""The accounts folder: how Claude Code and Codex log in, and with which model (standard library only)."""
+"""The accounts folder: how Claude Code, Codex and OpenCode log in and with which model (standard library only)."""
 
 from .changes import change_from_document as change_from_document
 from .changes import update_accounts as update_accounts
+from .model import AGENT_LOGINS as AGENT_LOGINS
 from .model import AGENTS as AGENTS
 from .model import API_KEYS as API_KEYS
+from .model import DEFAULT_CONTEXT as DEFAULT_CONTEXT
 from .model import DEFAULT_MODELS as DEFAULT_MODELS
 from .model import EFFORTS as EFFORTS
+from .model import ENDPOINT_KEYS as ENDPOINT_KEYS
 from .model import KNOWN_MODELS as KNOWN_MODELS
 from .model import LOGINS as LOGINS
 from .model import MODEL as MODEL
