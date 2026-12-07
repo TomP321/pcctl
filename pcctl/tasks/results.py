@@ -100,6 +100,7 @@ def turn_result(
 def opencode_answer(out: str) -> tuple[str, str | None, Wire]:
     """Read what `opencode run --format json` printed: the last message's text, the session and the tokens."""
     texts: dict[str, list[str]] = {}
+    errors: list[str] = []
     session = None
     tokens: Wire = {}
     for line in out.splitlines():
@@ -107,10 +108,14 @@ def opencode_answer(out: str) -> tuple[str, str | None, Wire]:
             ev = json.loads(line)
         except ValueError:
             continue
-        part = ev.get("part") if isinstance(ev, dict) else None
-        if not isinstance(part, dict):
+        if not isinstance(ev, dict):
             continue
         session = session or ev.get("sessionID")
+        failure, part = ev.get("error"), ev.get("part")
+        if ev.get("type") == "error" and isinstance(failure, dict):
+            errors.append(f"OpenCode: {failure.get('message') or failure.get('type') or 'error'}")
+        if not isinstance(part, dict):
+            continue
         if ev.get("type") == "text" and part.get("text"):
             texts.setdefault(str(part.get("messageID")), []).append(str(part["text"]))
         elif ev.get("type") == "step_finish" and isinstance(part.get("tokens"), dict):
@@ -124,7 +129,7 @@ def opencode_answer(out: str) -> tuple[str, str | None, Wire]:
                 ("cache_write", cache.get("write")),
             ):
                 tokens[name] = tokens.get(name, 0) + (value if isinstance(value, int) else 0)
-    last = list(texts.values())[-1] if texts else []
+    last = list(texts.values())[-1] if texts else errors
     return "\n".join(last).strip(), session, tokens
 
 

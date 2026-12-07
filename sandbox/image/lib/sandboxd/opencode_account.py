@@ -10,6 +10,9 @@ from .configuration import AccountsConfig as Config
 PROVIDER = "sandbox"
 KEY_VARIABLE = "OPENCODE_ENDPOINT_KEY"
 ALLOW_ALL = [{"action": "*", "resource": "*", "effect": "allow"}]
+USE_PROVIDER = "provider.use"
+NO_PROVIDER = {"action": USE_PROVIDER, "resource": "*", "effect": "deny"}
+THIS_PROVIDER = {"action": USE_PROVIDER, "resource": PROVIDER, "effect": "allow"}
 USAGE_PLUGIN = Path("/usr/local/share/sandbox/opencode-usage.js")
 # a local model can take minutes before its first token
 WAIT_MS = 3600000
@@ -75,6 +78,14 @@ def configured(document: Document, config: Config, key: str | None) -> Document:
         new["providers"] = providers
     else:
         new.pop("providers", None)
+    # without these OpenCode falls back to the hosted models it ships with
+    stored_policies = new.get("policies")
+    others = [
+        rule
+        for rule in (stored_policies if isinstance(stored_policies, list) else [])
+        if not (isinstance(rule, dict) and rule.get("action") == USE_PROVIDER)
+    ]
+    new["policies"] = [NO_PROVIDER, *([THIS_PROVIDER] if PROVIDER in providers else []), *others]
     if config.autonomous:
         new["permissions"] = ALLOW_ALL
     elif new.get("permissions") == ALLOW_ALL:

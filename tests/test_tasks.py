@@ -127,6 +127,10 @@ class TaskTest(unittest.TestCase):
             args = f.read().splitlines()
         self.assertEqual(args[0], "run --standalone --format json -m sandbox/fixture-model")
         self.assertEqual(args[1], "run --standalone --format json --session ses_fixture -m sandbox/fixture-model")
+        refused = (
+            '{"type":"error","sessionID":"s","error":{"type":"provider.no-route","message":"No model is available"}}'
+        )
+        self.assertEqual(tasks.results.opencode_answer(refused), ("OpenCode: No model is available", "s", {}))
         with self.assertRaisesRegex(tasks.TaskError, "claude, codex or opencode"):
             tasks.create("other", "x", [], None, self.env)
 

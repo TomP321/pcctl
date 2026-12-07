@@ -166,7 +166,8 @@ code shown after the approval. The page also shows what the sandbox reports abou
 OpenCode has no account: it works with a model served at an OpenAI-compatible endpoint (vLLM, llama.cpp,
 Ollama, a gateway). Give the page the base URL (`http://HOST:PORT/v1`), the model's name as the endpoint lists
 it, its context window, and a key when the endpoint asks for one. The endpoint must be reachable from the
-containers of the sandbox, so `localhost` is the container, not the host.
+containers of the sandbox, so `localhost` is the container, not the host. OpenCode uses that endpoint and no
+other provider: without one it has no model, and a task for it answers with that error.
 
 The same from a terminal:
 

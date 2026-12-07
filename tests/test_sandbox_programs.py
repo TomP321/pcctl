@@ -281,10 +281,17 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(model["options"], {"reasoningEffort": "low"})
             self.assertEqual(document["permissions"], [{"action": "*", "resource": "*", "effect": "allow"}])
             self.assertEqual(document["mcp"], {"servers": {"pc": {"type": "local"}}})
+            deny = {"action": "provider.use", "resource": "*", "effect": "deny"}
+            only = {"action": "provider.use", "resource": "sandbox", "effect": "allow"}
+            self.assertEqual(document["policies"], [deny, only])
+            mine = {"action": "tool.use", "resource": "websearch", "effect": "deny"}
+            other = {"action": "provider.use", "resource": "elsewhere", "effect": "allow"}
+            stored.write_text(json.dumps({**document, "policies": [other, mine]}))
             self.assertIn("Fixture instructions.", (home / ".config/opencode/AGENTS.md").read_text())
             out, log, _calls = self.apply(home, {"SANDBOX_AUTONOMOUS": "0"})
             document = json.loads(stored.read_text())
-            self.assertEqual((out, set(document)), ("", {"mcp", "autoupdate"}))
+            self.assertEqual((out, set(document)), ("", {"mcp", "autoupdate", "policies"}))
+            self.assertEqual(document["policies"], [deny, mine])
             self.assertIn("OpenCode: no endpoint attached", log)
 
     def test_opencode_report_asks_the_endpoint_for_its_models(self):

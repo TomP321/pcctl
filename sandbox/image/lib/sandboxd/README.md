@@ -72,6 +72,9 @@ to their documented defaults with one log line per invalid setting.
   default model, keeping every other key of the file. The endpoint's key stays out of the file: it names
   `{env:OPENCODE_ENDPOINT_KEY}`, and the key goes to the session environment. In unattended mode `permissions`
   allows everything; that rule is removed only while it is still the one written here. `autoupdate` is off.
+  `policies` denies `provider.use` for every provider but `sandbox`, and for all of them when no endpoint is
+  set: without that rule OpenCode falls back to the hosted models it ships with, and a task would send its
+  prompt and files there. Other policy rules of the file are kept.
   The model is declared with tool calls, reasoning and image input: an endpoint without them fails at use.
 - `share/opencode-usage.js` is installed as the plugin `~/.config/opencode/plugins/sandbox-usage.js`: it appends
   one line per model request (`t`, `session`, `message`, `model`, `provider`, `tokens`, `cost`) to

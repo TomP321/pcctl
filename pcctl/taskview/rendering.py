@@ -193,7 +193,9 @@ def opencode_event(e: Wire, state: Wire) -> None:
         called = part.get("state")
         opencode_tool(str(part.get("tool") or "?"), called if isinstance(called, dict) else {})
     elif kind == "error":
-        say(f"■ failed: {json.dumps(e.get('error'), ensure_ascii=False)[:600]}", RED)
+        failure = e.get("error")
+        message = failure.get("message") if isinstance(failure, dict) else failure
+        say(f"■ failed: {str(message or 'error')[:600]}", RED)
     elif kind == "step_finish":
         reported = part.get("tokens")
         used: Wire = reported if isinstance(reported, dict) else {}
