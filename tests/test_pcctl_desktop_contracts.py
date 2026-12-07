@@ -330,7 +330,12 @@ def ensure_writes():
         (home / ".config/opencode/opencode.json").write_text(
             '{"model":"fixture/model","mcp":{"servers":{"other":{"type":"local","command":["fixture"]}}}}\n'
         )
-        for path in (home / ".claude/settings.json", home / ".claude.json", home / ".codex/config.toml"):
+        for path in (
+            home / ".claude/settings.json",
+            home / ".claude.json",
+            home / ".codex/config.toml",
+            home / ".config/opencode/opencode.json",
+        ):
             path.chmod(0o664)
         env = {"HOME": folder, "PATH": str(fake), "PYTHONPATH": str(ROOT), "TZ": "UTC"}
         proc = subprocess.run(
