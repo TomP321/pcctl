@@ -36,7 +36,8 @@ backend's `sandboxapi.bootstrap` and `agent_accounts`, and the [test client](tes
 - `connect`: client instructions and local certificate retrieval.
 - `prices`: forward price updates to manage in the running API service.
 - `lifecycle`: start, stop, status, logs, upgrade and removal.
-- `ownership`: check and migrate persistent owners, and remove inaccessible files.
+- `ownership`: check and migrate persistent owners (the volumes and the folders of `data/` the services use as
+  `SANDBOX_UID`: records, sessions, test results, accounts, prices, logs, key files), and remove inaccessible files.
 - `testing`: [remote checks and fixture jobs](testing/README.md).
 
 ## Settings
@@ -104,7 +105,8 @@ When no settings file and no hostname/local option exist, init writes only the c
   On a VPS, run `bash setup.sh root@VPS` (optionally `--env .env`), then `bash deploy.sh agent@VPS` by default, so the host user
   owns the files written by the image user.
 - Before Compose starts, a root one-off container of the selected image checks the top-level UID/GID of
-  home, tasks, workers and existing `data/` records, sessions, test-results and accounts directories. A second
+  home, tasks, workers, PostgreSQL's volume and existing `data/` records, sessions, test-results, accounts, pricing, log,
+  secrets/gateway, secrets/control and nginx/keys directories. A second
   one-off container recursively changes only mismatched trees to the configured image IDs, without following
   symlinks. When the runtime identity changes, stop the old services and worker containers first, so they
   cannot write more files with the previous UID. The proxy is stopped before a mismatched certificate or local

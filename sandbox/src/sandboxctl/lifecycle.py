@@ -17,7 +17,7 @@ from .engine import compose, discover_engine, engine_call, engine_capture
 from .images import IMAGE_TAG, PUBLIC_IMAGE, PUBLIC_REPO, pick_image
 from .layout_migration import migrate_layout
 from .options import DirectoryOptions, LogsOptions, RemoveOptions, UpgradeOptions
-from .ownership import check_ownership, migrate_ownership, migrate_proxy_ownership, remove_directory
+from .ownership import DATABASE, check_ownership, migrate_ownership, migrate_proxy_ownership, remove_directory
 
 
 def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
@@ -29,7 +29,7 @@ def start(configuration: Configuration, d: Path, timeout: int = 300) -> bool:
     write_bundle(d)
     identity = host_identity(deployment_settings(deployment_from_dir(str(d))))
     plan = check_ownership(configuration, d)
-    if any(path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers")):
+    if any(path in plan.changed for path in ("/home/agent", "/home/agent/work/tasks", "/workers", DATABASE)):
         stop_old_identity(configuration, d)
     migrate_ownership(plan, configuration, d)
     migrate_proxy_ownership(configuration, d, identity)
@@ -123,7 +123,7 @@ def worker_containers(configuration: Configuration, env: dict[str, str]) -> list
 
 def stop_old_identity(configuration: Configuration, d: Path) -> None:
     """Stop services and workers using the previous runtime identity."""
-    stopped = compose(configuration, d, "stop", "sandbox", "monitor", "launcher")
+    stopped = compose(configuration, d, "stop", "sandbox", "monitor", "launcher", "api", "postgres")
     if stopped.returncode != 0:
         raise CliError(f"cannot stop the old sandbox in {d}: {stopped.stderr.strip()}")
     workers = worker_containers(configuration, deployment_settings(deployment_from_dir(str(d))))

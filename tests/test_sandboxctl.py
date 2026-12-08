@@ -655,8 +655,10 @@ class OwnershipMigrationTest(unittest.TestCase):
         self.configuration = Configuration({})
         from sandboxctl import ownership
 
-        inspected = subprocess.CompletedProcess([], 0, "", "")
-        for name, value in (("discover_engine", Mock()), ("engine_capture", Mock(return_value=inspected))):
+        def inspect(engine, *args):
+            return subprocess.CompletedProcess([], 0 if args[-1] == "fixture_workers" else 1, "", "")
+
+        for name, value in (("discover_engine", Mock()), ("engine_capture", Mock(side_effect=inspect))):
             patcher = patch.object(ownership, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -829,7 +831,7 @@ class OwnershipMigrationTest(unittest.TestCase):
                 lifecycle.cmd_upgrade(self.configuration, UpgradeOptions(dir=str(self.d), image="new:cpu")), 0
             )
         self.assertEqual([call[0] for call in calls], ["run", "stop", "run", "run", "up", "ps"])
-        self.assertEqual(calls[1], ("stop", "sandbox", "monitor", "launcher"))
+        self.assertEqual(calls[1], ("stop", "sandbox", "monitor", "launcher", "api", "postgres"))
         self.assertIn("chown", calls[2])
 
     def test_remove_uses_image_only_if_normal_removal_fails(self):
@@ -1093,6 +1095,58 @@ class OwnershipMountsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             mounts, paths = migration_mounts(Path(d), "fixture", workers=False)
         self.assertEqual((mounts, paths), ([], ["/home/agent", "/home/agent/work/tasks"]))
+
+    def test_the_database_volume_is_checked_when_it_exists(self):
+        from sandboxctl.ownership import DATABASE, migration_mounts
+
+        with tempfile.TemporaryDirectory() as d:
+            mounts, paths = migration_mounts(Path(d), "fixture", workers=True, database=True)
+        self.assertEqual(mounts[2:], ["--volume", f"fixture_postgres-data:{DATABASE}"])
+        self.assertEqual(paths[2:], ["/workers", DATABASE])
+
+    def test_the_folders_the_services_write_are_checked_and_secrets_itself_is_not(self):
+        from sandboxctl.ownership import migration_mounts
+
+        with tempfile.TemporaryDirectory() as d:
+            for folder in (
+                "log/api",
+                "pricing",
+                "secrets/gateway",
+                "secrets/control",
+                "nginx/keys",
+                "secrets/launcher",
+            ):
+                (Path(d) / "data" / folder).mkdir(parents=True)
+            mounts, paths = migration_mounts(Path(d), "fixture", workers=False)
+        checked = ["pricing", "log", "secrets/gateway", "secrets/control", "nginx/keys"]
+        self.assertEqual(paths[2:], [f"/ownership/{folder}" for folder in checked])
+        self.assertEqual(mounts[1::2], [f"{d}/data/{folder}:/ownership/{folder}" for folder in checked])
+
+
+@unittest.skipIf(os.getuid() == 0, "root reads and writes every folder")
+class AnotherHostUserTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = Path(self.tmp.name)
+        for folder in ("accounts", "test-results"):
+            (self.d / "data" / folder).mkdir(parents=True)
+            self.addCleanup((self.d / "data" / folder).chmod, 0o700)
+
+    def test_closed_accounts_are_reported_and_missing_ones_are_not(self):
+        from sandboxctl.account_folder import accounts_readable
+
+        self.assertTrue(accounts_readable(self.d))
+        (self.d / "data/accounts").chmod(0)
+        self.assertFalse(accounts_readable(self.d))
+        self.assertTrue(accounts_readable(self.d / "missing"))
+
+    def test_results_go_to_the_current_folder_when_the_deployment_one_is_closed(self):
+        from sandboxctl.testing.runner import results_folder
+
+        self.assertEqual(results_folder(self.d), self.d / "data/test-results")
+        (self.d / "data/test-results").chmod(0o555)
+        self.assertEqual(results_folder(self.d), Path.cwd() / "sandbox-test-results")
 
 
 class ApiDeploymentTest(unittest.TestCase):

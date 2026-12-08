@@ -34,7 +34,8 @@ agent answered and these files are in `out/`:
 
 On a headless image the jobs ask for the batch equivalent instead of opening the work on the desktop.
 
-Results: one `ok` / `FAIL` line per job; answers in `DIR/test-results/`; the files, video and logs in
+Results: one `ok` / `FAIL` line per job; answers in `DIR/test-results/` (in `sandbox-test-results/` of the
+current folder when another host user owns that one); the files, video and logs in
 `DIR/sessions/<session>/` (the session of each job is in `summary.md`). Exit status 0 when all passed.
 
 Cost: the jobs run on the sandbox's account. With the default models, three at a time: Claude Opus 5.5 12 minutes

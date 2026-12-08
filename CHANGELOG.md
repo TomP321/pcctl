@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed
+- `sandboxctl start` and `upgrade` also give PostgreSQL's volume, `data/pricing`, `data/log`, `data/secrets/gateway`, `data/secrets/control` and `data/nginx/keys` to `SANDBOX_UID` when another user owns them: a deployment made before 1.6.0 by a user other than 10001 no longer stops at the api, the proxy and PostgreSQL after the upgrade.
+- `sandboxctl test DIR` runs when `data/accounts` belongs to another host user: it tries Claude Code, or the agent of `--agent`, as with `--url`, and writes the results to `sandbox-test-results/` in the current folder when it cannot write `data/test-results`.
+
 ## 1.10.0
 
 Added

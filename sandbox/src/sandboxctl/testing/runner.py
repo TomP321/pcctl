@@ -8,7 +8,7 @@ import shlex
 import time
 from pathlib import Path
 
-from ..account_folder import stored_login
+from ..account_folder import accounts_readable, stored_login
 from ..accounts import AGENTS
 from ..common import CliError, die, out, write_file
 from ..compose_files import deployment_settings
@@ -20,6 +20,21 @@ from .jobs import TESTS
 from .preflight import preflight
 from .remote import Remote
 from .results import TestResult, run_test, test_message
+
+
+def results_folder(d: Path) -> Path:
+    """Choose where a deployment's test results go.
+
+    Args:
+        d: The deployment directory.
+
+    Returns:
+        DIR/data/test-results, or sandbox-test-results in the current folder when another host user owns that one.
+    """
+    folder = data_path(d) / "test-results"
+    if os.access(folder if folder.exists() else folder.parent, os.W_OK | os.X_OK):
+        return folder
+    return Path.cwd() / "sandbox-test-results"
 
 
 def cmd_test(configuration: Configuration, args: TestOptions) -> int:
@@ -63,7 +78,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
                 out("Waiting for the proxy's first certificate (its first start takes a few minutes)...")
             time.sleep(3)
             cafile = local_ca(configuration, d, env)
-        where = data_path(d) / "test-results"
+        where = results_folder(d)
     else:
         raise CliError(
             "which sandbox? `sandboxctl test DIR`, or `sandboxctl test --url https://...` with SANDBOX_API_KEY set"
@@ -80,9 +95,13 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
         out(f"\n{'All good' if not failures else f'{failures} check(s) failed'} (--quick: the ten jobs were not run).")
         return 1 if failures else 0
 
-    logins = {a: (stored_login(d, a) or "") if d else "" for a in AGENTS}
+    # a deployment whose accounts belong to another host user is tested like one reached by --url
+    known = d is not None and accounts_readable(d)
+    logins = {a: (stored_login(d, a) or "") if d and known else "" for a in AGENTS}
     agent = (
-        args.agent or next((a for a in AGENTS if logins[a] not in ("", "none")), None) or ("claude" if not d else None)
+        args.agent
+        or next((a for a in AGENTS if logins[a] not in ("", "none")), None)
+        or ("claude" if not known else None)
     )
     if not agent:
         assert args.dir is not None
@@ -90,7 +109,7 @@ def cmd_test(configuration: Configuration, args: TestOptions) -> int:
             f"no agent is logged in: `sandboxctl login {shlex.quote(args.dir)}` (or run the checks alone with --quick)"
         )
     title = AGENTS[agent].title if agent in AGENTS else "OpenCode"
-    if d and logins.get(agent) in ("", "none"):
+    if known and logins.get(agent) in ("", "none"):
         out(f"Note: {title} has no login in {d}/accounts; trying anyway.")
     try:
         chosen = sorted({int(x) for x in (args.only or "").replace(" ", "").split(",") if x}) or list(

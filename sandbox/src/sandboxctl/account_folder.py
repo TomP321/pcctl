@@ -27,6 +27,19 @@ def accounts_folder(d: Path) -> Path:
     return data_path(d) / "accounts"
 
 
+def accounts_readable(d: Path) -> bool:
+    """Tell whether this user may read the accounts folder, which another host user may own.
+
+    Args:
+        d: The deployment directory.
+
+    Returns:
+        False when the folder exists and is closed to this user.
+    """
+    folder = accounts_folder(d)
+    return not folder.exists() or os.access(folder, os.R_OK | os.X_OK)
+
+
 def own_accounts(folder: Path, identity: HostIdentity) -> None:
     """Keep the folder private, and give it with its files to the configured host user when run as root.
 

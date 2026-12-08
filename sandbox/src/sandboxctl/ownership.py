@@ -14,8 +14,20 @@ from .configuration import Configuration, HostIdentity, host_identity
 from .deployment import data_path, deployment_from_dir
 from .engine import compose, discover_engine, engine_call, engine_capture
 
-HOST_FOLDERS = ("records", "sessions", "test-results", "accounts")
+# what the services write or read as SANDBOX_UID; secrets/ and nginx/ themselves stay with whoever runs sandboxctl
+HOST_FOLDERS = (
+    "records",
+    "sessions",
+    "test-results",
+    "accounts",
+    "pricing",
+    "log",
+    "secrets/gateway",
+    "secrets/control",
+    "nginx/keys",
+)
 OWNER = re.compile(r"[0-9]+:[0-9]+")
+DATABASE = "/ownership-volumes/postgres"
 
 
 @dataclass(frozen=True)
@@ -27,13 +39,14 @@ class OwnershipPlan:
     changed: tuple[str, ...]
 
 
-def migration_mounts(d: Path, project: str, *, workers: bool) -> tuple[list[str], list[str]]:
+def migration_mounts(d: Path, project: str, *, workers: bool, database: bool = False) -> tuple[list[str], list[str]]:
     """Build mounts and their container paths for the ownership check.
 
     Args:
         d: the deployment directory.
         project: the Compose project name.
         workers: whether the launcher's workers volume exists yet.
+        database: whether PostgreSQL's volume exists yet.
 
     Returns:
         The `--volume` arguments and the container paths to check.
@@ -44,6 +57,9 @@ def migration_mounts(d: Path, project: str, *, workers: bool) -> tuple[list[str]
     if workers:
         mounts += ["--volume", f"{project}_workers:/workers"]
         paths.append("/workers")
+    if database:
+        mounts += ["--volume", f"{project}_postgres-data:{DATABASE}"]
+        paths.append(DATABASE)
     for folder in HOST_FOLDERS:
         if (data_path(d) / folder).is_dir():
             target = f"/ownership/{folder}"
@@ -56,8 +72,12 @@ def check_ownership(configuration: Configuration, d: Path) -> OwnershipPlan:
     """Check persistent owners for the deployment image."""
     env = deployment_settings(deployment_from_dir(str(d)))
     project = env.get("SANDBOX_NAME", "sandbox")
-    workers = engine_capture(discover_engine(configuration), "volume", "inspect", f"{project}_workers").returncode == 0
-    mounts, paths = migration_mounts(d, project, workers=workers)
+    engine = discover_engine(configuration)
+    workers, database = (
+        engine_capture(engine, "volume", "inspect", f"{project}_{volume}").returncode == 0
+        for volume in ("workers", "postgres-data")
+    )
+    mounts, paths = migration_mounts(d, project, workers=workers, database=database)
     command = ["run", "--rm", "--no-deps", "-T", "--user", "root", *mounts]
     result = compose(
         configuration,

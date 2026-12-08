@@ -20,6 +20,8 @@ The deployment address is read from `SERVER_NAME` and `HTTPS_PORT` in the curren
 one concurrent job, 45 minutes per job, all ten jobs; `--quick` omits the agent jobs.
 MCP uses JSON-RPC 2.0 and the session ID header; the client accepts JSON or the last message of an event stream.
 HTTP status zero means the server was not reached. Output is the per-job report and summary in the test-results folder.
+When the deployment's `data/accounts` or `data/test-results` belong to another host user, the logins are not
+read (Claude Code unless `--agent`) and the results go to `sandbox-test-results/` in the current folder.
 
 ## Invariants
 
