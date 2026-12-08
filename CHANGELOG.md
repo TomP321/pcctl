@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.1
 
 Fixed
 - `sandboxctl start` and `upgrade` also give PostgreSQL's volume, `data/pricing`, `data/log`, `data/secrets/gateway`, `data/secrets/control` and `data/nginx/keys` to `SANDBOX_UID` when another user owns them: a deployment made before 1.6.0 by a user other than 10001 no longer stops at the api, the proxy and PostgreSQL after the upgrade.
