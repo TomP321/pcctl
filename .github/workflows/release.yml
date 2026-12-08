@@ -102,6 +102,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           awk -v v="## $version" '$0 ~ "^## " { on = index($0, v) == 1 } on' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/sandboxctl scripts/deploy.sh scripts/setup.sh scripts/install.sh scripts/db_utility.sh \
+            scripts/setup-env.template scripts/docker_volume_move.sh scripts/docker_cleanup.sh scripts/swap.sh \
             --title "$GITHUB_REF_NAME" --notes-file notes.md
 
   # Signed statements, kept by GitHub and next to each image, that the image was built by this workflow from

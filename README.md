@@ -60,11 +60,28 @@ The same as a Docker machine for agents, with its own commands ([sandbox/](sandb
 ```
 git clone https://github.com/TomP321/pcctl.git && cd pcctl/sandbox
 docker compose -f compose.yaml -f compose.local.yaml up -d --build     # this computer, https://localhost
-bash ../scripts/setup.sh root@VPS                                    # prepare a VPS once (optional --env .env)
-bash ../scripts/deploy.sh agent@VPS      # first run creates ~/pcctl/sandbox/.env there; fill it, then repeat
 ```
 
-On a VPS, prepare the host as root once, then deploy as `agent` by default. The deployment’s `.env`
+A VPS (Debian or Ubuntu) is configured once as root, then the sandbox is deployed as the user that step made:
+
+```
+cd ../scripts
+cp setup-env.template setup-env          # fill it: the user's SSH key, password (sudo), Docker Hub login
+bash setup.sh root@VPS                   # packages, Docker, the user `agent`, the firewall; reads setup-env
+bash deploy.sh agent@VPS                 # first run creates ~/pcctl/sandbox/.env there; fill it, then repeat
+```
+
+| In `setup-env` (all optional) | |
+|---|---|
+| `SSH_KEY_PUB` | a public key allowed to log in as the user, beside root's keys |
+| `ADMIN_PASS` | the user's password; with one it joins the sudo group |
+| `DOCKERHUB_USER`, `DOCKERHUB_PASS` | a Docker Hub login for the user, to pull without the anonymous limit |
+
+`setup-env` is never committed (`.gitignore`) and never executed: `setup.sh` copies it to the VPS and deletes
+that copy when done. Later, on the host as root: `docker_volume_move.sh` moves a volume to another disk,
+`docker_cleanup.sh` frees the disk Docker filled, `swap.sh` adds swap ([scripts](scripts/README.md)).
+
+The deployment runs as `agent` by default. The deployment’s `.env`
 sets `SANDBOX_USER=agent`, `SANDBOX_GROUP=agent`, `SANDBOX_UID=10001`, `SANDBOX_GID=10001`. The IDs
 must match the containers’ `agent` account; pass the same settings to setup with `--env .env` for a custom
 account. `sandboxctl` (a release file) creates and manages the same deployment in a folder of its own. See the

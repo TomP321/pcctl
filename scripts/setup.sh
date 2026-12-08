@@ -4,6 +4,8 @@ set -euo pipefail
 
 # The same id as the containers' agent user, so the sandbox's files belong to it.
 USER_NAME=agent GROUP_NAME=agent USER_ID=10001 GROUP_ID=10001
+# From setup-env (see setup-env.template): all optional.
+SSH_KEY_PUB="" ADMIN_PASS="" DOCKERHUB_USER="" DOCKERHUB_PASS=""
 
 if [[ -t 1 ]]; then
     R=$'\033[0m'; B=$'\033[1m'; RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; CYA=$'\033[36m'
@@ -18,12 +20,15 @@ fail() { printf "  %s✗%s %s\n" "$RED" "$R" "$1" >&2; }
 
 usage() {
     cat >&2 <<EOF
-Usage: $0 [root@VPS] [--env FILE] [--no-firewall]
+Usage: $0 [root@VPS] [--env FILE] [--setup-env FILE] [--no-firewall]
 
 Run once as root on a Debian or Ubuntu VPS, or from your computer with root@VPS.
 Then deploy as the user created here (default agent, UID/GID 10001): scripts/deploy.sh.
 
   --env FILE      read the four SANDBOX account settings from FILE
+  --setup-env FILE
+                  the user's SSH key, password and Docker Hub login (default: setup-env beside this script,
+                  a copy of setup-env.template); the copy on the VPS is deleted at the end
 
   --no-firewall   leave the firewall alone (default: ufw lets in SSH, 80 and 443 only)
 EOF
@@ -42,8 +47,8 @@ packages() {
     sec "Packages"
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -q >/dev/null
-    apt-get install -y -q ca-certificates curl git python3 ufw >/dev/null
-    ok "ca-certificates curl python3 ufw"
+    apt-get install -y -q ca-certificates curl git python3 rsync sudo ufw >/dev/null
+    ok "ca-certificates curl git python3 rsync sudo ufw"
     if ! command -v docker >/dev/null; then
         inf "installing Docker from get.docker.com (log: /var/log/sandbox-setup-docker.log)"
         curl -fsSL https://get.docker.com | sh >/var/log/sandbox-setup-docker.log 2>&1 \
@@ -94,19 +99,38 @@ user_account() {
         usermod -aG docker "$USER_NAME"
     fi
     ok "in the docker group"
-    local home
+    local home keys
     home="$(getent passwd "$USER_NAME" | cut -d: -f6)"
-    if [[ -s /root/.ssh/authorized_keys ]]; then
+    keys="$(mktemp)"
+    { cat /root/.ssh/authorized_keys 2>/dev/null || true; printf '%s\n' "$SSH_KEY_PUB"; } | awk 'NF && !seen[$0]++' > "$keys"
+    if [[ -s "$keys" ]]; then
         if [[ ! -d "$home/.ssh" || "$(stat -c '%a:%u:%g' "$home/.ssh")" != "700:$USER_ID:$GROUP_ID" ]]; then
             install -d -m 700 -o "$USER_NAME" -g "$GROUP_NAME" "$home/.ssh"
         fi
-        if ! cmp -s /root/.ssh/authorized_keys "$home/.ssh/authorized_keys" ||
+        if ! cmp -s "$keys" "$home/.ssh/authorized_keys" ||
             [[ "$(stat -c '%a:%u:%g' "$home/.ssh/authorized_keys")" != "600:$USER_ID:$GROUP_ID" ]]; then
-            install -m 600 -o "$USER_NAME" -g "$GROUP_NAME" /root/.ssh/authorized_keys "$home/.ssh/authorized_keys"
+            install -m 600 -o "$USER_NAME" -g "$GROUP_NAME" "$keys" "$home/.ssh/authorized_keys"
         fi
-        ok "root's SSH keys copied: ssh $USER_NAME@$(hostname -I | cut -d' ' -f1)"
+        ok "SSH keys (root's$([[ -n "$SSH_KEY_PUB" ]] && printf ' and SSH_KEY_PUB')): ssh $USER_NAME@$(hostname -I | cut -d' ' -f1)"
     else
-        wrn "root has no SSH keys to copy: log in as root and use su - $USER_NAME"
+        wrn "no SSH key for $USER_NAME (root has none, SSH_KEY_PUB is empty): log in as root and use su - $USER_NAME"
+    fi
+    rm -f "$keys"
+    if [[ -n "$ADMIN_PASS" ]]; then
+        printf '%s:%s\n' "$USER_NAME" "$ADMIN_PASS" | chpasswd
+        usermod -aG sudo "$USER_NAME"
+        ok "password set, in the sudo group"
+    else
+        inf "no password and no sudo (ADMIN_PASS is empty)"
+    fi
+}
+
+docker_login() {
+    [[ -n "$DOCKERHUB_USER" && -n "$DOCKERHUB_PASS" ]] || return 0
+    if printf '%s' "$DOCKERHUB_PASS" | runuser -u "$USER_NAME" -- docker login -u "$DOCKERHUB_USER" --password-stdin >/dev/null 2>&1; then
+        ok "logged in to Docker Hub as $DOCKERHUB_USER"
+    else
+        wrn "Docker Hub refused the login of $DOCKERHUB_USER: images are pulled without an account"
     fi
 }
 
@@ -145,6 +169,19 @@ read_identity() {
     done < "$file"
 }
 
+read_setup_env() {
+    local file="$1" line key value
+    [[ -f "$file" && -r "$file" ]] || { fail "cannot read setup-env file: $file"; exit 1; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:blank:]]*(SSH_KEY_PUB|ADMIN_PASS|DOCKERHUB_USER|DOCKERHUB_PASS)=(.*)$ ]] || continue
+        key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+        value="${value%"${value##*[![:blank:]]}"}"
+        if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then value="${value:1:-1}"; fi
+        printf -v "$key" '%s' "$value"
+    done < "$file"
+}
+
 validate_identity() {
     local key value
     for key in SANDBOX_USER SANDBOX_GROUP; do
@@ -168,6 +205,10 @@ remote() {
         scp -q -- "$ENV_FILE" "$target:setup.env"
         encoded="--env setup.env "
     fi
+    if [[ -n "$SETUP_ENV" ]]; then
+        scp -q -- "$SETUP_ENV" "$target:setup-env"
+        encoded+="--setup-env setup-env "
+    fi
     if (( ! FIREWALL )); then encoded+="--no-firewall "; fi
     # shellcheck disable=SC2029
     exec ssh -t "$target" "bash setup.sh $encoded"
@@ -178,9 +219,11 @@ main() {
     if [[ "${1:-}" == *@* ]]; then target="$1"; shift; fi
     FIREWALL=1
     ENV_FILE=""
+    SETUP_ENV=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --env) ENV_FILE="${2:?--env needs a file}"; shift ;;
+            --setup-env) SETUP_ENV="${2:?--setup-env needs a file}"; shift ;;
             --no-firewall) FIREWALL=0 ;;
             -h | --help) usage 0 ;;
             *) fail "unknown option: $1"; usage ;;
@@ -191,6 +234,11 @@ main() {
         [[ "$ENV_FILE" == /* ]] || ENV_FILE="$PWD/$ENV_FILE"
         read_identity "$ENV_FILE"
     fi
+    if [[ -z "$SETUP_ENV" && -f "$(dirname "$0")/setup-env" ]]; then SETUP_ENV="$(dirname "$0")/setup-env"; fi
+    if [[ -n "$SETUP_ENV" ]]; then
+        [[ "$SETUP_ENV" == /* ]] || SETUP_ENV="$PWD/$SETUP_ENV"
+        read_setup_env "$SETUP_ENV"
+    fi
     validate_identity
     if [[ -n "$target" ]]; then remote "$target"; fi
     sec "System"
@@ -198,7 +246,12 @@ main() {
     check_account
     packages
     user_account
+    docker_login
     firewall
+    if [[ -n "$SETUP_ENV" ]]; then
+        rm -f -- "$SETUP_ENV"
+        inf "$SETUP_ENV deleted from this machine: it held passwords"
+    fi
     printf "\n%sReady.%s Deploy as %s from your computer:\n" "$B$GRN" "$R" "$USER_NAME"
     printf "  bash deploy.sh %s@VPS\n" "$USER_NAME"
     printf "Fill ~/pcctl/sandbox/.env on the VPS (including the four SANDBOX account settings if customized) and run deploy.sh again.\n"

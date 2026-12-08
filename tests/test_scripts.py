@@ -89,6 +89,42 @@ main "$@"
         self.assertIn("scp: root@fixture:setup.env", result.stdout)
         self.assertIn("ssh: bash setup.sh --env setup.env --no-firewall", result.stdout)
 
+    def test_setup_reads_setup_env_as_text_copies_it_to_the_vps_and_deletes_it_there(self):
+        body = (ROOT / "setup.sh").read_text().rsplit('\nmain "$@"', 1)[0]
+        marker = self.bin / "executed"
+        secrets = self.bin / "setup-env"
+        text = (
+            'SSH_KEY_PUB="ssh-ed25519 AAAAfixture user@host"  \r\n# ADMIN_PASS=ignored\n'
+            f"ADMIN_PASS=p#ss w$(touch '{marker}')rd\nDOCKERHUB_USER='hub'\nDOCKERHUB_PASS=\"\"\nOTHER=x\n"
+        )
+        secrets.write_text(text)
+        fixture = """
+check_system() { printf '[%s]\n' "$SSH_KEY_PUB" "$ADMIN_PASS" "$DOCKERHUB_USER" "$DOCKERHUB_PASS"; }
+check_account() { :; }
+packages() { :; }
+user_account() { :; }
+docker_login() { :; }
+firewall() { :; }
+main "$@"
+"""
+        result = subprocess.run(
+            ["bash", "-c", body + "\n" + fixture, "setup.sh", "--setup-env", str(secrets)],
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"[ssh-ed25519 AAAAfixture user@host]\n[p#ss w$(touch '{marker}')rd]\n[hub]\n[]\n", result.stdout)
+        self.assertFalse(marker.exists())
+        self.assertFalse(secrets.exists())
+        secrets.write_text(text)
+        result = self.run_script("setup.sh", "root@fixture", "--setup-env", str(secrets))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"scp: {secrets}\nscp: root@fixture:setup-env", result.stdout)
+        self.assertIn("ssh: bash setup.sh --setup-env setup-env \n", result.stdout)
+        self.assertNotIn("AAAAfixture", result.stdout)
+        self.assertTrue(secrets.exists())
+
     def test_setup_rejects_invalid_account_settings_without_actions(self):
         env_file = self.bin / "invalid.env"
         for key, value in (

@@ -1,6 +1,6 @@
 # Development tasks. `make check` is what CI runs. ruff and mypy: `pipx install ruff; pipx install mypy==1.18.2`, or any environment
 # that has them on the PATH.
-SHELL_SCRIPTS = scripts/install.sh scripts/setup.sh scripts/deploy.sh scripts/db_utility.sh sandbox/image/bin/sandbox-run sandbox/image/bin/systemd-run sandbox/image/bin/codex sandbox/docker/api/docker-entrypoint.sh sandbox/docker/api/manage sandbox/docker/nginx/watch-keys.sh
+SHELL_SCRIPTS = scripts/install.sh scripts/setup.sh scripts/deploy.sh scripts/db_utility.sh scripts/docker_volume_move.sh scripts/docker_cleanup.sh scripts/swap.sh sandbox/image/bin/sandbox-run sandbox/image/bin/systemd-run sandbox/image/bin/codex sandbox/docker/api/docker-entrypoint.sh sandbox/docker/api/manage sandbox/docker/nginx/watch-keys.sh
 
 .PHONY: check test test-ensure lint format types images sandboxctl
 check: lint types test

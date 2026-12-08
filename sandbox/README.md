@@ -13,6 +13,7 @@ docker compose -f compose.yaml -f compose.local.yaml up -d --build
 # development: the checkout's pcctl, sandboxd and admin bundle in the containers
 docker compose -f compose.yaml -f compose.local.yaml -f compose.dev.yaml up -d --build
 # a VPS, from your computer: prepare it once as root, then deploy (fill pcctl/sandbox/.env when asked, run again)
+cp ../scripts/setup-env.template ../scripts/setup-env    # optional: the user's SSH key, password, Docker Hub login
 bash ../scripts/setup.sh root@VPS
 bash ../scripts/deploy.sh agent@VPS
 ```

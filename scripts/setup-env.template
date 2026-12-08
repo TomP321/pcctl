@@ -1,0 +1,11 @@
+# Host settings for setup.sh. Copy to `setup-env` beside setup.sh and fill what you need; every value is optional.
+# One KEY=value per line, quotes allowed, no comment after a value. setup.sh never executes this file, copies it
+# to the VPS when run from your computer, and deletes the copy on the VPS when it is done.
+
+# A public key allowed to log in as the user, beside root's keys.
+SSH_KEY_PUB=""
+# The user's password: with one it joins the sudo group; empty, no password and no sudo.
+ADMIN_PASS=""
+# A Docker Hub account for the user, to pull images without the anonymous limit.
+DOCKERHUB_USER=""
+DOCKERHUB_PASS=""

@@ -10,6 +10,7 @@ Recorded HTML opens in an isolated browser origin.
 [Quick start](../../README.md) · [guides](../README.md)
 
 ```
+cp setup-env.template setup-env        # optional, fill it: the user's SSH key, password, Docker Hub login
 bash setup.sh root@VPS                 # prepare the VPS once (optional --env .env)
 bash deploy.sh agent@VPS               # clones the latest release into ~/pcctl, writes ~/pcctl/sandbox/.env, exits 1
 # On the VPS as agent: fill SERVER_NAME and CERTBOT_EMAIL in ~/pcctl/sandbox/.env
@@ -31,8 +32,20 @@ commented, in [`env.example`](../../env.example): add a line to `.env` only to c
 A public domain needs: the name pointing to the host, ports 80 and 443 reachable (Let's Encrypt).
 The command-line options of `init` override `.env` when creating a deployment: `--cuda`, `--headless`, `--image`, `--name`, `--https-port`, `--bind`, `--claude`, `--codex` (`--help`).
 
-Download both scripts, or use them from a clone. Run [`setup.sh`](../../../scripts/setup.sh) as root once
+Download the scripts, or use them from a clone. Run [`setup.sh`](../../../scripts/setup.sh) as root once
 (Docker, git, user and group `agent` with UID/GID 10001, root's SSH keys, the firewall open to SSH, 80 and 443).
+A file `setup-env` beside it, copied from [`setup-env.template`](../../../scripts/setup-env.template), gives the
+user what root's keys do not:
+
+| In `setup-env` (all optional) | |
+|---|---|
+| `SSH_KEY_PUB` | a public key added to the user's `authorized_keys`, beside root's |
+| `ADMIN_PASS` | the user's password; with one it joins the sudo group, without one it has neither |
+| `DOCKERHUB_USER`, `DOCKERHUB_PASS` | `docker login` as the user, to pull without the anonymous limit |
+
+The file is read as text and never executed, copied to the VPS when `setup.sh` runs from your computer, and
+deleted from the VPS at the end. `--setup-env FILE` names another file.
+
 Then run [`deploy.sh`](../../../scripts/deploy.sh) as `agent`, from your computer or on the VPS. It clones the
 latest release tag into `~/pcctl` (on later runs it fetches and checks out the newest tag; `--ref` chooses
 one), and runs the sandbox from `~/pcctl/sandbox` with `compose.yaml` and `compose.prod.yaml` (and
@@ -60,6 +73,17 @@ name or ID conflicts, so an existing VPS with the correct IDs but other account 
 those names explicitly in its deployment settings rather than creating a second account.
 
 Its options: `bash deploy.sh --help` ([scripts](../../../scripts/README.md)).
+
+### The host's disk
+
+On the host, as root ([scripts](../../../scripts/README.md#the-hosts-disk)):
+
+```
+sudo bash docker_volume_move.sh -s sandbox_workers -d /mnt/data/volumes/sandbox_workers   # a volume to another disk
+sudo bash docker_volume_move.sh -s sandbox_workers --restore                              # and back
+sudo bash docker_cleanup.sh              # every container, image and build cache; volumes kept; then deploy.sh
+sudo bash swap.sh 8                      # 8 GB of swap until the next reboot (off, status)
+```
 
 ## The folder
 

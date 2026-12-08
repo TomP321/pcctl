@@ -8,3 +8,4 @@ build/
 sandbox/data/
 sandbox/.env
 sandbox/local-ca*.pem
+scripts/setup-env
