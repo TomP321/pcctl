@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0
 
 Added
 - Admin, session detail: a **Network** tab with every HTTP request made from the session's container and from those of its tasks, by an agent, a script, `curl` or the browser: time, program, method, host, path, status, duration and size, and for each request its headers and the first part of its bodies. A recorder in every container (`sandbox-httptrace`, a proxy on the loopback that the session points its programs at, with a certificate authority of the container's own) reads HTTP and decrypts HTTPS spoken as HTTP/1.1; a connection it cannot read (HTTP/2 only, a pinned certificate, a host of `SANDBOX_HTTP_TRACE_PASS`) is listed as a tunnel with its byte counts. Secret headers, cookies and credential fields of bodies and addresses are masked before a line is written. `SANDBOX_HTTP_TRACE` (default 1; 0 turns it off), `SANDBOX_HTTP_TRACE_BODY_KB` (32) and `SANDBOX_HTTP_TRACE_PASS` in `.env`; the monitor's `GET /monitor/requests` and `GET /monitor/requests/<id>`, and its new `http` source. Needs the new image: containers of an older image record nothing.
