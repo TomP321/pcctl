@@ -28,6 +28,7 @@ class Config:
     config_home: str
     pointer_glide_ms: str
     task_window: str
+    opencode_screenshot: bool
 
     @classmethod
     def from_env(cls) -> Config:
@@ -70,4 +71,6 @@ class Config:
             config_home=env.get("XDG_CONFIG_HOME") or str(Path(home) / ".config"),
             pointer_glide_ms=env.get("SANDBOX_POINTER_GLIDE_MS") or "300",
             task_window=(env.get("SANDBOX_TASK_WINDOW") or "maximized").lower(),
+            opencode_screenshot=(env.get("SANDBOX_OPENCODE_SCREENSHOT") or "").strip().lower()
+            in ("1", "true", "yes", "on"),
         )

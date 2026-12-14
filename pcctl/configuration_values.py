@@ -61,6 +61,7 @@ def defaults() -> dict[str, object]:
         "perf_alert_min_interval_s": 20,
         "perf_thresholds": {},
         "feedback_screenshot": True,
+        "opencode_feedback_screenshot": False,
         "default_monitor": 1,
         "overlay": True,
         "overlay_hold_s": 45,

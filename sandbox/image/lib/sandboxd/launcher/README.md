@@ -58,7 +58,7 @@ Let `project` be the configured project name.
 
 The worker environment forwards only configured entries from `PASS_ENV` in `configuration.py`:
 account credentials, unattended mode, agent model/effort, OpenCode's endpoint and watch settings (see [image settings](../README.md#settings)),
-resolution, task window and the request recorder's `SANDBOX_HTTP_TRACE`, `_BODY_KB` and `_PASS` (see [session settings](../session/README.md#settings)), and TZ (inherited time zone).
+resolution, task window, `SANDBOX_OPENCODE_SCREENSHOT` and the request recorder's `SANDBOX_HTTP_TRACE`, `_BODY_KB` and `_PASS` (see [session settings](../session/README.md#settings)), and TZ (inherited time zone).
 External paths retain their original spelling for logs, environment and literal checks. The CLI validates
 the deployment IDs; invalid numeric launcher ID settings are reported and fall back to the published IDs.
 

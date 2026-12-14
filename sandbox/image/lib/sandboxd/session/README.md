@@ -32,6 +32,7 @@ environment tables. It calls the account, graphics, service and pcctl programs.
 | `SANDBOX_SYSTEM_BUS_CONF` | `/etc/sandbox/system-bus.conf` | Optional system bus configuration. |
 | `SANDBOX_POINTER_GLIDE_MS` | `300` | Pointer glide duration. |
 | `SANDBOX_TASK_WINDOW` | `maximized` | Task terminal window mode (0 disables it). |
+| `SANDBOX_OPENCODE_SCREENSHOT` | `0` | `1`: every desktop action of OpenCode returns the screenshot taken after it; `0`: OpenCode asks for one. |
 | `SANDBOX_HTTP_TRACE` | `1` | Record the HTTP requests of the session's programs; `0` leaves the session without recorder and proxy. `SANDBOX_HTTP_TRACE_LISTEN`, `_BODY_KB` and `_PASS` are the recorder's ([httptrace](../httptrace/README.md#settings)). |
 
 Paths supplied externally retain their spelling in the session environment. The system bus socket uses
@@ -52,6 +53,9 @@ Paths supplied externally retain their spelling in the session environment. The 
 - Register pcctl's MCP server, journal hooks and notes; merge missing settings without discarding user values.
   The glide and task terminal make pointer movements and shell work visible in recordings. Headless tasks
   disable task windows and retain terminal records.
+  `SANDBOX_OPENCODE_SCREENSHOT` is the exception: it is written to pcctl's `opencode_feedback_screenshot` at
+  every start, over a stored value, because the home outlives the container and `.env` is where it is set;
+  `pcctl ensure`, which runs right after, puts it in OpenCode's registration.
 - Mutter's Xwayland display and private Xauthority file are propagated to programs outside its process tree.
   Wait for the desktop to settle and consume the initial pointer event before agents use it. Keep the pcctl
   desktop session open so the virtual keyboard exists when applications launch.

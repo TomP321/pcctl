@@ -54,5 +54,8 @@ when an execution ends, with the last text of the model. Decisions the plugin ho
 - the agent is the server process (`opencode serve`), which runs the plugin and the MCP server: `opencode run`
   and the terminal interface are its clients, and `agent.scan` leaves them out.
 The registration sets `PCCTL_FEEDBACK_SCREENSHOT=0`: a local model pays for every picture again at each turn,
-so OpenCode gets a screenshot when it asks for one. A configuration with comments is not rewritten: the
-report gives the `opencode mcp add` command instead.
+so OpenCode gets a screenshot when it asks for one. The user config key `opencode_feedback_screenshot` (false)
+turns that around: when true the registration sets `1` and every action of OpenCode returns the screenshot
+taken after it, as for the other agents. The next `pcctl ensure` rewrites the entry after the key changes, and
+OpenCode reads it when it starts. A configuration with comments is not rewritten: the report gives the
+`opencode mcp add` command instead.

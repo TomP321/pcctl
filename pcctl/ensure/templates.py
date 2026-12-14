@@ -64,10 +64,11 @@ def codex_entry(settings: EnsureConfiguration) -> Wire:
 
 def opencode_entry(settings: EnsureConfiguration) -> Wire:
     """Return the OpenCode registration entry."""
+    feedback = "1" if settings.base.get("opencode_feedback_screenshot") is True else "0"
     return {
         "type": "local",
         "command": [str(settings.base.bin), "mcp"],
-        "environment": {"PCCTL_FEEDBACK_SCREENSHOT": "0"},
+        "environment": {"PCCTL_FEEDBACK_SCREENSHOT": feedback},
     }
 
 

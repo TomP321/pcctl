@@ -50,6 +50,20 @@ class EnsureOpenCodeTest(unittest.TestCase):
             ensure_opencode(settings, again)
             self.assertEqual((report.problems, len(report.changed), again.changed), ([], 3, []))
 
+    def test_the_registration_follows_the_setting_for_the_screenshot_after_each_action(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            quiet = self.settings(Path(directory))
+            quiet.opencode_dir.mkdir(parents=True)
+            eager = replace(
+                quiet, base=replace(quiet.base, settings={**quiet.base.settings, "opencode_feedback_screenshot": True})
+            )
+            for settings, wanted, changes in ((quiet, "0", 3), (eager, "1", 1), (eager, "1", 0), (quiet, "0", 1)):
+                report = Report()
+                ensure_opencode(settings, report)
+                entry = json.loads(quiet.opencode_json.read_text())["mcp"]["servers"]["pc"]
+                self.assertEqual(entry["environment"], {"PCCTL_FEEDBACK_SCREENSHOT": wanted})
+                self.assertEqual((report.problems, len(report.changed)), ([], changes))
+
     def test_a_config_with_comments_is_left_alone(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             settings = self.settings(Path(directory))

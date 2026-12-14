@@ -54,6 +54,7 @@ when recovery is needed.
 | `task_window`, `task_window_linger_s`, `task_window_font_pt`, `task_cast` | false, 20, 13, false | Optional task window (true or "maximized"), linger, font and terminal recording. |
 | `perf_interval_s`, `perf_alert_min_interval_s`, `perf_thresholds` | 2.0, 20, {} | Telemetry sampling, alert interval and custom thresholds. |
 | `feedback_screenshot`, `default_monitor` | true, 1 | Post-action image and agents' monitor; index or connector; fall back to primary. |
+| `opencode_feedback_screenshot` | false | Post-action image for OpenCode: `pcctl ensure` writes it in OpenCode's registration, where it wins over `feedback_screenshot`. |
 | `overlay`, `overlay_hold_s`, `overlay_colors`, `overlay_in_screenshots` | true, 45, {}, false | Agent band, silence timeout, custom colors and visibility in images. |
 | `journal`, `journal_text`, `journal_tools` | true, true, true | Record activities, text instead of just lengths, and non-desktop hook events. |
 | `journal_max_mb`, `journal_keep` | 5, 4 | Decimal MB rotation threshold and retained copies. |

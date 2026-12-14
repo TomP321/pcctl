@@ -91,7 +91,8 @@ def register_agents(state: Session) -> None:
             "maximized",
         ),
     }
-    merged = {**wanted, **current}
+    # the deployment's setting wins over a stored value: pcctl ensure writes it in OpenCode's registration
+    merged = {**wanted, **current, "opencode_feedback_screenshot": state.config.opencode_screenshot}
     if not state.config.desktop:
         merged["task_window"] = False
     if merged != current:

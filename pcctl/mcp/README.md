@@ -18,7 +18,7 @@ The HTTP gateway shares its dispatch, tool definitions and view state rather tha
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `PCCTL_HEADLESS`, `SANDBOX_DESKTOP` | desktop enabled | Select headless instructions and only performance tools. |
-| `PCCTL_FEEDBACK_SCREENSHOT` | user config `feedback_screenshot` (true) | Override post-action screenshot default for one client. |
+| `PCCTL_FEEDBACK_SCREENSHOT` | user config `feedback_screenshot` (true) | Override post-action screenshot default for one client. OpenCode's registration sets it from `opencode_feedback_screenshot` ([ensure](../ensure/README.md)). |
 
 JSON-RPC notifications produce no answer; batches are dispatched in order. Requests with unknown methods,
 invalid JSON or failing handlers retain the legacy error codes. Initialization negotiates the supported

@@ -161,6 +161,24 @@ class SessionTest(unittest.TestCase):
             ):
                 self.assertEqual(service.serve(session), 17)
 
+    def test_the_deployment_decides_whether_opencode_gets_a_screenshot_after_each_action(self) -> None:
+        from sandboxd.session.settings import register_agents
+
+        on, off = {"SANDBOX_OPENCODE_SCREENSHOT": "1"}, {"SANDBOX_OPENCODE_SCREENSHOT": "0"}
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(SessionConfig.from_env().opencode_screenshot)
+        with tempfile.TemporaryDirectory() as directory:
+            stored = Path(directory) / ".config" / "pcctl" / "config.json"
+            for env, wanted in ((on, True), (off, False), (on, True)):
+                with patch.dict(os.environ, env):
+                    config = replace(SessionConfig.from_env(), home=directory, config_home=str(stored.parents[1]))
+                with patch("sandboxd.session.settings.subprocess.run") as run:
+                    run.return_value.stdout = run.return_value.stderr = ""
+                    register_agents(Session(replace(config, pcctl="pcctl-fixture")))
+                self.assertEqual(run.call_args.args[0], ["pcctl-fixture", "ensure", "--quiet"])
+                written = json.loads(stored.read_text())
+                self.assertEqual((written["opencode_feedback_screenshot"], written["pointer_glide_ms"]), (wanted, 300))
+
     def test_supervision_retains_backoff_and_vital_exit(self):
         from sandboxd.session.services import Service
 
