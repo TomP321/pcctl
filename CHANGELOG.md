@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12.0
 
 Added
 - Admin Usage: **Refresh** next to the account limits asks Claude Code and Codex for their subscription limits now, without a model call, instead of waiting for an agent to work. Claude Code answers through its `/usage` command, Codex through its app-server; the toast says which agents answered and why another did not. `sandbox-limits refresh` in the image, the launcher's `POST /accounts/limits`, `POST /api/admin/accounts/limits/refresh`. The monitor keeps a subscription window of any length a reading names.
