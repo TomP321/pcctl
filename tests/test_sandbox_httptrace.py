@@ -419,7 +419,8 @@ class MonitorRequestsTest(unittest.TestCase):
         self.assertEqual([row["kind"] for row in self.rows(limit=1)], ["tunnel"])
         detail = request_detail(self.monitor, rows[0]["id"])
         self.assertEqual((detail["machine"], detail["request"]["text"]), ("main", "hello server"))
-        self.assertIsNone(request_detail(self.monitor, rows[0]["id"][:-1] + "0"))
+        other = "1" if rows[0]["id"].endswith("0") else "0"
+        self.assertIsNone(request_detail(self.monitor, rows[0]["id"][:-1] + other))
         self.assertIsNone(request_detail(self.monitor, "main~not-a-time~00000000"))
         text = requests_text(rows)
         self.assertIn("curl  POST https://api.example.test/v1/items  201  40 ms", text)
