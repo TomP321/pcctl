@@ -109,6 +109,12 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
   timeout; 502 with one sentence when the launcher cannot be reached or refuses the token; its 400, 404 and 409
   become 422, 404 and 409. Only `claude` and `codex` log in with the browser: `opencode` is refused with 422
   before the launcher is called.
+- `POST /api/admin/accounts/{agent}/logout`: forget the agent's login and answer the GET document. For `claude`
+  and `codex` the launcher first removes the login stored in the sandbox (`POST /accounts/logout`); then, for
+  the three agents, the login becomes `none`, which clears the stored secrets by the selection rules (OpenCode
+  keeps its `base_url`, `model` and `context`). When the launcher cannot be reached (502) or refuses (409),
+  nothing is changed; a launcher without the route, from an older image, answers 409 with that sentence. 422
+  for another agent.
 - `GET /api/admin/updates?refresh=`: `checked`, `software` (`name`, `installed`, `available`, `update`),
   `suggestions` (`kind` image, agent or model, `title`, `detail`, `agent`, `model`, `command`) and `errors` (one
   sentence per source that did not answer); `refresh=true` reads the sources again.
@@ -167,7 +173,8 @@ Accounts are written through `agent_accounts` (atomic replacement, files 0600), 
 uses. Each change records `accounts.updated` whose target lists the fields that changed (`claude.login,
 claude.anthropic_api_key`, `opencode.base_url`), never values; `accounts.login_started` records the agent, and
 `accounts.login_finished` the agent and its final state, once, the first time the API sees it (the identifiers
-already recorded are kept in memory). The control token is not the gateway's: the launcher accepts it only on
+already recorded are kept in memory). A logout records `accounts.logged_out` with the agent, then the
+`accounts.updated` of its change. The control token is not the gateway's: the launcher accepts it only on
 its account routes, so neither token opens the other's routes. A change reaches containers created after it.
 
 Administrative events store the UTC epoch time, actor, action, target and originating IP, not credentials.

@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
-import type { AccountReport, Accounts as AccountsDocument, AgentReport, Updates as UpdatesDocument } from "@/api/types"
+import type {
+    AccountReport,
+    Accounts as AccountsDocument,
+    AgentName,
+    AgentReport,
+    Updates as UpdatesDocument,
+} from "@/api/types"
 import { Accounts } from "@/features/settings/Accounts"
 import { Updates } from "@/features/settings/Updates"
 
@@ -106,6 +112,12 @@ function view(page: "accounts" | "updates", document = accounts()) {
     const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
         const path = String(input)
         if (path === "/api/admin/accounts") return Response.json(document)
+        const left = /^\/api\/admin\/accounts\/(\w+)\/logout$/.exec(path)
+        if (left) {
+            const after = report()
+            after.agents[left[1] as AgentName] = agent({})
+            return Response.json(accounts(after))
+        }
         if (path.startsWith("/api/admin/updates/dismiss")) return Response.json({ ...updates(), suggestions: [] })
         if (path.startsWith("/api/admin/updates")) return Response.json(updates())
         return new Response("{}", { status: 404 })
@@ -176,6 +188,28 @@ describe("Logins in the sandbox", () => {
         expect(within(none).getByText("Not logged in")).toBeVisible()
         expect(within(none).getByText("Set an OpenAI-compatible endpoint below.")).toBeVisible()
         expect(within(none).getByText("not set")).toBeVisible()
+    })
+
+    it("logs an agent out after a confirmation, and offers it only where there is a login", async () => {
+        const { fetch } = view("accounts")
+        const logouts = () => fetch.mock.calls.filter(([input]) => String(input).endsWith("/logout"))
+        const claude = await screen.findByRole("article", { name: "Claude Code login" })
+        expect(screen.queryByRole("button", { name: "Log out Codex" })).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Log out OpenCode" }))
+        expect(await screen.findByText(/the endpoint's API key is removed/)).toBeVisible()
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+        fireEvent.click(within(claude).getByRole("button", { name: "Log out Claude Code" }))
+        const dialog = await screen.findByRole("alertdialog")
+        expect(within(dialog).getByText("Log out Claude Code?")).toBeVisible()
+        expect(within(dialog).getByText(/forgets the login stored in its home/)).toBeVisible()
+        expect(logouts()).toEqual([])
+        fireEvent.click(within(dialog).getByRole("button", { name: "Log out" }))
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Log out Claude Code" })).toBeNull())
+        expect(within(screen.getByRole("article", { name: "Claude Code login" })).getByText("No login")).toBeVisible()
+        const [[path, init]] = logouts() as [[string, RequestInit]]
+        expect([path, init.method]).toEqual(["/api/admin/accounts/claude/logout", "POST"])
+        expect(new Headers(init.headers).get("X-Requested-With")).toBe("sandbox-admin")
     })
 
     it("shows OpenCode as not in the image when an older image reports two agents", async () => {

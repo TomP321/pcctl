@@ -14,7 +14,7 @@ Settings → **Accounts** chooses how Claude Code, Codex and OpenCode log in and
 to the task and session containers created after it. The page shows a card per agent with what the sandbox reports about its
 login (logged in, expiring within 3 days, expired or not; how: browser subscription login, token, API key; the
 account, plan, expiry, last refresh, version with a link to Updates when a newer one is out; the plain lines under
-"What the sandbox printed"; Refresh asks again; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
+"What the sandbox printed"; Refresh asks again; **Log out** on the card of an agent that has a login, below; when the launcher cannot be reached, its sentence instead), the switch **Agents act without
 asking for permission**, and a card per agent: the login method (Subscription, API key, None), the API key as
 `set (…abcd)` with Replace and Clear (clearing the key of the API key method selects None), Claude's optional
 long-lived token, the model (a select: the models the account offers, then the others this release knows, with
@@ -24,6 +24,15 @@ first saves that method if it is not the stored one, then starts the login in th
 dialog that polls every two seconds: the sign-in link (new tab), Codex's one-time code with a Copy button, and for
 Claude the field "Paste the code shown after you approve". The dialog ends with success (and refreshes the status)
 or the last lines of the output; Cancel stops the login.
+
+**Log out** is on the login card of every agent the sandbox reports with a login (a browser login, a token, an
+API key, Codex's `auth.json`, OpenCode's endpoint), whatever method is stored. It asks for confirmation, saying
+what is removed, then calls `POST /api/admin/accounts/{agent}/logout`: for Claude Code and Codex the sandbox
+forgets the login stored in its home and in the homes of its containers, and the stored token or key is
+cleared; for OpenCode the endpoint's key is cleared and the base URL, model and context window stay. The login
+method becomes None, and the page shows the backend's answer. New containers start without the account; a
+container already running keeps its login until it ends. Choosing None and saving clears only what is stored
+in these settings: a browser login stays in the sandbox's home until Log out.
 
 OpenCode talks to an OpenAI-compatible endpoint, so its card differs: the login method is **OpenAI-compatible
 endpoint** or **None**, and there is no browser login. With the endpoint the card shows the Base URL, the optional

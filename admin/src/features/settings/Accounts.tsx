@@ -7,6 +7,7 @@ import { Heading } from "@/app/heading"
 import { QueryState } from "@/components/states"
 import { agentTitles } from "./account-fields"
 import { AgentCard } from "./AgentCard"
+import { Confirm } from "./Confirm"
 import { LoginDialog } from "./LoginDialog"
 import { LoginStatus } from "./LoginStatus"
 import { useUpdates } from "./update-check"
@@ -41,11 +42,19 @@ function Autonomous({ on, busy, onChange }: { on: boolean; busy: boolean; onChan
     )
 }
 
+/** What a logout removes, said before it happens: OpenCode has an endpoint, the others an account. */
+function logoutEffect(agent: AgentName) {
+    if (agent === "opencode")
+        return "Its login method becomes None and the endpoint's API key is removed; the base URL, the model and the context window stay. New task and session containers start without an endpoint."
+    return "The sandbox forgets the login stored in its home and in the homes of its containers, and the token or key stored in these settings; the login method becomes None. New task and session containers start without an account; a container already running keeps its login until it ends."
+}
+
 export function Accounts() {
     const client = useQueryClient()
     const accounts = useQuery({ queryKey: ["admin", "accounts"], queryFn: admin.accounts })
     const updates = useUpdates()
     const [login, setLogin] = useState<{ agent: AgentName; id: string } | null>(null)
+    const [leaving, setLeaving] = useState<AgentName | null>(null)
     const change = useMutation({
         mutationFn: (body: AccountsChange) => admin.changeAccounts(body),
         onSuccess: (document, body) => {
@@ -69,6 +78,14 @@ export function Accounts() {
         onSuccess: (started) => setLogin(started),
         onError: (error) => toast.error(failureMessage(error)),
     })
+    const logout = useMutation({
+        mutationFn: (agent: AgentName) => admin.logOutAccount(agent),
+        onSuccess: (document, agent) => {
+            client.setQueryData(["admin", "accounts"], document)
+            toast.success(`${agentTitles[agent]} logged out`)
+        },
+        onError: (error) => toast.error(failureMessage(error)),
+    })
     return (
         <>
             <Heading
@@ -83,6 +100,8 @@ export function Accounts() {
                             software={updates.data?.software}
                             refreshing={accounts.isFetching}
                             onRefresh={() => void accounts.refetch()}
+                            leaving={logout.isPending ? logout.variables : null}
+                            onLogout={setLeaving}
                         />
                         <Autonomous
                             on={value.autonomous}
@@ -107,6 +126,16 @@ export function Accounts() {
                 )}
             </QueryState>
             {login && <LoginDialog agent={login.agent} id={login.id} onClose={() => setLogin(null)} />}
+            {leaving && (
+                <Confirm
+                    title={`Log out ${agentTitles[leaving]}?`}
+                    action="Log out"
+                    onConfirm={() => logout.mutate(leaving)}
+                    onClose={() => setLeaving(null)}
+                >
+                    {logoutEffect(leaving)}
+                </Confirm>
+            )}
         </>
     )
 }

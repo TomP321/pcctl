@@ -185,7 +185,10 @@ The admin's Settings → **Accounts** page chooses, for Claude Code and Codex, t
 API key or none), the key or Claude's long-lived token, the model and the effort, and whether the agents act
 without asking for permission. **Log in with the browser** runs `claude auth login` or `codex login
 --device-auth` in the sandbox container and shows the sign-in link (and Codex's code); for Claude, paste the
-code shown after the approval. The page also shows what the sandbox reports about each account.
+code shown after the approval. The page also shows what the sandbox reports about each account, with **Log
+out** on an account that has a login: the sandbox forgets it (the browser login in its home and in the homes
+of its containers, the stored token or key) and the login method becomes None; a container already running
+keeps its login until it ends.
 
 OpenCode has no account: it works with a model served at an OpenAI-compatible endpoint (vLLM, llama.cpp,
 Ollama, a gateway). Give the page the base URL (`http://HOST:PORT/v1`), the model's name as the endpoint lists

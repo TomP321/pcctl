@@ -1,6 +1,17 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { CircleAlert, CircleCheck, CircleX, Globe, KeyRound, Plug, RefreshCw, Ticket, FileKey } from "lucide-react"
+import {
+    CircleAlert,
+    CircleCheck,
+    CircleX,
+    FileKey,
+    Globe,
+    KeyRound,
+    LogOut,
+    Plug,
+    RefreshCw,
+    Ticket,
+} from "lucide-react"
 import type { Accounts, AgentName, AgentReport, ReportedMethod, SoftwareVersion } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -67,11 +78,15 @@ export function AgentLogin({
     report,
     update,
     now,
+    leaving,
+    onLogout,
 }: {
     agent: AgentName
     report: AgentReport
     update?: SoftwareVersion
     now: number
+    leaving: boolean
+    onLogout: () => void
 }) {
     const state = health(report, now)
     const method = methods[report.method] ?? methods.none
@@ -134,6 +149,17 @@ export function AgentLogin({
                     {report.effort ? `, ${report.effort} effort` : ""}
                 </Fact>
             </dl>
+            {report.method !== "none" && (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Log out ${agentTitles[agent]}`}
+                    disabled={leaving}
+                    onClick={onLogout}
+                >
+                    <LogOut /> {leaving ? "Logging out…" : "Log out"}
+                </Button>
+            )}
         </article>
     )
 }
@@ -158,11 +184,15 @@ export function LoginStatus({
     software,
     refreshing,
     onRefresh,
+    leaving,
+    onLogout,
 }: {
     accounts: Accounts
     software?: SoftwareVersion[]
     refreshing: boolean
     onRefresh: () => void
+    leaving: AgentName | null
+    onLogout: (agent: AgentName) => void
 }) {
     const report = accounts.report
     const [now] = useState(Date.now)
@@ -185,6 +215,8 @@ export function LoginStatus({
                                 report={reported}
                                 update={software?.find((item) => item.name === agentTitles[agent])}
                                 now={now}
+                                leaving={leaving === agent}
+                                onLogout={() => onLogout(agent)}
                             />
                         ) : (
                             <AbsentAgent key={agent} agent={agent} />

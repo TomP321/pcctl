@@ -15,8 +15,9 @@ Functions call the injected Docker client and the persistent record helpers.
 - `models`: typed container listing.
 - `containers`: container, exec and network operations.
 - `project`: the Compose project's main container, and the read-only mounts of `SANDBOX_DEV_SOURCE`.
-- `logins`: prepare homes and synchronize renewed credentials.
+- `logins`: prepare homes, synchronize renewed credentials and remove an agent's login from every home.
 - `account_logins`: subscription logins run in the sandbox container for the backend.
+- `account_logout`: the logout route: the agent's own logout in the sandbox container, then `logins.forget_login`.
 - `account_status`: the account status route: `sandbox-accounts status --json` in the sandbox container, and the
   image and Compose files that started it (the labels `com.docker.compose.project.config_files` and `working_dir`).
 - `login_output`: plain text, link and device code from a login's terminal output.
@@ -71,7 +72,7 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   launcher's own environment is forwarded as before.
 - `/accounts/status` (GET → `{"lines", "report", "deployment"}`; `report` is null for an image older than the
   report, `deployment` is `{"image", "compose_files", "folder"}`), `/accounts/login` (POST `{"agent"}` → `{"id"}`), `/accounts/login/<id>` (GET, DELETE)
-  and `/accounts/login/<id>/input` (POST `{"text"}`) serve the backend only: they accept the control token and
+  `/accounts/login/<id>/input` (POST `{"text"}`) and `/accounts/logout` (POST `{"agent"}` → `{"ok": true}`) serve the backend only: they accept the control token and
   nothing else, and the task routes refuse the control token, so the gateway's token cannot start logins and the
   backend's cannot run tasks. Errors: 400 for a bad request, 404 for an unknown login, 409 when a login of that
   agent is already running or the sandbox container is not running.
@@ -87,6 +88,16 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   group). `codex login` deletes the stored login as it starts, so Codex logs in to a fresh `CODEX_HOME` and its
   `auth.json` replaces `~/.codex/auth.json` only on success: a cancelled or failed login keeps the old one.
   A successful login is stored in the sandbox home and reaches new workers through the existing login copies.
+- A logout (`claude` or `codex`; 400 for another agent, 409 while a login of that agent runs) runs the agent's
+  own logout in the main container (`claude auth logout`, `codex logout`, through `sandbox-run`, 30 seconds at
+  most), which also clears the account the agent remembers, then removes the login file
+  (`.claude/.credentials.json`, `.codex/auth.json`) from the sandbox home and from every worker home. The files
+  are removed also when the command did not run (the main container stopped) or failed: that is logged in one
+  sentence. A file that cannot be removed answers 409 with the homes that keep it. `sync_logins`, `prepare_home`
+  and `sync_logins_from` read and copy a login under the launcher's lock, and `forget_login` removes under it,
+  so a copy read before a logout is never written after it. No home takes a login back afterwards: copies go
+  only to homes that hold one, and the sandbox home takes a renewal only while it holds a login. A container
+  running at the logout keeps what its agent holds in memory, and may write it again in its own home only.
 - `<workers>/.launcher/<id>.json` records starts, turns, current container and removal; task IDs and session
   UUIDs select the existing naming scheme. The task prompt must exist before starting a turn.
 - The lock serializes slot checks/creation and phase transitions. `make_room` runs before the locked

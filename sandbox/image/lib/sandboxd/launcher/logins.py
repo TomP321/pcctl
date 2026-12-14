@@ -10,9 +10,10 @@ from ..common import Document
 from .containers import is_session
 from .context import Launcher, WorkerState, say
 
+LOGIN_FILES = {"claude": ".claude/.credentials.json", "codex": ".codex/auth.json"}
 LOGINS: tuple[tuple[str, Callable[[Document], Any]], ...] = (
-    (".claude/.credentials.json", lambda d: (d.get("claudeAiOauth") or {}).get("expiresAt") or 0),
-    (".codex/auth.json", lambda d: str(d.get("last_refresh") or "")),
+    (LOGIN_FILES["claude"], lambda d: (d.get("claudeAiOauth") or {}).get("expiresAt") or 0),
+    (LOGIN_FILES["codex"], lambda d: str(d.get("last_refresh") or "")),
 )
 CLAUDE_ACCOUNT_KEYS = ("oauthAccount", "userID", "hasCompletedOnboarding", "lastOnboardingVersion")
 
@@ -56,28 +57,41 @@ def homes(state: Launcher) -> list[Path]:
 def sync_logins(state: Launcher) -> None:
     """Synchronize renewed logins across worker homes."""
     for rel, newness in LOGINS:
-        copies = []
-        for h in homes(state):
-            p = h / rel
-            doc = read_json(p)
-            if doc is not None:
-                try:
-                    with p.open("rb") as f:
-                        copies.append((newness(doc), p, f.read()))
-                except OSError:
-                    pass
-        if len(copies) < 2:
-            continue
-        best = max(copies, key=lambda c: c[0])
-        for key, p, contents in copies:
-            if key < best[0] and contents != best[2]:
-                try:
-                    write_owned(state, p, best[2])
-                    say(
-                        f"login {rel}: renewed copy taken to {str(p).split('/')[1] if str(p).startswith(state.config.main_home) else os.path.relpath(p, state.config.workers)}"
-                    )
-                except OSError as e:
-                    say(f"cannot update {p}: {e}")
+        # forget_login() takes the lock too: a copy read before a logout is not written after it
+        with state.lock:
+            sync_login(state, rel, newness)
+
+
+def sync_login(state: Launcher, rel: str, newness: Callable[[Document], Any]) -> None:
+    """Take the newest copy of one login file to the homes that hold an older one.
+
+    Args:
+        state: The launcher's state.
+        rel: The login file, relative to a home.
+        newness: Orders two copies of that file.
+    """
+    copies = []
+    for h in homes(state):
+        p = h / rel
+        doc = read_json(p)
+        if doc is not None:
+            try:
+                with p.open("rb") as f:
+                    copies.append((newness(doc), p, f.read()))
+            except OSError:
+                pass
+    if len(copies) < 2:
+        return
+    best = max(copies, key=lambda c: c[0])
+    for key, p, contents in copies:
+        if key < best[0] and contents != best[2]:
+            try:
+                write_owned(state, p, best[2])
+                say(
+                    f"login {rel}: renewed copy taken to {str(p).split('/')[1] if str(p).startswith(state.config.main_home) else os.path.relpath(p, state.config.workers)}"
+                )
+            except OSError as e:
+                say(f"cannot update {p}: {e}")
 
 
 def prepare_home(state: Launcher, tid: str) -> Path:
@@ -110,10 +124,11 @@ def prepare_home(state: Launcher, tid: str) -> Path:
         write_owned(state, home / ".claude.json", json.dumps(account, indent=2).encode())
     for rel, newness in LOGINS:
         src, dst = Path(state.config.main_home) / rel, home / rel
-        a, b = read_json(src), read_json(dst)
-        if a is not None and (b is None or newness(a) > newness(b)):
-            with src.open("rb") as f:
-                write_owned(state, dst, f.read())
+        with state.lock:
+            a, b = read_json(src), read_json(dst)
+            if a is not None and (b is None or newness(a) > newness(b)):
+                with src.open("rb") as f:
+                    write_owned(state, dst, f.read())
     return home
 
 
@@ -121,8 +136,40 @@ def sync_logins_from(state: Launcher, tid: str) -> None:
     """Copy renewed logins from a departing worker."""
     for rel, newness in LOGINS:
         src, dst = Path(state.config.workers) / tid / rel, Path(state.config.main_home) / rel
-        a, b = read_json(src), read_json(dst)
-        if a is not None and b is not None and newness(a) > newness(b):
-            with src.open("rb") as f:
-                write_owned(state, dst, f.read())
-            say(f"login {rel}: renewed by {tid}, kept")
+        with state.lock:
+            a, b = read_json(src), read_json(dst)
+            if a is not None and b is not None and newness(a) > newness(b):
+                with src.open("rb") as f:
+                    write_owned(state, dst, f.read())
+                say(f"login {rel}: renewed by {tid}, kept")
+
+
+def forget_login(state: Launcher, agent: str) -> int:
+    """Remove an agent's stored login from the sandbox home and from every worker home.
+
+    Args:
+        state: The launcher's state.
+        agent: A name of LOGIN_FILES.
+
+    Returns:
+        How many copies were removed.
+    """
+    rel = LOGIN_FILES[agent]
+    try:
+        worker_homes = sorted(Path(state.config.workers).iterdir())
+    except OSError:
+        worker_homes = []
+    removed, kept = 0, []
+    with state.lock:
+        for home in (Path(state.config.main_home), *worker_homes):
+            try:
+                (home / rel).unlink()
+                removed += 1
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as e:
+                kept.append(home.name)
+                say(f"cannot remove {home / rel}: {e}")
+    if kept:
+        raise RuntimeError(f"the login of {agent} could not be removed from {', '.join(kept)}")
+    return removed

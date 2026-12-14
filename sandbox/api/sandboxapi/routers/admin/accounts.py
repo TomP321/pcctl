@@ -6,7 +6,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, Depends, Request
 
 from ...account_updates import account_settings, change_accounts, model_choices, sentence
-from ...agent_accounts import SUBSCRIPTION_SECRETS, TITLES, AccountsError, change_from_document
+from ...agent_accounts import (
+    SUBSCRIPTION_SECRETS,
+    TITLES,
+    AccountChange,
+    AccountsError,
+    AgentChange,
+    Login,
+    change_from_document,
+)
 from ...audit import record
 from ...context import Context, client_ip, context
 from ...errors import AdminError
@@ -45,6 +53,21 @@ def account_document(state: Context) -> dict[str, Any]:
     for agent, entry in document["agents"].items():
         entry["choices"] = model_choices(agent, entry["model"], reported.get(agent))
     return document
+
+
+def forget_sandbox_login(state: Context, agent: str) -> None:
+    """Ask the launcher to remove an agent's login from the sandbox home and the worker homes.
+
+    Args:
+        state: The runtime services.
+        agent: claude or codex.
+    """
+    try:
+        call_launcher(state, "POST", "/accounts/logout", {"agent": agent})
+    except AdminError as error:
+        if error.status != 404:
+            raise
+        raise AdminError(409, "The sandbox's launcher has no logout: its image is older than this admin.") from error
 
 
 def login_path(login_id: str) -> str:
@@ -124,6 +147,20 @@ def router() -> APIRouter:
             record(session, user.username, "accounts.login_started", agent, client_ip(request))
             session.commit()
         return {"id": started.get("id")}
+
+    @routes.post("/{agent}/logout")
+    def log_out(request: Request, agent: str, user: Annotated[User, Depends(require_admin)]) -> dict[str, Any]:
+        """Forget an agent's login: the one stored in the sandbox, then the method and secrets stored here."""
+        if agent not in TITLES:
+            raise AdminError(422, f"The agent must be one of {', '.join(TITLES)}.")
+        state = context(request)
+        if agent in SUBSCRIPTION_SECRETS:
+            forget_sandbox_login(state, agent)
+        change = AccountChange(agents={agent: AgentChange(login=Login.NONE)})
+        with state.db.session() as session:
+            record(session, user.username, "accounts.logged_out", agent, client_ip(request))
+            change_accounts(state.settings, session, change, user.username, client_ip(request))
+        return account_document(state)
 
     @routes.get("/logins/{login_id}")
     def show_login(request: Request, login_id: str, user: Annotated[User, Depends(require_admin)]) -> dict[str, Any]:

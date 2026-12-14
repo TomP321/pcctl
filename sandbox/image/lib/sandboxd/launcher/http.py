@@ -7,6 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 
 from .account_logins import cancel_login, login_view, send_input, start_login
+from .account_logout import log_out
 from .account_status import account_status
 from .containers import workers
 from .context import Launcher, control_token, token
@@ -70,11 +71,14 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
                     return self.answer(200, login_view(launcher, parts[1]))
                 if method == "DELETE" and len(parts) == 2 and parts[0] == "login":
                     return self.answer(200, cancel_login(launcher, parts[1]))
-                if method == "POST" and parts[:1] == ["login"] and len(parts) in (1, 3):
+                posted = parts == ["logout"] or (parts[:1] == ["login"] and len(parts) in (1, 3))
+                if method == "POST" and posted:
                     length = int(self.headers.get("Content-Length") or 0)
                     doc = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
                     if not isinstance(doc, dict):
                         raise ValueError("the body must be a JSON object")
+                    if parts == ["logout"]:
+                        return self.answer(200, log_out(launcher, doc.get("agent")))
                     if len(parts) == 1:
                         return self.answer(200, start_login(launcher, doc.get("agent")))
                     if parts[2] == "input":

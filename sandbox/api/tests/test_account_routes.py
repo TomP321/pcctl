@@ -91,6 +91,7 @@ class AccountRoutesTest(unittest.TestCase):
         self.launcher: list[httpx.Request] = []
         self.login_state = "running"
         self.reachable = True
+        self.logout = True
         self.report = REPORT
 
         def launcher(request: httpx.Request) -> httpx.Response:
@@ -107,6 +108,8 @@ class AccountRoutesTest(unittest.TestCase):
                 if json.loads(request.content)["agent"] == "codex":
                     return httpx.Response(409, json={"error": "a login of codex is already running"})
                 return httpx.Response(200, json={"id": LOGIN})
+            if path == "/accounts/logout" and request.method == "POST" and self.logout:
+                return httpx.Response(200, json={"ok": True})
             if path == f"/accounts/login/{LOGIN}" and request.method == "GET":
                 view = {"agent": "claude", "state": self.login_state, "output": "", "url": None, "code": None}
                 return httpx.Response(200, json={**view, "exit": 0 if self.login_state == "succeeded" else None})
@@ -186,6 +189,7 @@ class AccountRoutesTest(unittest.TestCase):
         self.assertEqual(anonymous.get("/api/admin/accounts").status_code, 401)
         self.assertEqual(self.client.put("/api/admin/accounts", json={"autonomous": False}).status_code, 403)
         self.assertEqual(self.client.post("/api/admin/accounts/claude/login").status_code, 403)
+        self.assertEqual(self.client.post("/api/admin/accounts/claude/logout").status_code, 403)
         self.assertEqual(self.client.delete(f"/api/admin/accounts/logins/{LOGIN}").status_code, 403)
         self.assertEqual(self.audit(), [])
 
@@ -334,6 +338,49 @@ class AccountRoutesTest(unittest.TestCase):
         self.assertEqual(
             self.audit(), [("accounts.login_started", "claude"), ("accounts.login_finished", "claude succeeded")]
         )
+
+    def test_logout_forgets_the_sandbox_login_and_the_stored_secrets(self) -> None:
+        body = {"claude": {"login": "api-key", "secrets": {"anthropic_api_key": KEY}}}
+        self.assertEqual(self.client.put("/api/admin/accounts", json=body, headers=CSRF).status_code, 200)
+        left = self.client.post("/api/admin/accounts/claude/logout", headers=CSRF)
+        self.assertEqual(left.status_code, 200, left.text)
+        claude = left.json()["agents"]["claude"]
+        self.assertEqual((claude["login"], claude["secrets"]["anthropic_api_key"]["set"]), ("none", False))
+        self.assertFalse((self.config.accounts / "anthropic_api_key").exists())
+        asked = [r for r in self.launcher if r.url.path == "/accounts/logout"]
+        self.assertEqual([json.loads(r.content) for r in asked], [{"agent": "claude"}])
+        self.assertEqual(
+            self.audit()[1:],
+            [("accounts.logged_out", "claude"), ("accounts.updated", "claude.login, claude.anthropic_api_key")],
+        )
+        refused = self.client.post("/api/admin/accounts/other/logout", headers=CSRF)
+        self.assertEqual(
+            (refused.status_code, refused.json()["detail"]), (422, "The agent must be one of claude, codex, opencode.")
+        )
+
+    def test_logout_of_opencode_keeps_its_endpoint_and_calls_no_launcher(self) -> None:
+        endpoint = {"login": "endpoint", "base_url": ENDPOINT, "model": "fixture-model"}
+        body = {"opencode": {**endpoint, "secrets": {"opencode_endpoint_key": ENDPOINT_KEY}}}
+        self.assertEqual(self.client.put("/api/admin/accounts", json=body, headers=CSRF).status_code, 200)
+        opencode = self.client.post("/api/admin/accounts/opencode/logout", headers=CSRF).json()["agents"]["opencode"]
+        self.assertEqual(
+            (opencode["login"], opencode["base_url"], opencode["model"]), ("none", ENDPOINT, "fixture-model")
+        )
+        self.assertFalse(opencode["secrets"]["opencode_endpoint_key"]["set"])
+        self.assertFalse([r for r in self.launcher if r.url.path == "/accounts/logout"])
+        self.assertEqual(self.audit()[1], ("accounts.logged_out", "opencode"))
+
+    def test_logout_changes_nothing_when_the_launcher_cannot_do_it(self) -> None:
+        body = {"codex": {"login": "api-key", "secrets": {"openai_api_key": "sk-" + "k" * 30}}}
+        self.assertEqual(self.client.put("/api/admin/accounts", json=body, headers=CSRF).status_code, 200)
+        self.logout = False
+        older = self.client.post("/api/admin/accounts/codex/logout", headers=CSRF)
+        sentence = "The sandbox's launcher has no logout: its image is older than this admin."
+        self.assertEqual((older.status_code, older.json()["detail"]), (409, sentence))
+        self.reachable = False
+        self.assertEqual(self.client.post("/api/admin/accounts/codex/logout", headers=CSRF).status_code, 502)
+        self.assertTrue((self.config.accounts / "openai_api_key").exists())
+        self.assertEqual(len(self.audit()), 1)
 
     def test_a_cancelled_login_is_audited(self) -> None:
         self.client.post("/api/admin/accounts/claude/login", headers=CSRF)

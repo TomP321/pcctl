@@ -820,6 +820,45 @@ class AccountRoutesTest(LauncherFixture):
         with self.assertRaises(LookupError):
             login_view(self.m, login_id)
 
+    def test_logout_runs_the_agents_own_logout_and_removes_every_copy(self):
+        control, task = "fixture-control-token-00", "fixture-task-token-0000"
+        stored = [os.path.join(self.home, ".claude", ".credentials.json")]
+        for worker in ("t-20261202-151937-8196", "s-cc136373-d463-4ebf-b05a-0d1426fce718"):
+            os.makedirs(os.path.join(self.workers, worker, ".claude"))
+            stored.append(os.path.join(self.workers, worker, ".claude", ".credentials.json"))
+            json.dump({"claudeAiOauth": {"expiresAt": 200}}, open(stored[-1], "w"))
+        self.m.running["t-20261202-151937-8196"] = WorkerState.RUNNING
+        self.assertEqual(call(self.handler, "POST", "/accounts/logout", {"agent": "claude"}, bearer=task)[0], 401)
+        self.assertEqual(call(self.handler, "POST", "/accounts/logout", {"agent": "opencode"}, bearer=control)[0], 400)
+        self.assertTrue(all(os.path.exists(path) for path in stored))
+        answer = call(self.handler, "POST", "/accounts/logout", {"agent": "claude"}, bearer=control)
+        self.assertEqual(answer, (200, {"ok": True}))
+        bodies = [json.loads(r[2]) for r in FakeDocker.state["requests"] if r[1].endswith("/main-container/exec")]
+        self.assertEqual(bodies[-1]["Cmd"], ["sandbox-run", "claude", "auth", "logout"])
+        self.assertEqual(bodies[-1]["User"], "agent")
+        self.assertFalse([path for path in stored if os.path.exists(path)])
+        self.assertTrue(os.path.exists(os.path.join(self.home, ".codex", "auth.json")))
+        sync_logins(self.m)
+        self.assertFalse([path for path in stored if os.path.exists(path)])
+        self.assertEqual(call(self.handler, "POST", "/accounts/logout", {"agent": "claude"}, bearer=control)[0], 200)
+
+    def test_logout_removes_the_login_of_a_stopped_sandbox_and_waits_for_a_running_login(self):
+        from sandboxd.launcher.account_logins import cancel_login, start_login
+        from sandboxd.launcher.account_logout import log_out
+
+        stored = os.path.join(self.home, ".codex", "auth.json")
+        self.streams.append(FakeStream())
+        login_id = start_login(self.m, "codex")["id"]
+        with self.assertRaisesRegex(RuntimeError, "a login of codex is running"):
+            log_out(self.m, "codex")
+        self.assertTrue(os.path.exists(stored))
+        cancel_login(self.m, login_id)
+        stopped = RuntimeError("the sandbox service of sbx is not running")
+        with patch("sandboxd.launcher.account_logout.sandbox_container", side_effect=stopped):
+            self.assertEqual(log_out(self.m, "codex"), {"ok": True})
+        self.assertFalse(os.path.exists(stored))
+        self.assertTrue(os.path.exists(os.path.join(self.home, ".claude", ".credentials.json")))
+
     def test_codex_login_replaces_the_stored_login_only_when_it_succeeds(self):
         import subprocess
         import tempfile
