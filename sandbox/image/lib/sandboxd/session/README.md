@@ -13,6 +13,7 @@ environment tables. It calls the account, graphics, service and pcctl programs.
 - `context`: session state, synchronized log output and readiness wait.
 - `graphics`: graphics/driver detection and CUDA compatibility message.
 - `settings`: desktop preferences, accounts, pcctl registration and environment.
+- `request_trace`: trust the request recorder's certificate authority and point the session's programs at it.
 - `services`: supervised process state, output pumping, readiness and stopping.
 - `service`: service order, startup, signal handling and restart loop.
 
@@ -31,6 +32,7 @@ environment tables. It calls the account, graphics, service and pcctl programs.
 | `SANDBOX_SYSTEM_BUS_CONF` | `/etc/sandbox/system-bus.conf` | Optional system bus configuration. |
 | `SANDBOX_POINTER_GLIDE_MS` | `300` | Pointer glide duration. |
 | `SANDBOX_TASK_WINDOW` | `maximized` | Task terminal window mode (0 disables it). |
+| `SANDBOX_HTTP_TRACE` | `1` | Record the HTTP requests of the session's programs; `0` leaves the session without recorder and proxy. `SANDBOX_HTTP_TRACE_LISTEN`, `_BODY_KB` and `_PASS` are the recorder's ([httptrace](../httptrace/README.md#settings)). |
 
 Paths supplied externally retain their spelling in the session environment. The system bus socket uses
 `/run/dbus/system_bus_socket` if writable, otherwise the runtime directory.
@@ -53,5 +55,14 @@ Paths supplied externally retain their spelling in the session environment. The 
 - Mutter's Xwayland display and private Xauthority file are propagated to programs outside its process tree.
   Wait for the desktop to settle and consume the initial pointer event before agents use it. Keep the pcctl
   desktop session open so the virtual keyboard exists when applications launch.
+- The request recorder starts right after the trace collector, before anything that makes a request. Before
+  the services start, `request_trace` makes the recorder's authority, adds it to the system's certificates
+  (`update-ca-certificates`, through `sudo`), writes Firefox's policy file (`/etc/firefox/policies/policies.json`:
+  the authority and the proxy) and puts in the session environment `HTTP_PROXY`, `HTTPS_PROXY` (both cases),
+  `NO_PROXY` (the loopback and the one-word hosts of the `http://` URLs in the environment, such as the
+  launcher), `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY=1` and the bundle variables of curl, Python, requests
+  and the AWS tools (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `AWS_CA_BUNDLE`). When the
+  recorder is off, missing from the image, or its authority cannot be trusted, none of this is set and one
+  sentence in the log says why: a session never runs with a proxy its programs would refuse.
 - `<runtime>/sandbox.env` is a key-value shell environment file for shells outside this process (including
   exec and SSH), with display, bus and attached accounts. Account output is read from the attachment program.

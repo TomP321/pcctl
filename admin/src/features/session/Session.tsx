@@ -12,6 +12,7 @@ import { OverviewPanel, Summary } from "./Overview"
 import { useSessionUsage } from "./use-session-usage"
 import { Screenshots, Videos, Terminal } from "./Media"
 import { Workspace } from "./Workspace"
+import { Network } from "@/features/requests/Network"
 import { Replay } from "./replay/Replay"
 import { Download, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -138,6 +139,7 @@ function SessionPage({ id }: { id: string }) {
                             <TabsTrigger value={panel.label} disabled={panel.disabled}>
                                 {panel.label}
                             </TabsTrigger>
+                            {panel.label === "Journal" && <TabsTrigger value="Network">Network</TabsTrigger>}
                             {panel.label === "Output" && <TabsTrigger value="Files">Files</TabsTrigger>}
                         </Fragment>
                     ))}
@@ -149,6 +151,9 @@ function SessionPage({ id }: { id: string }) {
                 )}
                 <TabsContent value="Overview" className="pt-4">
                     <OverviewPanel id={id} />
+                </TabsContent>
+                <TabsContent value="Network" className="pt-4">
+                    <Network id={id} />
                 </TabsContent>
                 <TabsContent value="Files" className="pt-4">
                     <Workspace id={id} />

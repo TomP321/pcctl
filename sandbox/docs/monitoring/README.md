@@ -20,6 +20,8 @@ Only authorized admin keys can remove inactive session records from the mirror. 
 GET /monitor/status                     is it recording, how fresh is each source
 GET /monitor/log?since=2h&agent=claude&kinds=shell,file&grep=text
 GET /monitor/exec?since=30m&grep=curl
+GET /monitor/requests?since=30m&grep=api.example   the HTTP requests made from the containers; &session=<id> for one session
+GET /monitor/requests/<id>              one request with its headers and the first part of its bodies
 GET /monitor/usage?since=2h             resources and tokens      /monitor/usage/agents?since=1d   per session
 GET /monitor/limits?since=1d            the subscription windows (the admin's Usage page can ask the agents for them now)
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
@@ -125,7 +127,13 @@ The monitor completes a folder two minutes after the session goes quiet.
 - An agent that is root can stop being recorded from then on. Not unseen: the recorder restarts, and the
   silence shows in `/monitor/events`. What happened before is already outside.
 - Statically linked programs do not announce their own start.
+- The request log holds what went through the recorder's proxy. A program that ignores `HTTPS_PROXY`, or that
+  an agent starts with the proxy variables removed, connects directly and is not listed; its start is still in
+  `/monitor/exec`. A connection that speaks only HTTP/2, or whose program pins its certificate, is listed with
+  host and byte counts, not with its requests. Bodies are kept up to `SANDBOX_HTTP_TRACE_BODY_KB`.
+- The request log is not a place free of secrets: headers and the usual credential fields are masked, a
+  password in a field with another name is written as it was sent. Who can read the record can read it.
 
 Source: [`sandbox-monitor`](../../image/bin/sandbox-monitor), [`sandbox-exectrace`](../../image/bin/sandbox-exectrace),
-[`sandbox-recorder`](../../image/bin/sandbox-recorder), [`sandbox-usage`](../../image/bin/sandbox-usage),
+[`sandbox-httptrace`](../../image/bin/sandbox-httptrace), [`sandbox-recorder`](../../image/bin/sandbox-recorder), [`sandbox-usage`](../../image/bin/sandbox-usage),
 [`sessionlog/`](../../../pcctl/sessionlog/README.md).

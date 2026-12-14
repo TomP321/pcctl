@@ -100,6 +100,16 @@ the filters) and sort any column.
 The Conversation, Commands and Journal tabs of a session have a
 **Copy all** button that copies the whole text, regardless of the line filter.
 
+The **Network** tab of a session lists the HTTP requests made from its container and from the containers of
+its tasks, by any program: an agent's own calls, `curl`, a script, the browser. Each row has the time, the
+program, the method, the host, the path, the status, the duration and the size of the response; a failed one
+is red, and a connection that could not be decrypted (HTTP/2 only, a pinned certificate, a host of
+`SANDBOX_HTTP_TRACE_PASS`) shows as `TUNNEL`, not read. Filter by text or by any column. Clicking a request opens
+its headers and the first part of its bodies, JSON indented; secret headers and credential fields are masked
+by the recorder before they are written. The tab reloads every ten seconds and loads the newest 2000 requests.
+A session that ran in the sandbox itself, without a container of its own, shows what the sandbox recorded
+while it ran. `SANDBOX_HTTP_TRACE=0` in `.env` turns the recording off.
+
 Stats shows completed sessions with cached usage reports. The period is chosen with Today, 7 days,
 30 days (default), This month, Last month, All time, or Custom with From and To dates (inclusive, in the
 browser's calendar; the monitor groups days in its own time zone). The API key filter lists the keys that
@@ -168,7 +178,7 @@ uses the sandbox's HTTPS proxy. Media and download links point to `/api/monitor/
 - `src/main.tsx`: router, query cache, tooltip and notification providers.
 - `src/app/`: browser session guard, navigation, theme and status.
 - `src/api/`: the typed monitor client and wire types. All requests go through this module.
-- `src/features/`: session list, session detail, login, settings, usage and stats.
+- `src/features/`: session list, session detail and its request log, login, settings, usage and stats.
 - `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.
 - `src/components/ui/`: shadcn/ui primitives, radix-nova style.
 - `src/lib/`: formatting and pure helpers.

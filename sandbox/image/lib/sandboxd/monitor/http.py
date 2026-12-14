@@ -15,6 +15,8 @@ from .deletions import deleted_machines
 from .limits import limit_readings, limits_summary, limits_text
 from .records import session_active, stored_lines
 from .replay import replay
+from .request_log import request_detail, request_rows, requests_text
+from .request_scopes import all_scopes, session_scopes
 from .session_delete import DeleteError, delete_session
 from .session_usage import list_usage, session_usage
 from .stats import Period, session_stats
@@ -109,6 +111,23 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                     )
                     or "No program starts recorded match these filters.\n"
                 )
+            if path.rstrip("/") == "/monitor/requests":
+                sid = q.get("session") or ""
+                if sid in (".", "..") or "/" in sid or "\x00" in sid:
+                    return self.refuse(400, "bad session id")
+                try:
+                    scopes = (
+                        session_scopes(monitor, Path(monitor.config.sessions) / sid, since, until)
+                        if sid
+                        else all_scopes(monitor, since, until, q.get("machine"))
+                    )
+                except (OSError, ValueError, TypeError, AttributeError):
+                    return self.refuse(404, "no such session")
+                rows = request_rows(scopes, (q.get("grep") or "").lower(), limit)
+                return self.answer(200, rows) if as_json else self.text(requests_text(rows))
+            if path.startswith("/monitor/requests/"):
+                found = request_detail(monitor, path.removeprefix("/monitor/requests/"))
+                return self.answer(200, found) if found else self.refuse(404, "no such request")
             if path == "/monitor/events":
                 try:
                     with (Path(monitor.config.store) / "events.jsonl").open(encoding="utf-8") as f:

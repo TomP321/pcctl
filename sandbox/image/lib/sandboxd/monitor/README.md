@@ -21,6 +21,8 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `records`: access to stored records and task/session state.
 - `limits`: subscription limit readings and summaries; a line of `limits.jsonl` gives a window under any name
   whose value holds `used_pct`.
+- `request_log`: the HTTP requests of the `http` source, listed from the end of the daily files and read back one by one.
+- `request_scopes`: which stores and periods the request log reads: every container's, or one session's.
 - `prices`: cached price table, content digest and update date.
 - `repricing`: bounded recomputation of stale completed usage reports.
 - `tokens`: token aggregation and estimated API costs.
@@ -61,10 +63,22 @@ External paths retain their spelling for the historical literal prefix checks in
 
 ## Formats and invariants
 
-- Copy journal, exec, usage and limits as daily JSONL files under their source names; events go to
+- Copy journal, exec, usage, limits and http as daily JSONL files under their source names; events go to
   `events.jsonl`. Tails persist inode and byte position in `.position`; resume only when the inode and size
   agree. Save the byte position after the last complete line, so a buffered partial line is read again
   after a restart. Follow rotations and report unexpected truncation or removal.
+- `GET /monitor/requests?since=&until=&limit=&grep=&machine=&session=&format=json` lists the requests the
+  [request recorders](../httptrace/README.md) wrote, in time order, the newest `limit` kept: `id`, `machine`
+  (`main`, or a container's identifier), `t`, `ms`, `kind`, `method`, `scheme`, `host`, `port`, `path`,
+  `status`, `program`, `pid`, `request_size`, `response_size` and, when the line has them, `upgraded`, `sent`,
+  `received`, `reason`, `error`. `grep` is looked for in the method, URL, status and program. `session` takes
+  the session's own container (`s-<id>`) and the containers of its tasks; a session without a container of
+  its own gets what the sandbox recorded while it ran, by anyone. `GET /monitor/requests/<id>` gives the whole
+  line with headers and bodies; `id` is `<machine>~<t>~<CRC-32 of the line>`.
+- The request log reads a daily file from its end, a block at a time, and stops at the first line whose
+  exchange ended before the period: lines are appended when an exchange ends, so none above it belongs to
+  the period. A row is parsed from the bytes before the messages, which the recorder writes last; a line in
+  another order is parsed whole. The admin asks for the newest 2000 of a session every ten seconds.
 - Model transcripts are read incrementally from Claude projects, Codex sessions and the lines of OpenCode's
   usage plugin (`.local/share/opencode/usage`, effort from `opencode.json`); `agents/.state.json`
   saves positions. Deduplicate Claude content blocks for the same request and repeated Codex counters.

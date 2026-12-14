@@ -21,6 +21,7 @@ SOURCES = MappingProxyType(
         "exec": ".local/state/sandbox/exec.jsonl",
         "usage": ".local/state/sandbox/usage.jsonl",
         "limits": ".local/state/sandbox/limits.jsonl",
+        "http": ".local/state/sandbox/http.jsonl",
     }
 )
 SESSIONS_SRC = ".local/state/pcctl/sessions"

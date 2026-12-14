@@ -96,6 +96,43 @@ export interface Limits {
 export interface LimitsRefresh {
     agents: Record<string, { windows: Record<string, unknown>; error: string | null }>
 }
+/** One HTTP request a program made from a sandbox container, or a tunnel that was not read. */
+export interface RequestRow {
+    id: string
+    machine: string
+    t: number
+    ms: number
+    kind: "http" | "tunnel"
+    method: string | null
+    scheme: string | null
+    host: string
+    port: number
+    path: string | null
+    status: number | null
+    program: string | null
+    pid: number | null
+    request_size: number | null
+    response_size: number | null
+    upgraded?: string
+    sent?: number
+    received?: number
+    reason?: string
+    error?: string
+}
+/** A message of a request: its headers, and the first bytes of its body as text or base64. */
+export interface RequestMessage {
+    headers: [string, string][]
+    size: number
+    text?: string
+    base64?: string
+    clipped?: boolean
+    coding?: string
+}
+export interface RequestDetail extends RequestRow {
+    command?: string
+    request?: RequestMessage
+    response?: RequestMessage
+}
 export interface ReplaySegment {
     start: number
     offset: number

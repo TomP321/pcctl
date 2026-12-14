@@ -44,6 +44,7 @@
     "store/workers/t-20261130-100000-aaaa",
     "store/workers/t-20261130-100000-aaaa/agents",
     "store/workers/t-20261130-100000-aaaa/exec",
+    "store/workers/t-20261130-100000-aaaa/http",
     "store/workers/t-20261130-100000-aaaa/journal",
     "store/workers/t-20261130-100000-aaaa/limits",
     "store/workers/t-20261130-100000-aaaa/usage",

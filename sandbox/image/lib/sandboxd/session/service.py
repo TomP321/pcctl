@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from types import FrameType
@@ -17,6 +17,7 @@ from types import FrameType
 from .configuration import Config
 from .context import Session, say
 from .graphics import describe_graphics
+from .request_trace import route_requests
 from .services import RestartAction, Service, restart_action, service_alive, start_service, stop_service
 from .settings import apply_settings, attach_accounts, settle_desktop, write_env_file, x_authority, x_display
 
@@ -51,6 +52,7 @@ class Availability:
     system_bus: bool
     recorder: bool
     usage: bool
+    requests: bool = False
 
     @classmethod
     def detect(cls, config: Config) -> Availability:
@@ -65,6 +67,19 @@ class Availability:
         )
 
 
+def recorder_listens(state: Session) -> bool:
+    """Check whether the request recorder accepts connections at the address the session's programs are given."""
+    import socket
+    from urllib.parse import urlsplit
+
+    address = urlsplit(state.session_env.get("HTTP_PROXY", ""))
+    try:
+        with socket.create_connection((address.hostname or "127.0.0.1", address.port or 0), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 def service_table(state: Session, available: Availability) -> list[Service]:
     """Construct the ordered service table."""
 
@@ -77,6 +92,8 @@ def service_table(state: Session, available: Availability) -> list[Service]:
         services.append(
             Service(state, "exectrace", ["sandbox-exectrace"], ready=lambda: Path("/run/sandbox/exec.sock").exists())
         )
+    if available.requests:
+        services.append(Service(state, "httptrace", ["sandbox-httptrace"], ready=partial(recorder_listens, state)))
     if available.system_bus:
         services.append(
             Service(
@@ -197,6 +214,7 @@ def serve(state: Session) -> int:
             state.session_env.pop(k, None)
         state.session_env["PCCTL_HEADLESS"] = "1"
         state.session_env["QT_QPA_PLATFORM"] = "offscreen"
+    routed = route_requests(state)
     os.environ.update(state.session_env)
     attach_accounts(state)
     write_env_file(state)
@@ -220,7 +238,7 @@ def serve(state: Session) -> int:
         except OSError:
             pass
 
-    available = Availability.detect(state.config)
+    available = replace(Availability.detect(state.config), requests=routed)
     if available.system_bus:
         with contextlib.suppress(OSError):
             Path(state.config.system_bus_socket).unlink()

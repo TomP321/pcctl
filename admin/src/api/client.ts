@@ -3,6 +3,8 @@ import type {
     Entry,
     Limits,
     LimitsRefresh,
+    RequestDetail,
+    RequestRow,
     Listing,
     Session,
     SessionUsage,
@@ -99,6 +101,8 @@ export function zipPath(id: string, root?: string, path = "") {
 export function childPath(parent: string, entry: Entry) {
     return parent.replace(/\/$/, "") + "/" + encodeURIComponent(entry.name)
 }
+/** The most requests a session's Network tab loads: the newest ones. */
+export const REQUEST_ROWS = 2000
 export const api = {
     status: () => json<Status>("/api/monitor/status"),
     stats: (query?: URLSearchParams) => json<StatsReport>("/api/monitor/stats" + (query ? "?" + query.toString() : "")),
@@ -118,6 +122,9 @@ export const api = {
     agents: (since: string, by: string) =>
         json<AgentsUsage>(`/api/monitor/usage/agents?since=${since}&by=${by}&format=json`),
     limits: (since: string) => json<Limits>(`/api/monitor/limits?since=${since}&format=json`),
+    sessionRequests: (id: string) =>
+        json<RequestRow[]>(`/api/monitor/requests?session=${encodeURIComponent(id)}&limit=${REQUEST_ROWS}&format=json`),
+    request: (id: string) => json<RequestDetail>(`/api/monitor/requests/${encodeURIComponent(id)}`),
 }
 export const admin = {
     prices: () => json<PriceTable>("/api/admin/prices"),

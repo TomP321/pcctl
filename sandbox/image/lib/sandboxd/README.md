@@ -19,6 +19,7 @@ own containers. The installed pcctl package supplies the gateway, journal and re
   `models_cache.json`), with the plain status lines. For OpenCode: whether the endpoint answers
   `GET <base URL>/models`, and the models it lists.
 - `exectrace`: program-start datagrams and rotating records.
+- `httptrace`: the proxy that records the HTTP requests leaving the container ([README](httptrace/README.md)).
 - `recorder`: continuous screen recording and local retention.
 - `usage`: resource sample collection and rotation.
 - `limits`: normalize subscription limit observations, print Claude's status line, and record what
@@ -94,6 +95,8 @@ to their documented defaults with one log line per invalid setting.
   accepts program notices from any user. Malformed datagrams are skipped, command text is redacted and limited
   to 4,000 characters, with original length recorded when longer. Rotation at 50 MB retains three old files;
   reopen the output when its inode changes or it vanishes.
+- `~/.local/state/sandbox/http.jsonl` contains one line per HTTP request a program of the session made, or per
+  connection that was carried unread; its format and what is masked are in [httptrace](httptrace/README.md).
 - `~/.local/state/sandbox/usage.jsonl` contains cgroup memory, CPU and I/O, network, processes and optional GPU
   readings. Memory excludes reclaimable cache; CPU count uses quota then affinity, and memory falls back to
   host counters without cgroup v2. Process CPU percentage is relative to one core; keep the top CPU processes

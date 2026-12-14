@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+"""Entry point for sandbox-httptrace."""
+
+import sys
+
+sys.path.insert(0, "/opt/sandbox/lib")
+from sandboxd.httptrace import main
+
+if __name__ == "__main__":
+    sys.exit(main())
