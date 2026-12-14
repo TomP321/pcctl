@@ -5,6 +5,9 @@
 Added
 - Admin Settings → Accounts: **Log out** on the login card of Claude Code, Codex and OpenCode when the sandbox reports a login. For Claude Code and Codex the sandbox runs the agent's own logout and removes the login from its home and from the homes of its containers, and the stored token or key is cleared; for OpenCode the endpoint's key is cleared and its base URL and model stay. The login method becomes None. `POST /api/admin/accounts/{agent}/logout`, the launcher's `POST /accounts/logout`, audit action `accounts.logged_out`. Until now a browser login stayed in the sandbox's home also after choosing None.
 
+Changed
+- The image ships Claude Code 2.1.346 (was 2.1.337), Codex 0.177.4 (was 0.174.0) and OpenCode 2.5.1 (was 2.4.5).
+
 ## 1.10.1
 
 Fixed

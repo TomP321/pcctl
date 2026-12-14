@@ -30,8 +30,8 @@ def default_manifest() -> dict[str, object]:
     return {
         "ubuntu": "26.04",
         "claude_code": "stable",
-        "codex": "0.174.0",
-        "opencode": "2.4.5",
+        "codex": "0.177.4",
+        "opencode": "2.5.1",
         "blender": "5.3.0",
         "blender_sha256": "dacb8264197a3f7fda6001285a5a506fc97ee943881261c2c3bd63c882f22e05",
         "freecad": "1.1.4",

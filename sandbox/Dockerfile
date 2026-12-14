@@ -140,7 +140,7 @@ RUN set -eux; export HOME=/tmp/claude-install; mkdir -p "$HOME"; \
     ln -s /opt/claude/claude /usr/local/bin/claude; rm -rf "$HOME"; \
     HOME=/tmp/claude-home /usr/local/bin/claude --version; rm -rf /tmp/claude-home
 
-ARG CODEX_VERSION=0.174.0
+ARG CODEX_VERSION=0.177.4
 # The whole package, not the lone binary: Codex runs its tools through codex-code-mode-host and codex-exec-server,
 # which it looks for next to itself (without them it answers but cannot run a single command).
 RUN set -eux; cd /tmp; f="codex-package-$(uname -m)-unknown-linux-musl.tar.gz"; \
@@ -150,7 +150,7 @@ RUN set -eux; cd /tmp; f="codex-package-$(uname -m)-unknown-linux-musl.tar.gz"; 
     ln -s bin/codex /opt/codex/codex; \
     HOME=/tmp/codex-home /opt/codex/codex --version; rm -rf /tmp/codex-home
 
-ARG OPENCODE_VERSION=2.4.5
+ARG OPENCODE_VERSION=2.5.1
 # The baseline build on x86_64: it also runs on processors without AVX2.
 RUN set -eux; cd /tmp; case "$(uname -m)" in x86_64) a=x64-baseline ;; *) a=arm64 ;; esac; \
     curl -fsSL -o opencode.tar.gz \
