@@ -4,15 +4,14 @@ import json
 from typing import cast
 
 from ..common import Document
-from .account_logins import sandbox_container
-from .containers import HOME_IN
 from .context import Launcher
-from .docker import demultiplex
 from .login_output import plain_text
 from .project import main_listing
+from .sandbox_exec import run_in_sandbox
 
 COMPOSE_FILES = "com.docker.compose.project.config_files"
 COMPOSE_FOLDER = "com.docker.compose.project.working_dir"
+STATUS_TIMEOUT_S = 60
 
 
 def report_of(lines: list[str]) -> Document | None:
@@ -63,22 +62,8 @@ def account_status(state: Launcher) -> Document:
     Returns:
         {"lines": [...], "report": {...} or null, "deployment": {...}}.
     """
-    created = cast(
-        Document,
-        state.docker(
-            "POST",
-            f"/containers/{sandbox_container(state)}/exec",
-            {
-                "Cmd": ["sandbox-run", "sandbox-accounts", "status", "--json"],
-                "User": "agent",
-                "AttachStdout": True,
-                "AttachStderr": True,
-                "WorkingDir": HOME_IN,
-            },
-        ),
-    )
-    payload = cast(bytes, state.docker("POST", f"/exec/{created['Id']}/start", {"Detach": False}, timeout=60, raw=True))
-    text = plain_text(demultiplex(payload).decode("utf-8", "replace"))
+    finished = run_in_sandbox(state, ["sandbox-run", "sandbox-accounts", "status", "--json"], STATUS_TIMEOUT_S)
+    text = plain_text(finished.output)
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
     report = report_of(lines)
     shown = report.get("lines") if report else None

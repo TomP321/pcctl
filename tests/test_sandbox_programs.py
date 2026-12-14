@@ -533,6 +533,83 @@ class LimitsTest(unittest.TestCase):
             )
 
 
+class LimitRefreshTest(unittest.TestCase):
+    def test_claude_windows_come_from_the_usage_report_of_the_usage_command(self):
+        from sandboxd import limit_refresh
+
+        entries = [
+            {"kind": "session", "percent": 1, "resets_at": "1970-01-01T00:01:00.492687+00:00"},
+            {"kind": "weekly_all", "percent": 16, "resets_at": None},
+            {"kind": "weekly_scoped", "percent": 90, "resets_at": "1970-01-01T00:02:00+00:00"},
+            {"kind": "session"},
+        ]
+        report = {"type": "assistant", "usage_report": {"rate_limits": {"limits": entries}}}
+        lines = ["not json", json.dumps({"type": "system"}), json.dumps(report), json.dumps({"type": "result"})]
+        expected = {
+            "five_hour": {"used_pct": 1.0, "resets_at": 60, "window_min": 300},
+            "seven_day": {"used_pct": 16.0, "resets_at": None, "window_min": 10080},
+        }
+        self.assertEqual(limit_refresh.claude_windows(lines, limits.WINDOWS), expected)
+        without = [json.dumps({"type": "assistant", "usage_report": {"session": {}}}), json.dumps({"type": "result"})]
+        self.assertEqual(limit_refresh.claude_windows(without, limits.WINDOWS), {})
+
+    def test_codex_windows_are_named_after_their_length(self):
+        from sandboxd import limit_refresh
+
+        answer = {
+            "rateLimits": {
+                "primary": {"usedPercent": 15, "windowDurationMins": 10080, "resetsAt": 1797718394},
+                "secondary": {"usedPercent": 2, "windowDurationMins": 43200, "resetsAt": None},
+            }
+        }
+        expected = {
+            "seven_day": {"used_pct": 15.0, "resets_at": 1797718394, "window_min": 10080},
+            "43200min": {"used_pct": 2.0, "resets_at": None, "window_min": 43200},
+        }
+        self.assertEqual(limit_refresh.codex_windows(answer, limits.WINDOWS), expected)
+        unnamed = {"rateLimits": {"primary": {"usedPercent": 15, "windowDurationMins": None}, "secondary": None}}
+        self.assertEqual(limit_refresh.codex_windows(unnamed, limits.WINDOWS), {})
+        self.assertEqual(limit_refresh.codex_windows({}, limits.WINDOWS), {})
+
+    def test_an_app_server_answer_is_found_among_notifications_and_an_error_is_raised(self):
+        from sandboxd import limit_refresh
+
+        written = io.StringIO()
+        notification = json.dumps({"method": "remoteControl/status/changed", "params": {}})
+        answer = json.dumps({"id": 2, "result": {"rateLimits": {}}})
+        got = limit_refresh.exchange(written, io.StringIO(f"{notification}\n{answer}\n"), 2, "account/rateLimits/read")
+        self.assertEqual(got, {"rateLimits": {}})
+        self.assertEqual(
+            json.loads(written.getvalue()), {"jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read"}
+        )
+        refused = json.dumps({"id": 2, "error": {"code": -32600, "message": "chatgpt authentication required"}})
+        with self.assertRaisesRegex(RuntimeError, "chatgpt authentication required"):
+            limit_refresh.exchange(io.StringIO(), io.StringIO(refused + "\n"), 2, "account/rateLimits/read")
+        with self.assertRaisesRegex(RuntimeError, "it ended before answering initialize"):
+            limit_refresh.exchange(io.StringIO(), io.StringIO(""), 1, "initialize", {"clientInfo": {}})
+
+    def test_refresh_records_what_each_agent_answers_and_says_why_one_did_not(self):
+        usage = {"usage_report": {"rate_limits": {"limits": [{"kind": "session", "percent": 40, "resets_at": None}]}}}
+        five_hour = {"used_pct": 40.0, "resets_at": None, "window_min": 300}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "logs/limits.jsonl"
+            with (
+                patch("sandboxd.limit_refresh.ask_claude", return_value=[json.dumps(usage)]),
+                patch("sandboxd.limit_refresh.ask_codex", side_effect=RuntimeError("authentication required.")),
+                patch("sandboxd.limits.time.time", return_value=120),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                self.assertEqual(limits.refresh(limits.Config(path), []), 0)
+                self.assertEqual(limits.refresh(limits.Config(path), ["opencode"]), 2)
+            report = json.loads(stdout.getvalue().splitlines()[0])
+            sentence = "Codex did not give its limits: authentication required."
+            self.assertEqual(report["agents"]["claude"], {"windows": {"five_hour": five_hour}, "error": None})
+            self.assertEqual(report["agents"]["codex"], {"windows": {}, "error": sentence})
+            recorded = {"t": 120, "agent": "claude", "source": "refresh", "five_hour": five_hour}
+            self.assertEqual([json.loads(line) for line in path.read_text().splitlines()], [recorded])
+            self.assertEqual(stdout.getvalue().splitlines()[1], "sandbox-limits: opencode is not one of claude, codex")
+
+
 class RecorderTest(unittest.TestCase):
     def test_prune_keeps_the_newest_segment_even_over_budget(self):
         from sandboxd import recorder

@@ -21,7 +21,10 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 - `exectrace`: program-start datagrams and rotating records.
 - `recorder`: continuous screen recording and local retention.
 - `usage`: resource sample collection and rotation.
-- `limits`: normalize subscription limit observations and print Claude's status line.
+- `limits`: normalize subscription limit observations, print Claude's status line, and record what
+  `limit_refresh` reads (`sandbox-limits refresh`).
+- `limit_refresh`: ask Claude Code (`claude -p /usage`) and Codex (`account/rateLimits/read` of
+  `codex app-server`) for their subscription limits now.
 - `common`: JSON lines, atomic replacement, timestamps and byte sizes.
 - `records`: typed views of gateway, launcher and usage records; historical JSON fields are preserved.
 - `pcctl_api`: typed interface to the separately installed pcctl modules.
@@ -98,6 +101,18 @@ to their documented defaults with one log line per invalid setting.
 - `~/.local/state/sandbox/limits.jsonl` contains normalized five-hour and weekly windows, including reset times.
   Fractions and percentage observations are accepted. `sandbox-limits statusline` reads stdin;
   `record JSON` records an observation from the task runner.
+- `sandbox-limits refresh [AGENT ...]` asks `claude`, `codex` or both (the default) and prints one JSON line,
+  `{"agents": {name: {"windows": {...}, "error": sentence or null}}}`; each answer is one line of `limits.jsonl`
+  with `source` `refresh`. Neither question calls a model. Claude Code runs its local `/usage` command in print
+  mode as stream-json, with no session saved, no MCP server and no hook (`--no-session-persistence`,
+  `--strict-mcp-config`, `disableAllHooks`), so a refresh adds nothing to the journal or to the transcripts; the
+  windows are the `session` and `weekly_all` entries of the event's `usage_report.rate_limits.limits`, whose
+  `percent` is a percentage also when it is 1, and whose `resets_at` loses its fraction of a second, which
+  differs at every reading while the monitor compares reset times for equality. Codex is asked over the
+  standard input and output of an app-server started for this (`initialize`, `initialized`, then the
+  request); its `primary` and `secondary` windows are named after `windowDurationMins`: `five_hour`,
+  `seven_day`, or `<minutes>min` for another length. Each agent has 30 seconds; an agent with no subscription
+  logged in gives no window, and its `error` says so.
 - `~/Videos/pcctl/watch/` holds segmented watch recordings. Watch recording is independent of an agent's own
   recording. Retention keeps the newest segment even over budget; the outside monitor keeps its own copies.
   Recreate the destination folder when removed, and retry if recording fails or the daemon restarts.

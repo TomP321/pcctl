@@ -92,6 +92,10 @@ export interface Limits {
     summary: Record<string, Record<string, LimitWindow>>
     readings: ({ t: number; agent: string } & Record<string, unknown>)[]
 }
+/** What each agent answered when asked for its limits now: the error says why it gave no window. */
+export interface LimitsRefresh {
+    agents: Record<string, { windows: Record<string, unknown>; error: string | null }>
+}
 export interface ReplaySegment {
     start: number
     offset: number

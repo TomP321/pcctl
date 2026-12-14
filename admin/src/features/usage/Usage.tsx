@@ -8,7 +8,7 @@ import { QueryState } from "@/components/states"
 import { FilterTable, type Column } from "@/components/FilterTable"
 import { costRanges, countRanges, dateRanges, durationRanges, tokenRanges } from "@/components/column-filters"
 import { count, date, duration, money } from "@/lib/format"
-import { CurrentLimits } from "./Limits"
+import { CurrentLimits, RefreshLimits } from "./Limits"
 const harness = (r: AgentRow) => (r.agent === "claude" ? "claude-code" : r.agent)
 
 function columns(by: string): Column<AgentRow>[] {
@@ -154,7 +154,10 @@ export function Usage() {
                 </div>
             </Heading>
             <section className="space-y-3" aria-label="Account limits now">
-                <h2 className="text-lg font-semibold">Account limits now</h2>
+                <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-lg font-semibold">Account limits now</h2>
+                    <RefreshLimits />
+                </div>
                 <CurrentLimits since={since} />
             </section>
             <QueryState query={agents}>{(v) => <UsageTable rows={v.rows} by={by} />}</QueryState>

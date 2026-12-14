@@ -9,6 +9,7 @@ from .errors import AdminError
 
 # the launcher's answer for the admin: a refused request keeps its meaning, anything else is a bad gateway
 STATUSES = {400: 422, 404: 404, 409: 409}
+ANSWER_TIMEOUT_S = 10
 
 
 def control_token(state: Context) -> str:
@@ -29,14 +30,17 @@ def control_token(state: Context) -> str:
     return token
 
 
-def call_launcher(state: Context, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Send one request to the launcher and wait for its answer, ten seconds at most.
+def call_launcher(
+    state: Context, method: str, path: str, body: dict[str, Any] | None = None, timeout_s: float = ANSWER_TIMEOUT_S
+) -> dict[str, Any]:
+    """Send one request to the launcher and wait for its answer.
 
     Args:
         state: The runtime services.
         method: The HTTP method.
         path: The route, such as /accounts/status.
         body: The JSON body, if any.
+        timeout_s: How long the answer is waited for.
 
     Returns:
         The launcher's JSON answer.
@@ -44,7 +48,7 @@ def call_launcher(state: Context, method: str, path: str, body: dict[str, Any] |
     url = state.settings.launcher_url.rstrip("/") + path
     headers = {"Authorization": f"Bearer {control_token(state)}"}
     try:
-        response = state.launcher.request(method, url, json=body, headers=headers, timeout=10)
+        response = state.launcher.request(method, url, json=body, headers=headers, timeout=timeout_s)
     except httpx.HTTPError as error:
         raise AdminError(502, f"The launcher cannot be reached at {state.settings.launcher_url}.") from error
     try:

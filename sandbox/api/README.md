@@ -109,6 +109,11 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
   timeout; 502 with one sentence when the launcher cannot be reached or refuses the token; its 400, 404 and 409
   become 422, 404 and 409. Only `claude` and `codex` log in with the browser: `opencode` is refused with 422
   before the launcher is called.
+- `POST /api/admin/accounts/limits/refresh`: have Claude Code and Codex report their subscription limits now
+  (the launcher's `POST /accounts/limits`, waited for 100 seconds) and answer its document,
+  `{agents: {name: {windows, error}}}`; `error` is the sentence that says why an agent gave no window. The
+  readings then come from `/api/monitor/limits` like the others. Nothing is stored or audited here; a launcher
+  without the route, from an older image, answers 409 with that sentence.
 - `POST /api/admin/accounts/{agent}/logout`: forget the agent's login and answer the GET document. For `claude`
   and `codex` the launcher first removes the login stored in the sandbox (`POST /accounts/logout`); then, for
   the three agents, the login becomes `none`, which clears the stored secrets by the selection rules (OpenCode

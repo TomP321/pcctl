@@ -26,6 +26,8 @@ LOGIN_ID = re.compile(r"[0-9a-f]{16}")
 FINAL_STATES = frozenset({"succeeded", "failed", "cancelled"})
 # the identifiers of finished logins already audited; the launcher forgets them after minutes anyway
 REMEMBERED_LOGINS = 1000
+# the launcher asks Claude Code and then Codex, each given half a minute
+REFRESH_TIMEOUT_S = 100
 
 
 def account_document(state: Context) -> dict[str, Any]:
@@ -68,6 +70,24 @@ def forget_sandbox_login(state: Context, agent: str) -> None:
         if error.status != 404:
             raise
         raise AdminError(409, "The sandbox's launcher has no logout: its image is older than this admin.") from error
+
+
+def refreshed_limits(state: Context) -> dict[str, Any]:
+    """Ask the launcher to have Claude Code and Codex report their subscription limits now.
+
+    Args:
+        state: The runtime services.
+
+    Returns:
+        {"agents": {name: {"windows": {...}, "error": a sentence or null}}}.
+    """
+    try:
+        return call_launcher(state, "POST", "/accounts/limits", timeout_s=REFRESH_TIMEOUT_S)
+    except AdminError as error:
+        if error.status != 404:
+            raise
+        message = "The sandbox's launcher cannot read the limits: its image is older than this admin."
+        raise AdminError(409, message) from error
 
 
 def login_path(login_id: str) -> str:
@@ -133,6 +153,11 @@ def router() -> APIRouter:
         with state.db.session() as session:
             change_accounts(state.settings, session, change, user.username, client_ip(request))
         return account_document(state)
+
+    @routes.post("/limits/refresh")
+    def refresh_limits(request: Request, user: Annotated[User, Depends(require_admin)]) -> dict[str, Any]:
+        """Read the subscription limits of Claude Code and Codex now; the monitor then reports them."""
+        return refreshed_limits(context(request))
 
     @routes.post("/{agent}/login")
     def start_login(request: Request, agent: str, user: Annotated[User, Depends(require_admin)]) -> dict[str, Any]:

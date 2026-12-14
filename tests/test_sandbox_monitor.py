@@ -623,11 +623,16 @@ class LimitsTest(unittest.TestCase):
                 )
                 + "\n"
             )
+        refreshed = {"t": t + 650, "agent": "codex", "source": "refresh"}
+        refreshed["43200min"] = {"used_pct": 2.0, "resets_at": None, "window_min": 43200}
+        with open(os.path.join(self.store, "limits", "limits-20261130.jsonl"), "a") as f:
+            f.write(json.dumps(refreshed) + "\n")
         lim = limits_summary(self.m, t + 100, t + 700)  # the period starts after the first reading
         self.assertEqual(lim["claude"]["five_hour"]["used_pct"], 27.0)
         self.assertEqual(lim["claude"]["five_hour"]["period_used"], 7.0)
         self.assertEqual(lim["claude"]["seven_day"]["period_used"], 3.0)
         self.assertEqual(lim["codex"]["seven_day"]["used_pct"], 29.0)
+        self.assertEqual(lim["codex"]["43200min"]["used_pct"], 2.0)
         text = "\n".join(limits_text(lim))
         self.assertTrue(text.startswith("SUBSCRIPTION LIMITS"))
         self.assertIn("5 hours", text)

@@ -18,6 +18,8 @@ Functions call the injected Docker client and the persistent record helpers.
 - `logins`: prepare homes, synchronize renewed credentials and remove an agent's login from every home.
 - `account_logins`: subscription logins run in the sandbox container for the backend.
 - `account_logout`: the logout route: the agent's own logout in the sandbox container, then `logins.forget_login`.
+- `account_limits`: the limits route: `sandbox-limits refresh` in the sandbox container.
+- `sandbox_exec`: run a command as the agent user in the sandbox container and wait for its end.
 - `account_status`: the account status route: `sandbox-accounts status --json` in the sandbox container, and the
   image and Compose files that started it (the labels `com.docker.compose.project.config_files` and `working_dir`).
 - `login_output`: plain text, link and device code from a login's terminal output.
@@ -72,7 +74,8 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   launcher's own environment is forwarded as before.
 - `/accounts/status` (GET → `{"lines", "report", "deployment"}`; `report` is null for an image older than the
   report, `deployment` is `{"image", "compose_files", "folder"}`), `/accounts/login` (POST `{"agent"}` → `{"id"}`), `/accounts/login/<id>` (GET, DELETE)
-  `/accounts/login/<id>/input` (POST `{"text"}`) and `/accounts/logout` (POST `{"agent"}` → `{"ok": true}`) serve the backend only: they accept the control token and
+  `/accounts/login/<id>/input` (POST `{"text"}`), `/accounts/logout` (POST `{"agent"}` → `{"ok": true}`) and
+  `/accounts/limits` (POST → `{"agents": {name: {"windows", "error"}}}`) serve the backend only: they accept the control token and
   nothing else, and the task routes refuse the control token, so the gateway's token cannot start logins and the
   backend's cannot run tasks. Errors: 400 for a bad request, 404 for an unknown login, 409 when a login of that
   agent is already running or the sandbox container is not running.
@@ -88,6 +91,9 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   group). `codex login` deletes the stored login as it starts, so Codex logs in to a fresh `CODEX_HOME` and its
   `auth.json` replaces `~/.codex/auth.json` only on success: a cancelled or failed login keeps the old one.
   A successful login is stored in the sandbox home and reaches new workers through the existing login copies.
+- `/accounts/limits` runs `sandbox-run sandbox-limits refresh` in the main container, 90 seconds at most, and
+  answers the report it prints; the readings reach the monitor through `limits.jsonl` like any other. 409 when
+  the container is not running or prints no report.
 - A logout (`claude` or `codex`; 400 for another agent, 409 while a login of that agent runs) runs the agent's
   own logout in the main container (`claude auth logout`, `codex logout`, through `sandbox-run`, 30 seconds at
   most), which also clears the account the agent remembers, then removes the login file

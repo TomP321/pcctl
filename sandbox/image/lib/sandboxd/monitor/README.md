@@ -19,7 +19,8 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `videos`: video copy tracking, health and retention.
 - `machines`: per-worker mirrored stores and polling.
 - `records`: access to stored records and task/session state.
-- `limits`: subscription limit readings and summaries.
+- `limits`: subscription limit readings and summaries; a line of `limits.jsonl` gives a window under any name
+  whose value holds `used_pct`.
 - `prices`: cached price table, content digest and update date.
 - `repricing`: bounded recomputation of stale completed usage reports.
 - `tokens`: token aggregation and estimated API costs.

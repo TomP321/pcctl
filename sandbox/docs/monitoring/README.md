@@ -21,7 +21,7 @@ GET /monitor/status                     is it recording, how fresh is each sourc
 GET /monitor/log?since=2h&agent=claude&kinds=shell,file&grep=text
 GET /monitor/exec?since=30m&grep=curl
 GET /monitor/usage?since=2h             resources and tokens      /monitor/usage/agents?since=1d   per session
-GET /monitor/limits?since=1d            the subscription windows
+GET /monitor/limits?since=1d            the subscription windows (the admin's Usage page can ask the agents for them now)
 GET /monitor/recordings/                the videos                /monitor/events   what was tampered with
 GET /monitor/sessions/                  the session folders and cached duration, cost and run identities
 GET /monitor/usage/session/<id>          session duration, tool calls, agent runs, tokens and estimated cost

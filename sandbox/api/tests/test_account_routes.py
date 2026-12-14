@@ -46,6 +46,12 @@ OPENCODE = {
     ],
     "base_url": ENDPOINT,
 }
+LIMITS = {
+    "agents": {
+        "claude": {"windows": {"five_hour": {"used_pct": 40.0, "resets_at": None, "window_min": 300}}, "error": None},
+        "codex": {"windows": {}, "error": "Codex reported no subscription limits."},
+    }
+}
 DEPLOYMENT = {
     "image": "owner/agent-sandbox:1.8.0-cpu",
     "compose_files": ["/srv/pcctl/sandbox/compose.yaml", "/srv/pcctl/sandbox/compose.local.yaml"],
@@ -110,6 +116,8 @@ class AccountRoutesTest(unittest.TestCase):
                 return httpx.Response(200, json={"id": LOGIN})
             if path == "/accounts/logout" and request.method == "POST" and self.logout:
                 return httpx.Response(200, json={"ok": True})
+            if path == "/accounts/limits" and request.method == "POST" and self.logout:
+                return httpx.Response(200, json=LIMITS)
             if path == f"/accounts/login/{LOGIN}" and request.method == "GET":
                 view = {"agent": "claude", "state": self.login_state, "output": "", "url": None, "code": None}
                 return httpx.Response(200, json={**view, "exit": 0 if self.login_state == "succeeded" else None})
@@ -190,6 +198,7 @@ class AccountRoutesTest(unittest.TestCase):
         self.assertEqual(self.client.put("/api/admin/accounts", json={"autonomous": False}).status_code, 403)
         self.assertEqual(self.client.post("/api/admin/accounts/claude/login").status_code, 403)
         self.assertEqual(self.client.post("/api/admin/accounts/claude/logout").status_code, 403)
+        self.assertEqual(self.client.post("/api/admin/accounts/limits/refresh").status_code, 403)
         self.assertEqual(self.client.delete(f"/api/admin/accounts/logins/{LOGIN}").status_code, 403)
         self.assertEqual(self.audit(), [])
 
@@ -369,6 +378,19 @@ class AccountRoutesTest(unittest.TestCase):
         self.assertFalse(opencode["secrets"]["opencode_endpoint_key"]["set"])
         self.assertFalse([r for r in self.launcher if r.url.path == "/accounts/logout"])
         self.assertEqual(self.audit()[1], ("accounts.logged_out", "opencode"))
+
+    def test_refresh_asks_the_launcher_for_the_limits_and_changes_nothing_here(self) -> None:
+        read = self.client.post("/api/admin/accounts/limits/refresh", headers=CSRF)
+        self.assertEqual((read.status_code, read.json()), (200, LIMITS))
+        asked = [r for r in self.launcher if r.url.path == "/accounts/limits"]
+        self.assertEqual([(r.method, r.content) for r in asked], [("POST", b"")])
+        self.logout = False
+        older = self.client.post("/api/admin/accounts/limits/refresh", headers=CSRF)
+        sentence = "The sandbox's launcher cannot read the limits: its image is older than this admin."
+        self.assertEqual((older.status_code, older.json()["detail"]), (409, sentence))
+        self.reachable = False
+        self.assertEqual(self.client.post("/api/admin/accounts/limits/refresh", headers=CSRF).status_code, 502)
+        self.assertEqual(self.audit(), [])
 
     def test_logout_changes_nothing_when_the_launcher_cannot_do_it(self) -> None:
         body = {"codex": {"login": "api-key", "secrets": {"openai_api_key": "sk-" + "k" * 30}}}

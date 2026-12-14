@@ -23,7 +23,7 @@ def limit_readings(
     for e in stored_lines(state, "limits", since - 7 * 86400 if since else None, stores):
         if only_tasks is not None and e.get("task") and e["task"] not in only_tasks:
             continue
-        w = {k: v for k, v in e.items() if k in WINDOW_LABEL and isinstance(v, dict)}
+        w = {k: v for k, v in e.items() if isinstance(v, dict) and v.get("used_pct") is not None}
         if w:
             out.append(LimitReading(e["t"], e.get("agent") or "claude", w))
     for r in stored_lines(state, "agents", since - 7 * 86400 if since else None, stores):

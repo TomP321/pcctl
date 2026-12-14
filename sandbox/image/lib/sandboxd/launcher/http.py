@@ -6,6 +6,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler
 
+from .account_limits import refresh_limits
 from .account_logins import cancel_login, login_view, send_input, start_login
 from .account_logout import log_out
 from .account_status import account_status
@@ -71,6 +72,8 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
                     return self.answer(200, login_view(launcher, parts[1]))
                 if method == "DELETE" and len(parts) == 2 and parts[0] == "login":
                     return self.answer(200, cancel_login(launcher, parts[1]))
+                if method == "POST" and parts == ["limits"]:
+                    return self.answer(200, refresh_limits(launcher))
                 posted = parts == ["logout"] or (parts[:1] == ["login"] and len(parts) in (1, 3))
                 if method == "POST" and posted:
                     length = int(self.headers.get("Content-Length") or 0)

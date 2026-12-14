@@ -3,6 +3,7 @@ import { keepOnly } from "./column-filter"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router"
+import { toast } from "sonner"
 import type { Limits } from "@/api/types"
 import { CopyButton } from "@/components/CopyButton"
 import { CurrentLimits } from "@/features/usage/Limits"
@@ -67,6 +68,35 @@ describe("current limits", () => {
         expect(screen.getByText(/after the last reading: what was used since is not known/)).toBeVisible()
         expect(screen.getByText(/resets in 2 d/)).toBeVisible()
         expect(screen.getByText(/agents report their limits only while they work/)).toBeVisible()
+        vi.restoreAllMocks()
+    })
+})
+
+describe("refresh", () => {
+    it("asks the agents for their limits and reads the cards again", async () => {
+        const refreshed = {
+            agents: {
+                claude: { windows: { five_hour: { used_pct: 40 } }, error: null },
+                codex: { windows: {}, error: "Codex reported no subscription limits." },
+            },
+        }
+        const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
+            if (String(input).includes("/usage/agents")) return new Response(JSON.stringify({ rows: [], limits: {} }))
+            if (init?.method !== "POST") return new Response(JSON.stringify({ summary: {}, readings: [] }))
+            return new Response(JSON.stringify(refreshed))
+        })
+        const posted = () => fetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([input]) => input)
+        const read = () => fetch.mock.calls.filter(([input]) => String(input).includes("/monitor/limits")).length
+        const done = vi.spyOn(toast, "success"),
+            warned = vi.spyOn(toast, "warning")
+        render_(<Usage />, fetch)
+        expect(await screen.findByText("No subscription readings in the last 30 days.")).toBeVisible()
+        const before = read()
+        fireEvent.click(screen.getByRole("button", { name: "Refresh" }))
+        await waitFor(() => expect(done).toHaveBeenCalledWith("Limits read: Claude Code"))
+        expect(warned).toHaveBeenCalledWith("Codex reported no subscription limits.")
+        expect(posted()).toEqual(["/api/admin/accounts/limits/refresh"])
+        await waitFor(() => expect(read()).toBeGreaterThan(before))
         vi.restoreAllMocks()
     })
 })

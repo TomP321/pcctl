@@ -2,6 +2,7 @@ import type {
     AgentsUsage,
     Entry,
     Limits,
+    LimitsRefresh,
     Listing,
     Session,
     SessionUsage,
@@ -136,6 +137,7 @@ export const admin = {
     changeAccounts: (body: AccountsChange) => send<Accounts>("/api/admin/accounts", "PUT", body),
     startLogin: (agent: AgentName) => send<{ id: string }>(`/api/admin/accounts/${agent}/login`, "POST"),
     logOutAccount: (agent: AgentName) => send<Accounts>(`/api/admin/accounts/${agent}/logout`, "POST"),
+    refreshLimits: () => send<LimitsRefresh>("/api/admin/accounts/limits/refresh", "POST"),
     login: (id: string) => json<AccountLogin>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`),
     typeLogin: (id: string, text: string) =>
         send<{ ok: boolean }>(`/api/admin/accounts/logins/${encodeURIComponent(id)}/input`, "POST", { text }),

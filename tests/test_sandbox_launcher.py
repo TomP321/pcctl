@@ -842,6 +842,22 @@ class AccountRoutesTest(LauncherFixture):
         self.assertFalse([path for path in stored if os.path.exists(path)])
         self.assertEqual(call(self.handler, "POST", "/accounts/logout", {"agent": "claude"}, bearer=control)[0], 200)
 
+    def test_limits_route_runs_the_refresh_in_the_sandbox_container_and_returns_its_report(self):
+        from sandboxd.launcher.sandbox_exec import SandboxOutput
+
+        control, task = "fixture-control-token-00", "fixture-task-token-0000"
+        self.assertEqual(call(self.handler, "POST", "/accounts/limits", bearer=task)[0], 401)
+        status, answer = call(self.handler, "POST", "/accounts/limits", bearer=control)
+        self.assertEqual(status, 409)
+        self.assertEqual(answer["error"], "sandbox-limits refresh gave no report in the sandbox container")
+        create = [r for r in FakeDocker.state["requests"] if r[1] == "/v1.45/containers/main-container/exec"]
+        self.assertEqual(json.loads(create[-1][2])["Cmd"], ["sandbox-run", "sandbox-limits", "refresh"])
+        agents = {"claude": {"windows": {"five_hour": {"used_pct": 40.0}}, "error": None}}
+        printed = SandboxOutput("x1", "sandbox-run: warning\r\n" + json.dumps({"agents": agents}) + "\r\n")
+        with patch("sandboxd.launcher.account_limits.run_in_sandbox", return_value=printed):
+            answer = call(self.handler, "POST", "/accounts/limits", bearer=control)
+        self.assertEqual(answer, (200, {"agents": agents}))
+
     def test_logout_removes_the_login_of_a_stopped_sandbox_and_waits_for_a_running_login(self):
         from sandboxd.launcher.account_logins import cancel_login, start_login
         from sandboxd.launcher.account_logout import log_out
@@ -854,7 +870,7 @@ class AccountRoutesTest(LauncherFixture):
         self.assertTrue(os.path.exists(stored))
         cancel_login(self.m, login_id)
         stopped = RuntimeError("the sandbox service of sbx is not running")
-        with patch("sandboxd.launcher.account_logout.sandbox_container", side_effect=stopped):
+        with patch("sandboxd.launcher.sandbox_exec.sandbox_container", side_effect=stopped):
             self.assertEqual(log_out(self.m, "codex"), {"ok": True})
         self.assertFalse(os.path.exists(stored))
         self.assertTrue(os.path.exists(os.path.join(self.home, ".claude", ".credentials.json")))

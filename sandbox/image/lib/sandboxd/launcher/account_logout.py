@@ -3,12 +3,12 @@
 from typing import cast
 
 from ..common import Document
-from .account_logins import exit_code, sandbox_container
-from .containers import HOME_IN
+from .account_logins import exit_code
 from .context import Launcher, say
 from .docker import DockerError
 from .logins import forget_login
 from .models import LoginState
+from .sandbox_exec import run_in_sandbox
 
 LOGOUT_COMMANDS = {
     "claude": ["sandbox-run", "claude", "auth", "logout"],
@@ -24,22 +24,8 @@ def run_logout(state: Launcher, agent: str) -> None:
         state: The launcher's state.
         agent: A name of LOGOUT_COMMANDS.
     """
-    created = cast(
-        Document,
-        state.docker(
-            "POST",
-            f"/containers/{sandbox_container(state)}/exec",
-            {
-                "Cmd": LOGOUT_COMMANDS[agent],
-                "User": "agent",
-                "AttachStdout": True,
-                "AttachStderr": True,
-                "WorkingDir": HOME_IN,
-            },
-        ),
-    )
-    state.docker("POST", f"/exec/{created['Id']}/start", {"Detach": False}, timeout=LOGOUT_TIMEOUT_S, raw=True)
-    code = exit_code(state, created["Id"])
+    finished = run_in_sandbox(state, LOGOUT_COMMANDS[agent], LOGOUT_TIMEOUT_S)
+    code = exit_code(state, finished.exec_id)
     if code != 0:
         raise RuntimeError(f"exit {code}")
 

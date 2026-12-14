@@ -90,7 +90,8 @@ the order on reload and back navigation, independently of the filter and checkbo
 
 Usage opens with the account limits now: for each agent's subscription window, the percentage left, when
 it resets and how old the reading is. Agents report their limits only while they work, so a reading can be
-hours old. When a window reset after the last reading, the card says Unknown: the account may also be
+hours old: **Refresh** asks Claude Code and Codex now (`POST /api/admin/accounts/limits/refresh`, a few seconds,
+no model call), says which agents answered and why another did not, and reads the cards again. When a window reset after the last reading, the card says Unknown: the account may also be
 used outside the sandbox, so what is left is not guessed. The share used in the selected
 period follows. The table below lists requests, input, output and cache tokens and estimated cost by session
 or model; filter it by text, harness (`claude-code`, `codex`, `opencode`) and model (the totals above it follow
