@@ -1,4 +1,11 @@
-import type { ReplayEvent, ReplaySegment } from "@/api/types"
+import type { ReplaySegment } from "@/api/types"
+
+/** A moment marked on the timeline. */
+export interface Mark {
+    t: number
+    title: string
+    color: string
+}
 
 export function videoTime(segments: ReplaySegment[], wallTime: number, fallbackStart: number): number {
     if (!segments.length) return Math.max(0, wallTime - fallbackStart)
@@ -19,7 +26,12 @@ export function wallTime(segments: ReplaySegment[], elapsed: number, fallbackSta
     return last.start + last.duration
 }
 
-export function eventPosition(segments: ReplaySegment[], event: ReplayEvent, fallbackStart: number, duration: number) {
+export function eventPosition(
+    segments: ReplaySegment[],
+    event: { t: number },
+    fallbackStart: number,
+    duration: number,
+) {
     const start = wallTime(segments, 0, fallbackStart)
     const end = wallTime(segments, duration, fallbackStart)
     return {
@@ -28,7 +40,7 @@ export function eventPosition(segments: ReplaySegment[], event: ReplayEvent, fal
     }
 }
 
-export function currentEvent(events: ReplayEvent[], clock: number): number {
+export function currentEvent(events: { t: number }[], clock: number): number {
     let low = 0
     let high = events.length
     while (low < high) {

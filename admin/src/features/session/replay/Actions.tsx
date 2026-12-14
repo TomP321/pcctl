@@ -1,10 +1,11 @@
-import { memo, useEffect, useRef } from "react"
+import { memo } from "react"
 import type { ReplayEvent, ReplaySegment } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { eventDetail, eventKind } from "./event-kind"
 import { elapsedLabel, eventPosition } from "./mapping"
+import { useFollow } from "./use-follow"
 
 import type { Filters } from "./filters"
 
@@ -12,14 +13,10 @@ export const ActionFilters = memo(function ActionFilters({
     events,
     filters,
     setFilters,
-    follow,
-    setFollow,
 }: {
     events: ReplayEvent[]
     filters: Filters
     setFilters: (filters: Filters) => void
-    follow: boolean
-    setFollow: (follow: boolean) => void
 }) {
     const counts = { journal: 0, call: 0, exec: 0, errors: 0 }
     for (const event of events) {
@@ -28,17 +25,6 @@ export const ActionFilters = memo(function ActionFilters({
     }
     return (
         <div className="space-y-2 border-b p-3">
-            <div className="flex items-center justify-between gap-2">
-                <h3 className="font-medium">Activity</h3>
-                <Button
-                    size="sm"
-                    variant={follow ? "secondary" : "outline"}
-                    aria-pressed={follow}
-                    onClick={() => setFollow(!follow)}
-                >
-                    Follow
-                </Button>
-            </div>
             <div className="flex flex-wrap gap-1">
                 {(
                     [
@@ -88,31 +74,9 @@ export const ActionList = memo(function ActionList({
     setFollow: (follow: boolean) => void
     seek: (time: number) => void
 }) {
-    const list = useRef<HTMLDivElement>(null)
-    const active = useRef<HTMLButtonElement>(null)
-    const automaticScroll = useRef<number | null>(null)
-    useEffect(() => {
-        const row = active.current
-        const container = list.current
-        if (!follow || !row || !container) return
-        const top = row.getBoundingClientRect().top - container.getBoundingClientRect().top
-        if (top < 0 || top + row.offsetHeight > container.clientHeight) {
-            container.scrollTop += top - (container.clientHeight - row.offsetHeight) / 2
-            automaticScroll.current = container.scrollTop
-        }
-    }, [current, follow, events])
+    const { list, active, scrolling } = useFollow<HTMLButtonElement>(follow, setFollow, current, events)
     return (
-        <div
-            ref={list}
-            aria-label="Replay actions"
-            className="min-h-0 flex-1 overflow-auto"
-            onWheel={() => setFollow(false)}
-            onTouchMove={() => setFollow(false)}
-            onScroll={(event) => {
-                if (event.currentTarget.scrollTop !== automaticScroll.current) setFollow(false)
-                automaticScroll.current = null
-            }}
-        >
+        <div ref={list} aria-label="Replay actions" className="min-h-0 flex-1 overflow-auto" {...scrolling}>
             {events.length === 0 && <p className="p-4 text-sm text-muted-foreground">No matching actions.</p>}
             {events.map((event, index) => {
                 const position = eventPosition(segments, event, fallbackStart, duration)

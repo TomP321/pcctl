@@ -1,6 +1,8 @@
+import type { ReactElement } from "react"
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
-import type { ReplayEvent, SessionReplay } from "@/api/types"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReplayEvent, RequestRow, SessionReplay } from "@/api/types"
 import { currentEvent, eventPosition, videoTime, wallTime } from "@/features/session/replay/mapping"
 import { ReplayView } from "@/features/session/replay/Replay"
 
@@ -78,8 +80,13 @@ const replay: SessionReplay = {
     ],
 }
 
+function withQueries(view: ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(<QueryClientProvider client={client}>{view}</QueryClientProvider>)
+}
+
 function player() {
-    const view = render(<ReplayView replay={replay} />)
+    const view = withQueries(<ReplayView replay={replay} />)
     const video = view.container.querySelector("video")!
     const play = vi.spyOn(video, "play").mockResolvedValue()
     Object.defineProperty(video, "duration", { value: 30, configurable: true })
@@ -155,7 +162,7 @@ describe("Replay full screen", () => {
 
 describe("Replay fallback", () => {
     it("uses the first task event when original recording segments are absent", () => {
-        const view = render(<ReplayView replay={{ ...replay, videos: [{ ...replay.videos[0], segments: [] }] }} />)
+        const view = withQueries(<ReplayView replay={{ ...replay, videos: [{ ...replay.videos[0], segments: [] }] }} />)
         const video = view.container.querySelector("video")!
         vi.spyOn(video, "play").mockResolvedValue()
         Object.defineProperty(video, "duration", { value: 90, configurable: true })
@@ -164,5 +171,87 @@ describe("Replay fallback", () => {
         fireEvent.click(screen.getByRole("button", { name: /first command/ }))
         expect(video.currentTime).toBe(8)
         expect(screen.getByText(/Original segments unavailable/)).toBeVisible()
+    })
+})
+
+function request(t: number, path: string, fields: Partial<RequestRow> = {}): RequestRow {
+    return {
+        id: `t-fixture~${t}~${path}`,
+        machine: "t-fixture",
+        t,
+        ms: 300,
+        kind: "http",
+        method: "GET",
+        scheme: "https",
+        host: "api.example.com",
+        port: 443,
+        path,
+        status: 200,
+        program: "opencode",
+        pid: 7,
+        request_size: 0,
+        response_size: 10,
+        ...fields,
+    }
+}
+
+describe("Replay network tab", () => {
+    it("lists the recording's requests in step with the video and opens one", async () => {
+        const rows = [
+            request(133, "/v1/late", { status: 500 }),
+            request(102, "/v1/models"),
+            request(104, "/v1/chat", { method: "POST", ms: 5000 }),
+            request(103, "/elsewhere", { machine: "t-other" }),
+            request(106, null as never, {
+                kind: "tunnel",
+                method: null,
+                path: null,
+                status: null,
+                sent: 1,
+                received: 2,
+            }),
+        ]
+        const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+            const one = String(input).includes("/api/monitor/requests/")
+            return new Response(JSON.stringify(one ? { ...rows[2], request: { headers: [], size: 0 } } : rows))
+        })
+        vi.stubGlobal("fetch", fetch)
+        const { video, play } = player()
+        expect(fetch).not.toHaveBeenCalled()
+        fireEvent.mouseDown(screen.getByRole("tab", { name: "Network" }), { button: 0 })
+        const list = await screen.findByLabelText("Replay requests")
+        expect(String(fetch.mock.calls[0][0])).toBe("/api/monitor/requests?session=fixture&limit=2000&format=json")
+        const names = within(list)
+            .getAllByRole("button", { name: /^\d+:\d\d / })
+            .map((row) => row.getAttribute("aria-label"))
+        expect(names).toEqual([
+            "0:02 GET https://api.example.com/v1/models 200 opencode",
+            "0:04 POST https://api.example.com/v1/chat 200 opencode",
+            "0:06 TUNNEL api.example.com:443 not read opencode",
+            "0:13 GET https://api.example.com/v1/late 500 opencode",
+        ])
+        expect(screen.getByText("4 requests")).toBeVisible()
+        video.currentTime = 7
+        fireEvent.timeUpdate(video)
+        expect(within(list).getByRole("button", { name: /^0:06 TUNNEL/ })).toHaveAttribute("aria-current", "true")
+        const chat = within(list).getByRole("button", { name: /^0:04 POST .* \(waiting for its answer\)$/ })
+        expect(chat).not.toHaveAttribute("aria-current")
+        video.currentTime = 9.5
+        fireEvent.timeUpdate(video)
+        expect(within(list).queryByRole("button", { name: /waiting for its answer/ })).toBeNull()
+        fireEvent.click(within(list).getByRole("button", { name: /^0:13 GET/ }))
+        expect(video.currentTime).toBe(12)
+        expect(play).toHaveBeenCalledOnce()
+        const follow = screen.getByRole("button", { name: "Follow" })
+        fireEvent.wheel(list)
+        expect(follow).toHaveAttribute("aria-pressed", "false")
+        fireEvent.click(screen.getByRole("button", { name: /Failed only 1/ }))
+        expect(within(list).getAllByRole("button", { name: /^\d+:\d\d / })).toHaveLength(1)
+        fireEvent.click(screen.getByRole("button", { name: /Failed only 1/ }))
+        fireEvent.change(screen.getByLabelText("Filter requests"), { target: { value: "chat" } })
+        fireEvent.click(screen.getByRole("button", { name: /^Headers and bodies of POST/ }))
+        expect(await screen.findByRole("heading", { name: "POST https://api.example.com/v1/chat" })).toBeVisible()
+        expect(String(fetch.mock.calls.at(-1)![0])).toBe("/api/monitor/requests/t-fixture~104~%2Fv1%2Fchat")
+        vi.unstubAllGlobals()
     })
 })

@@ -1,10 +1,10 @@
 import { memo } from "react"
-import type { ReplayEvent, ReplaySegment } from "@/api/types"
-import { eventKind } from "./event-kind"
-import { videoTime } from "./mapping"
+import type { ReplaySegment } from "@/api/types"
+import { videoTime, type Mark } from "./mapping"
 
 interface TimelineProps {
-    events: ReplayEvent[]
+    marks: Mark[]
+    legend: readonly (readonly [string, string])[]
     segments: ReplaySegment[]
     fallbackStart: number
     duration: number
@@ -13,25 +13,22 @@ interface TimelineProps {
 }
 
 const Ticks = memo(function Ticks({
-    events,
+    marks,
     segments,
     fallbackStart,
     duration,
-}: Omit<TimelineProps, "elapsed" | "seek">) {
-    return events.map((event, index) => (
+}: Pick<TimelineProps, "marks" | "segments" | "fallbackStart" | "duration">) {
+    return marks.map((mark, index) => (
         <span
             key={index}
-            title={event.text}
-            className={
-                "absolute inset-y-1 w-0.5 -translate-x-1/2 " +
-                (event.error ? "z-[1] bg-destructive" : eventKind(event).color)
-            }
-            style={{ left: Math.min(100, (videoTime(segments, event.t, fallbackStart) / duration) * 100) + "%" }}
+            title={mark.title}
+            className={"absolute inset-y-1 w-0.5 -translate-x-1/2 " + mark.color}
+            style={{ left: Math.min(100, (videoTime(segments, mark.t, fallbackStart) / duration) * 100) + "%" }}
         />
     ))
 })
 
-export function Timeline({ events, segments, fallbackStart, duration, elapsed, seek }: TimelineProps) {
+export function Timeline({ marks, legend, segments, fallbackStart, duration, elapsed, seek }: TimelineProps) {
     return (
         <div className="space-y-1">
             <div
@@ -42,7 +39,7 @@ export function Timeline({ events, segments, fallbackStart, duration, elapsed, s
                         seek(Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)) * duration)
                 }}
             >
-                {duration > 0 && <Ticks {...{ events, segments, fallbackStart, duration }} />}
+                {duration > 0 && <Ticks {...{ marks, segments, fallbackStart, duration }} />}
                 <span
                     className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-foreground"
                     style={{ left: duration ? (elapsed / duration) * 100 + "%" : "0%" }}
@@ -59,14 +56,7 @@ export function Timeline({ events, segments, fallbackStart, duration, elapsed, s
                 />
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {[
-                    ["Command", "bg-chart-4"],
-                    ["File", "bg-chart-3"],
-                    ["Desktop", "bg-chart-1"],
-                    ["Message", "bg-chart-2"],
-                    ["Call", "bg-chart-5"],
-                    ["Error", "bg-destructive"],
-                ].map(([label, color]) => (
+                {legend.map(([label, color]) => (
                     <span key={label} className="flex items-center gap-1">
                         <span className={"h-3 w-0.5 " + color} />
                         {label}

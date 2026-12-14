@@ -62,7 +62,15 @@ function Facts({ detail }: { detail: RequestDetail }) {
     )
 }
 /** The side panel of one request: what it was, its headers and the first part of its bodies. */
-export function RequestPanel({ row, onClose }: { row: RequestRow | null; onClose: () => void }) {
+export function RequestPanel({
+    row,
+    onClose,
+    container,
+}: {
+    row: RequestRow | null
+    onClose: () => void
+    container?: HTMLElement | null
+}) {
     const detail = useQuery({
         queryKey: ["request", row?.id],
         queryFn: () => api.request(row!.id),
@@ -70,7 +78,10 @@ export function RequestPanel({ row, onClose }: { row: RequestRow | null; onClose
     })
     return (
         <Sheet open={row != null} onOpenChange={(open) => !open && onClose()}>
-            <SheetContent className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
+            <SheetContent
+                container={container}
+                className="gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-3xl"
+            >
                 {row && (
                     <>
                         <SheetHeader>

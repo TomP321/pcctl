@@ -160,6 +160,17 @@ The timeline uses the monitor's segment map to skip recording gaps; when origina
 the earliest event in the selected window minus two seconds provides an approximate start. The Video tab
 still provides the original recordings and downloads. Replay refreshes every ten seconds until completion.
 
+The list beside the video has two tabs, **Activity** and **Network**, and one Follow for both. Network shows
+the HTTP requests made from the container the selected recording shows (a task's, or the session's own), oldest
+first, in step with the video: the row of the last request started is highlighted, and the requests still
+waiting for their answer at that moment are tinted, so a long model call stays marked while the agent waits.
+A row has the position in the video, the method, the host and path, the duration from one second up and the
+status; a failed one is red and a connection that was not read shows as a tunnel. Clicking a row seeks the
+video there; the button at its right end opens the same panel as the session's Network tab (headers and
+bodies), also in full screen. Filter by text or to the failed ones. While this tab is open the timeline marks
+the requests instead of the activity. The requests are loaded when the tab is first opened (the newest 2000 of
+the session) and reloaded every ten seconds only while the session's replay is not complete.
+
 ## Development
 
 Use Node 22 or newer and the locked dependencies:

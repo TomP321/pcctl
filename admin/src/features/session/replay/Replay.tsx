@@ -1,15 +1,29 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { Maximize, Minimize } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
-import type { ReplayEvent, ReplayVideo, SessionReplay } from "@/api/types"
-import { api, sessionPath } from "@/api/client"
+import type { ReplayEvent, ReplayVideo, RequestRow, SessionReplay } from "@/api/types"
+import { api, REQUEST_ROWS, sessionPath } from "@/api/client"
 import { EmptyState, QueryState } from "@/components/states"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { RequestPanel } from "@/features/requests/RequestPanel"
 import { ActionFilters, ActionList } from "./Actions"
+import { EVENT_LEGEND, eventMark } from "./event-kind"
 import { initialFilters, matches } from "./filters"
 import { currentEvent, elapsedLabel, wallTime } from "./mapping"
+import {
+    initialRequestFilters,
+    REQUEST_LEGEND,
+    requestMark,
+    requestMatches,
+    requestsOf,
+    waitingAt,
+} from "./request-filters"
+import { RequestFilterBar, RequestList } from "./Requests"
 import { Timeline } from "./Timeline"
+import { useFullscreen } from "./use-fullscreen"
+import { usePanelTop } from "./use-panel-top"
 
 export function Replay({ id }: { id: string }) {
     const query = useQuery({
@@ -28,10 +42,10 @@ export function Replay({ id }: { id: string }) {
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
     })
-    return <QueryState query={query}>{({ replay }) => <ReplayView replay={replay} />}</QueryState>
+    return <QueryState query={query}>{({ replay, done }) => <ReplayView replay={replay} live={!done} />}</QueryState>
 }
 
-export function ReplayView({ replay }: { replay: SessionReplay }) {
+export function ReplayView({ replay, live = false }: { replay: SessionReplay; live?: boolean }) {
     const [selected, setSelected] = useState("")
     const video = replay.videos.find((item) => item.name === selected) ?? replay.videos[0]
     if (!video) return <EmptyState>No screen recording available.</EmptyState>
@@ -43,6 +57,7 @@ export function ReplayView({ replay }: { replay: SessionReplay }) {
             videos={replay.videos}
             selectVideo={setSelected}
             events={replay.events}
+            live={live}
         />
     )
 }
@@ -57,59 +72,19 @@ function ReplayPlayer({
     videos,
     selectVideo,
     events,
+    live,
 }: {
     id: string
     video: ReplayVideo
     videos: ReplayVideo[]
     selectVideo: (name: string) => void
     events: ReplayEvent[]
+    live: boolean
 }) {
     const media = useRef<HTMLVideoElement>(null)
     const panel = useRef<HTMLDivElement>(null)
-    useLayoutEffect(() => {
-        const element = panel.current
-        if (!element) return
-        function measure() {
-            if (!element) return
-            element.style.setProperty("--replay-top", `${element.getBoundingClientRect().top + window.scrollY}px`)
-        }
-        measure()
-        window.addEventListener("resize", measure)
-        const main = element.closest("main")
-        const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
-        if (main) observer?.observe(main)
-        return () => {
-            window.removeEventListener("resize", measure)
-            observer?.disconnect()
-        }
-    }, [])
-    const [fullscreen, setFullscreen] = useState(false)
-    useEffect(() => {
-        const update = () => setFullscreen(!!panel.current && document.fullscreenElement === panel.current)
-        document.addEventListener("fullscreenchange", update)
-        return () => document.removeEventListener("fullscreenchange", update)
-    }, [])
-    // the whole panel goes full screen, so the timeline and the event list stay next to the video
-    const toggleFullscreen = useCallback(() => {
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-        else void panel.current?.requestFullscreen().catch(() => {})
-    }, [])
-    useEffect(() => {
-        function onKey(event: KeyboardEvent) {
-            // f as on video sites, but never while typing in a field
-            const target = event.target
-            if (
-                event.ctrlKey ||
-                event.metaKey ||
-                event.altKey ||
-                (target instanceof Element && target.closest("input, textarea, select, [contenteditable]"))
-            )
-                return
-            if (event.key === "f") toggleFullscreen()
-        }
-        window.addEventListener("keydown", onKey)
-        return () => window.removeEventListener("keydown", onKey)
-    }, [toggleFullscreen])
+    usePanelTop(panel)
+    const { element: fullscreen, toggle: toggleFullscreen } = useFullscreen(panel)
     const [elapsed, setElapsed] = useState(0)
     const [length, setLength] = useState(0)
     const [rate, setRate] = useState("1")
@@ -137,6 +112,24 @@ function ReplayPlayer({
         [duration],
     )
     const seekAndPlay = useCallback((time: number) => seek(time, true), [seek])
+    const [tab, setTab] = useState("activity")
+    const requests = useQuery({
+        queryKey: ["session-requests", id],
+        queryFn: () => api.sessionRequests(id),
+        enabled: tab === "network",
+        refetchInterval: live ? 10000 : false,
+    })
+    const [requestFilters, setRequestFilters] = useState(initialRequestFilters)
+    const [opened, setOpened] = useState<RequestRow | null>(null)
+    const made = useMemo(() => requestsOf(requests.data ?? [], video.task), [requests.data, video.task])
+    const shown = useMemo(() => made.filter((row) => requestMatches(row, requestFilters)), [made, requestFilters])
+    // a set that changes only when its members do keeps the memoised list from rendering at every frame
+    const waitingKey = waitingAt(shown, clock).join(",")
+    const waiting = useMemo(() => new Set(waitingKey ? waitingKey.split(",").map(Number) : []), [waitingKey])
+    const marks = useMemo(
+        () => (tab === "network" ? shown.map(requestMark) : visible.map(eventMark)),
+        [tab, shown, visible],
+    )
     return (
         <div
             ref={panel}
@@ -221,7 +214,8 @@ function ReplayPlayer({
                     />
                 </div>
                 <Timeline
-                    events={visible}
+                    marks={marks}
+                    legend={tab === "network" ? REQUEST_LEGEND : EVENT_LEGEND}
                     segments={video.segments}
                     fallbackStart={fallbackStart}
                     duration={duration}
@@ -235,24 +229,67 @@ function ReplayPlayer({
                 )}
             </section>
             <section className="flex h-[28rem] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border lg:h-full">
-                <ActionFilters
-                    events={relevant}
-                    filters={filters}
-                    setFilters={setFilters}
-                    follow={follow}
-                    setFollow={setFollow}
-                />
-                <ActionList
-                    events={visible}
-                    current={current}
-                    segments={video.segments}
-                    fallbackStart={fallbackStart}
-                    duration={duration}
-                    follow={follow}
-                    setFollow={setFollow}
-                    seek={seekAndPlay}
-                />
+                <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+                    <div className="flex items-center justify-between gap-2 px-3 pt-3">
+                        <TabsList aria-label="What the list shows">
+                            <TabsTrigger value="activity">Activity</TabsTrigger>
+                            <TabsTrigger value="network">Network</TabsTrigger>
+                        </TabsList>
+                        <Button
+                            size="sm"
+                            variant={follow ? "secondary" : "outline"}
+                            aria-pressed={follow}
+                            onClick={() => setFollow(!follow)}
+                        >
+                            Follow
+                        </Button>
+                    </div>
+                    <TabsContent value="activity" className="flex min-h-0 flex-col">
+                        <ActionFilters events={relevant} filters={filters} setFilters={setFilters} />
+                        <ActionList
+                            events={visible}
+                            current={current}
+                            segments={video.segments}
+                            fallbackStart={fallbackStart}
+                            duration={duration}
+                            follow={follow}
+                            setFollow={setFollow}
+                            seek={seekAndPlay}
+                        />
+                    </TabsContent>
+                    <TabsContent value="network" className="flex min-h-0 flex-col">
+                        <RequestFilterBar
+                            rows={made}
+                            clipped={(requests.data?.length ?? 0) >= REQUEST_ROWS}
+                            filters={requestFilters}
+                            setFilters={setRequestFilters}
+                        />
+                        <QueryState query={requests}>
+                            {() =>
+                                made.length ? (
+                                    <RequestList
+                                        rows={shown}
+                                        current={currentEvent(shown, clock)}
+                                        waiting={waiting}
+                                        segments={video.segments}
+                                        fallbackStart={fallbackStart}
+                                        duration={duration}
+                                        follow={follow}
+                                        setFollow={setFollow}
+                                        seek={seekAndPlay}
+                                        open={setOpened}
+                                    />
+                                ) : (
+                                    <p className="p-4 text-sm text-muted-foreground">
+                                        No HTTP requests were recorded in this container.
+                                    </p>
+                                )
+                            }
+                        </QueryState>
+                    </TabsContent>
+                </Tabs>
             </section>
+            <RequestPanel row={opened} onClose={() => setOpened(null)} container={fullscreen} />
         </div>
     )
 }

@@ -12,6 +12,16 @@ import {
     Activity,
 } from "lucide-react"
 import type { ReplayEvent } from "@/api/types"
+import type { Mark } from "./mapping"
+
+export const EVENT_LEGEND = [
+    ["Command", "bg-chart-4"],
+    ["File", "bg-chart-3"],
+    ["Desktop", "bg-chart-1"],
+    ["Message", "bg-chart-2"],
+    ["Call", "bg-chart-5"],
+    ["Error", "bg-destructive"],
+] as const
 
 export function eventKind(event: ReplayEvent) {
     if (event.source === "call") return { icon: Plug, color: "bg-chart-5", label: "Call" }
@@ -37,4 +47,8 @@ export function eventDetail(event: ReplayEvent) {
     const detail = event.d?.cmd ?? event.d?.text
     const command = typeof detail === "string" && detail !== event.text ? detail : null
     return [event.text, command, event.error].filter(Boolean).join("\n\n")
+}
+
+export function eventMark(event: ReplayEvent): Mark {
+    return { t: event.t, title: event.text, color: event.error ? "z-[1] bg-destructive" : eventKind(event).color }
 }
