@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 Added
 - `SANDBOX_OPENCODE_SCREENSHOT` in `.env` (default 0): with 1 every desktop action of OpenCode (click, type, key, scroll, drag) returns the screenshot taken after it, as for Claude Code and Codex, instead of one line of text. The session writes it as the pcctl user config key `opencode_feedback_screenshot` (new, default false), which `pcctl ensure` puts in OpenCode's registration as `PCCTL_FEEDBACK_SCREENSHOT`; on a desktop the key is set in `~/.config/pcctl/config.json`. A local model pays for every picture again at each turn, so the default stays off.
