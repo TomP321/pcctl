@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 Added
 - Admin, session Replay: the list beside the video has a **Network** tab next to Activity. It shows the HTTP requests made from the container of the selected recording in step with the video: the last request started is highlighted, the ones still waiting for their answer at that moment are tinted, a click seeks the video there and a button opens the request's headers and bodies, also in full screen. Follow, a text filter and **Failed only** work as for the activity, and the timeline marks the requests while the tab is open.
