@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0
 
 Added
 - Admin: **Rename** gives a session a name, shown as its page's title and in the new Name column of the Sessions table (`PUT /monitor/sessions/<id>/name`, audit action `session.renamed`). An empty name shows the identifier again.
