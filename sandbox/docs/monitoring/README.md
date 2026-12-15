@@ -44,11 +44,14 @@ The browser uses a Secure, HttpOnly session cookie; media and downloads use `/ap
 streams from the monitor using the protected internal key. Browser DELETE requests require the
 CSRF header. Program clients still use `/monitor/` with an API-key header, not a cookie.
 
-The comma-separated `SANDBOX_ADMIN_KEYS` setting names the keys that can delete sessions (default
+The comma-separated `SANDBOX_ADMIN_KEYS` setting names the keys that can rename and delete sessions (default
 `admin,admin-ui`). Status returns `can_delete` for the current key and each session listing entry has an `active`
 flag. DELETE requires header authentication and a UUID session ID. It returns 200 with
 `{"deleted":"<id>","tasks":[...],"bytes":N}`, 400 for an invalid ID or unsafe path, 403 for an
 unauthorized key, 404 for missing or deleted sessions, and 409 for an active session.
+`PUT /monitor/sessions/<id>/name` with `{"name":"..."}` names a session, and an empty name removes it. In the admin
+**Stop session** shuts down an active session's container and those of its tasks; that session cannot go on, its
+client opens a new one.
 The monitor writes an atomic `records/deleted-sessions.json` ledger before removal. This prevents
 re-mirroring after a restart and supports retry after a partial failure. It removes the recorded session
 folder, exclusive worker stores and their task folders under `/tasks`, not the shared main store or launcher-owned worker homes.

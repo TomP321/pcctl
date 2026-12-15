@@ -788,7 +788,7 @@ def fixture_home(root):
     }
 
 
-def monitor_raw(handler, path, method="GET", key=True, headers=None):
+def monitor_raw(handler, path, method="GET", key=True, headers=None, body=b""):
     import email.message
     import io
 
@@ -813,13 +813,13 @@ def monitor_raw(handler, path, method="GET", key=True, headers=None):
             raise OSError("not seekable")
 
     h.wfile = Output()
-    h.rfile = io.BytesIO()
+    h.rfile = io.BytesIO(body)
     getattr(h, "do_" + method)()
     return h.wfile.getvalue()
 
 
-def monitor_http(root, handler, path, method="GET", key=True, headers=None):
-    raw = monitor_raw(handler, path, method, key, headers).decode("utf-8")
+def monitor_http(root, handler, path, method="GET", key=True, headers=None, body=b""):
+    raw = monitor_raw(handler, path, method, key, headers, body).decode("utf-8")
     head, sep, body = raw.partition("\r\n\r\n")
     if str(root) in body:
         # Validate the real Content-Length before normalizing the temporary path
@@ -1383,6 +1383,44 @@ class SessionDeletionTest(unittest.TestCase):
         for path in ("/monitor/usage/session/", "/monitor/replay/", "/monitor/sessions/"):
             self.assertEqual(self.request(path + FIXTURE_SID, "GET")[0], 404)
         self.assertEqual(self.request("/monitor/sessions", "GET")[1], [])
+
+    def rename(self, body, path=None, admin=True):
+        path = path or "/monitor/sessions/" + FIXTURE_SID + "/name"
+        headers = {"X-API-Key": "fixture-admin-00000000001"} if admin else {}
+        headers["Content-Length"] = str(len(body))
+        response = monitor_http(self.root, self.handler, path, method="PUT", headers=headers, body=body)
+        return int(response.split()[1]), json.loads(response.split("\r\n\r\n", 1)[1])
+
+    def test_a_session_is_named_renamed_and_unnamed(self):
+        def listed():
+            return self.request("/monitor/sessions", "GET")[1][0].get("name")
+
+        self.assertIsNone(listed())
+        self.assertEqual(
+            self.rename(json.dumps({"name": "  Banca Castelfranco 3D è "}).encode()),
+            (200, {"session": FIXTURE_SID, "name": "Banca Castelfranco 3D è"}),
+        )
+        self.assertEqual(listed(), "Banca Castelfranco 3D è")
+        (self.source / "name.json").write_text(json.dumps({"name": "from the sandbox"}))
+        poll_sessions(self.sessions)
+        self.assertEqual(listed(), "Banca Castelfranco 3D è")
+        self.assertEqual(self.rename(b'{"name": ""}'), (200, {"session": FIXTURE_SID, "name": None}))
+        self.assertIsNone(listed())
+        (self.folder / "name.json").write_text("damaged")
+        self.assertIsNone(listed())
+
+    def test_a_name_is_refused_with_its_reason(self):
+        good = b'{"name": "x"}'
+        self.assertEqual(self.rename(good, admin=False)[0], 403)
+        for body in (b"", b"[]", b"no", b'{"name": 3}', b'{"name": "a\\nb"}', json.dumps({"name": "x" * 81}).encode()):
+            with self.subTest(body=body):
+                self.assertEqual(self.rename(body)[0], 400)
+        self.assertEqual(self.rename(b" " * 5000)[0], 400)
+        self.assertEqual(self.rename(good, "/monitor/sessions/%2e%2e/name")[0], 400)
+        self.assertEqual(self.rename(good, "/monitor/sessions/00000000-0000-0000-0000-000000000000/name")[0], 404)
+        self.assertEqual(self.rename(good, "/monitor/sessions/" + FIXTURE_SID)[0], 405)
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual(self.rename(good)[0], 404)
 
     def test_paths_and_shared_task_are_protected(self):
         from pathlib import Path

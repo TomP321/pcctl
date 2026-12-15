@@ -73,3 +73,11 @@ class VideoState(StrEnum):
     NONE = "none"
     PENDING = "pending"
     DONE = "done"
+
+
+class SessionRefusal(Exception):
+    """A change of a session refused with an HTTP status."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status

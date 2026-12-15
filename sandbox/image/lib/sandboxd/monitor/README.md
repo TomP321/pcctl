@@ -12,6 +12,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 - `configuration`: frozen environment settings and source/retention constants.
 - `context`: monitor state, status and mirror locks, events and log messages.
 - `deletions`: persistent deletion ledger, safe store paths and byte counts.
+- `session_names`: the names given to sessions in the admin, read and written.
 - `session_delete`: administrative authorization, exclusive task identification, removal, audit and retry.
 - `models`: token records, limit observations and video states.
 - `tails`: incremental file copying and saved positions.
@@ -45,7 +46,7 @@ stored records and a locked snapshot of live status. Gateway and journal functio
 
 | Environment | Default | Meaning |
 | --- | --- | --- |
-| `SANDBOX_ADMIN_KEYS` | `admin,admin-ui` | Comma-separated names of API keys allowed to delete inactive sessions. |
+| `SANDBOX_ADMIN_KEYS` | `admin,admin-ui` | Comma-separated names of API keys allowed to rename sessions and delete inactive ones. |
 | `SANDBOX_MONITOR_SOURCE` | `/sandbox-home` | Workstation home mount. |
 | `SANDBOX_MONITOR_STORE` | `/var/lib/sandbox-monitor` | Outside record store. |
 | `SANDBOX_MONITOR_LISTEN` | `0.0.0.0:8766` | HTTP address. |
@@ -75,6 +76,10 @@ External paths retain their spelling for the historical literal prefix checks in
   the session's own container (`s-<id>`) and the containers of its tasks; a session without a container of
   its own gets what the sandbox recorded while it ran, by anyone. `GET /monitor/requests/<id>` gives the whole
   line with headers and bodies; `id` is `<machine>~<t>~<CRC-32 of the line>`.
+- `PUT /monitor/sessions/<id>/name` with `{"name": text}` names a session (one line, 80 characters at most; an
+  empty text removes the name) and answers `{"session", "name"}`; 400, 403 and 404 with one sentence. The name is
+  `name.json` in the session's folder of the store, so it goes away with the session; the mirror never copies a
+  `name.json` from the sandbox over it. `GET /monitor/sessions` has `name` only for the sessions that have one.
 - The request log reads a daily file from its end, a block at a time, and stops at the first line whose
   exchange ended before the period: lines are appended when an exchange ends, so none above it belongs to
   the period. A row is parsed from the bytes before the messages, which the recorder writes last; a line in

@@ -36,7 +36,8 @@ share an anonymous session by key and peer. At most 64 sessions are retained, ex
 - `GET/HEAD/PUT /files/home/...` and `/files/root/...` retain the existing path and range rules; successful
   uploads are atomically renamed and journaled. The monitor reuses the regular-file response and range logic with an already opened descriptor. `/s/<session>/files/...` relays to the session container.
 - Daemon calls are serialized per session. Desktop view dispatch is serialized separately; long remote
-  calls do not hold the view lock. A vanished session container is recreated and the call retried once.
+  calls do not hold the view lock. A vanished session container is recreated and the call retried once,
+  unless the session was stopped from the admin: the launcher refuses and the call answers with that reason.
 - Remote shell output is capped at 30,000 characters and retains both ends; background output goes to
   the state directory's `jobs/`. Commands refresh the supervised session's environment file before running.
 - The session folder uses [sessionlog](../sessionlog/README.md). The same tool reply and file-link shapes

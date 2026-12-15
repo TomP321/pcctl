@@ -26,6 +26,7 @@ from .repricing import reprice_sessions
 from .session_delete import retry_deletions
 from .session_media import terminal
 from .session_media import video as make_video
+from .session_names import NAME_FILE
 from .session_usage import session_usage, windows
 from .task_spans import task_spans
 from .tokens import agent_summary
@@ -81,8 +82,11 @@ def mirror_sessions(state: Sessions) -> None:
             for n in names:
                 if n.endswith(".tmp") and not task_output:
                     continue
-                if (n == "usage.json" and Path(folder).name == "log" and not task_output) or (
-                    len(relative.parts) == 2 and relative.parts[1] == "log" and n == "task-copy.part"
+                # the name is the admin's: a file of the sandbox must not replace it
+                if (
+                    (n == "usage.json" and Path(folder).name == "log" and not task_output)
+                    or (len(relative.parts) == 2 and relative.parts[1] == "log" and n == "task-copy.part")
+                    or (len(relative.parts) == 1 and n == NAME_FILE)
                 ):
                     continue
                 p = str(Path(folder) / n)

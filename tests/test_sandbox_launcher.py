@@ -727,6 +727,43 @@ class AccountRoutesTest(LauncherFixture):
         os.remove(os.path.join(self.tmp, "control-token"))
         self.assertEqual(call(self.handler, "GET", "/accounts/status", bearer=control)[0], 401)
 
+    def wait_until_gone(self, *names):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            stopping = WorkerState.STOPPING in list(self.m.running.values())
+            if not stopping and not set(names) & set(self.state["containers"]):
+                return
+            time.sleep(0.01)
+        self.fail(f"{names} still there: {list(self.state['containers'])}")
+
+    def test_a_stopped_session_loses_its_containers_and_gets_none_back(self):
+        control, task = "fixture-control-token-00", "fixture-task-token-0000"
+        sid, other = "aa136373-d463-4ebf-b05a-0d1426fce718", "bb136373-d463-4ebf-b05a-0d1426fce718"
+        mine, theirs = "t-20261201-000001-aaaa", "t-20261201-000002-bbbb"
+        for tid, owner in ((mine, sid), (theirs, other)):
+            self.task(tid)
+            turn = {"task": tid, "turn": 1, "session": owner}
+            self.assertEqual(call(self.handler, "POST", "/turn", turn, bearer=task)[0], 200)
+        self.assertEqual(call(self.handler, "POST", "/session", {"session": sid}, bearer=task)[0], 200)
+        stop_it = ("POST", "/sessions/stop", {"session": sid})
+        self.assertEqual(call(self.handler, *stop_it, bearer=task)[0], 401)
+        self.assertEqual(
+            call(self.handler, *stop_it, bearer=control), (200, {"session": sid, "stopping": ["s-" + sid, mine]})
+        )
+        self.wait_until_gone("sbx-session-aa136373d463", "sbx-task-" + mine[2:])
+        self.assertEqual([t for t, unused in self.state["containers"].values()], [theirs])
+        for path, doc in (("/session", {"session": sid}), ("/turn", {"task": mine, "turn": 1, "session": sid})):
+            status, answer = call(self.handler, "POST", path, doc, bearer=task)
+            self.assertEqual(status, 409)
+            self.assertIn("was stopped from the admin", answer["error"])
+        # the task itself goes on when another session asks for it
+        again = {"task": mine, "turn": 1, "session": other}
+        self.assertEqual(call(self.handler, "POST", "/turn", again, bearer=task)[0], 200)
+        status, answer = call(self.handler, *stop_it, bearer=control)
+        self.assertEqual((status, "no running container" in answer["error"]), (409, True))
+        self.assertEqual(call(self.handler, "POST", "/sessions/stop", {"session": "../x"}, bearer=control)[0], 400)
+        self.assertEqual(call(self.handler, "GET", "/sessions/stop", bearer=control)[0], 404)
+
     def test_status_takes_the_report_among_the_lines(self):
         from sandboxd.launcher.account_status import report_of
 

@@ -163,8 +163,14 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.requests[-1].headers["range"], "bytes=1-5")
         self.assertEqual(self.client.delete("/api/monitor/sessions/fixture").status_code, 403)
         self.assertEqual(self.client.delete("/api/monitor/sessions/fixture", headers=CSRF).status_code, 200)
+        name = "/api/monitor/sessions/fixture/name"
+        self.assertEqual(self.client.put(name, json={"name": "Bank"}).status_code, 403)
+        self.assertEqual(self.client.put(name, json={"name": "Bank"}, headers=CSRF).status_code, 200)
+        self.assertEqual((self.requests[-1].method, self.requests[-1].read()), ("PUT", b'{"name":"Bank"}'))
         with self.state.db.session() as session:
-            self.assertIn("session.deleted", [item.action for item in session.exec(select(Audit))])
+            actions = [(item.action, item.target) for item in session.exec(select(Audit))]
+        self.assertIn(("session.deleted", "sessions/fixture"), actions)
+        self.assertIn(("session.renamed", "sessions/fixture/name"), actions)
 
     def test_sync_and_import(self) -> None:
         """Publish only enabled MCP keys and never reimport revoked keys."""

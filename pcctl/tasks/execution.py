@@ -85,6 +85,7 @@ def start_turn(
     env: Mapping[str, str],
     who: str = "",
     *,
+    session: str | None = None,
     settings: configuration.TaskConfiguration | None = None,
 ) -> subprocess.Popen[bytes] | None:
     """Write the turn prompt and start the configured agent."""
@@ -102,7 +103,8 @@ def start_turn(
     with (Path(d) / f"turn-{n}.prompt").open("w", encoding="utf-8") as f:
         f.write(prompt)
     if settings.launcher_url:  # a container of its own runs it (pcctl task-run, over there)
-        answer = launcher("POST", "/turn", {"task": meta["id"], "turn": n}, settings=settings)
+        asked = {"task": meta["id"], "turn": n} | ({"session": session} if session else {})
+        answer = launcher("POST", "/turn", asked, settings=settings)
         meta["turns"].append(
             Turn(n, message[:2000], inputs, time.time(), worker=answer.get("container"), exec=answer.get("exec")).wire(
                 remote=True
@@ -161,6 +163,7 @@ def create(
     env: Mapping[str, str],
     who: str = "",
     *,
+    session: str | None = None,
     settings: configuration.TaskConfiguration | None = None,
 ) -> tuple[str, Wire, subprocess.Popen[bytes] | None]:
     """Create a task and start its first turn."""
@@ -175,7 +178,7 @@ def create(
     (Path(d) / "out").mkdir(parents=True)
     meta = Task(tid, agent, model or None, time.time(), str(uuid.uuid4()) if agent == "claude" else None).wire()
     inputs = store_files(d, files)
-    proc = start_turn(d, meta, 1, message, inputs, env, who, settings=settings)
+    proc = start_turn(d, meta, 1, message, inputs, env, who, session=session, settings=settings)
     return d, meta, proc
 
 
@@ -186,6 +189,7 @@ def reply(
     env: Mapping[str, str],
     who: str = "",
     *,
+    session: str | None = None,
     settings: configuration.TaskConfiguration | None = None,
 ) -> tuple[str, Wire, subprocess.Popen[bytes] | None]:
     """Start a subsequent turn of a completed task."""
@@ -201,5 +205,5 @@ def reply(
         raise TaskError(f"{tid}: the agent's session is not known, it cannot be continued; start a new task")
     inputs = store_files(d, files)
     n = len(meta["turns"]) + 1
-    proc = start_turn(d, meta, n, message, inputs, env, who, settings=settings)
+    proc = start_turn(d, meta, n, message, inputs, env, who, session=session, settings=settings)
     return d, meta, proc

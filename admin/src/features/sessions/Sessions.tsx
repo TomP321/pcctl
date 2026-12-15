@@ -34,6 +34,7 @@ const sortValues = {
 const runLabel = (run: NonNullable<Session["runs"]>[number]) =>
     `${run.harness} · ${run.model ?? "unknown"} · ${run.effort ?? "—"}`
 const filterColumns: FilterColumn<Session>[] = [
+    { label: "Name", value: (s) => s.name ?? null },
     { label: "Started", value: sortValues.started, text: (s) => date(s.started), ranges: dateRanges((s) => s.started) },
     {
         label: "Duration",
@@ -213,6 +214,7 @@ export function SessionsTable({
                                         />
                                     </TableHead>
                                 )}
+                                {plain("Name")}
                                 {sortable("started", "Started")}
                                 {sortable("duration", "Duration")}
                                 {plain("Client")}
@@ -226,7 +228,7 @@ export function SessionsTable({
                             {!rows.length && (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={canDelete ? 8 : 7}
+                                        colSpan={canDelete ? 9 : 8}
                                         className="text-center text-muted-foreground"
                                     >
                                         No matching sessions.
@@ -266,10 +268,18 @@ export function SessionsTable({
                                             className="font-medium underline-offset-4 hover:underline"
                                             to={"/sessions/" + encodeURIComponent(s.id)}
                                         >
-                                            {date(s.started)}
+                                            {s.name ?? s.id.slice(0, 8)}
                                         </Link>
-                                        <div className="text-xs text-muted-foreground">{s.id.slice(0, 8)}</div>
+                                        {s.active && (
+                                            <Badge variant="outline" className="ml-2">
+                                                Active
+                                            </Badge>
+                                        )}
+                                        {s.name && (
+                                            <div className="text-xs text-muted-foreground">{s.id.slice(0, 8)}</div>
+                                        )}
                                     </TableCell>
+                                    <TableCell>{date(s.started)}</TableCell>
                                     <TableCell>{duration(s.duration_s)}</TableCell>
                                     <TableCell>{s.client ?? "—"}</TableCell>
                                     <TableCell>{s.key ?? "—"}</TableCell>

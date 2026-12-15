@@ -31,7 +31,7 @@ own containers. The installed pcctl package supplies the gateway, journal and re
 - `pcctl_api`: typed interface to the separately installed pcctl modules.
 - [session](session/README.md): workstation startup and supervision.
 - [launcher](launcher/README.md): task and session worker lifecycle.
-- [monitor](monitor/README.md): outside record copies, reporting and authorized session deletion.
+- [monitor](monitor/README.md): outside record copies, reporting, and authorized session names and deletion.
 
 ## Settings
 

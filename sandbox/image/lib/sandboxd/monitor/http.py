@@ -13,11 +13,13 @@ from ..records import SessionRecord
 from .context import Monitor
 from .deletions import deleted_machines
 from .limits import limit_readings, limits_summary, limits_text
+from .models import SessionRefusal
 from .records import session_active, stored_lines
 from .replay import replay
 from .request_log import request_detail, request_rows, requests_text
 from .request_scopes import all_scopes, session_scopes
-from .session_delete import DeleteError, delete_session
+from .session_delete import delete_session
+from .session_names import BODY_MAX, rename_session, session_name
 from .session_usage import list_usage, session_usage
 from .stats import Period, session_stats
 from .tokens import agent_summary, agents_text
@@ -206,6 +208,7 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                     items.append(
                         {
                             **list_usage(Path(monitor.config.sessions) / sid),
+                            **session_name(Path(monitor.config.sessions) / sid),
                             "id": sid,
                             "active": session_active(
                                 monitor, Path(monitor.config.sessions) / sid, SessionRecord.read(m)
@@ -270,7 +273,27 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
             if self.allowed() is not None:
                 self.refuse(405, "the monitor is read-only", {"Allow": "GET, HEAD"})
 
-        do_POST = do_PUT = read_only
+        do_POST = read_only
+
+        def do_PUT(self) -> None:
+            """Name a session for an authorized administrator."""
+            parts = unquote(urlsplit(self.path).path).split("/")
+            if len(parts) != 5 or parts[:3] != ["", "monitor", "sessions"] or parts[4] != "name":
+                return self.read_only()
+            key = self.allowed()
+            if key is None:
+                return None
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 < length <= BODY_MAX:
+                self.close_connection = True
+                return self.refuse(400, f"the body must hold 1 to {BODY_MAX} bytes")
+            try:
+                return self.answer(200, rename_session(monitor, parts[3], key, self.rfile.read(length)))
+            except SessionRefusal as error:
+                return self.refuse(error.status, str(error))
 
         def do_DELETE(self) -> None:
             """Delete an inactive session for an authorized administrator."""
@@ -282,7 +305,7 @@ def make_handler(monitor: Monitor, gw: object) -> type[BaseHTTPRequestHandler]:
                 return self.refuse(405, "the monitor is read-only", {"Allow": "GET, HEAD"})
             try:
                 return self.answer(200, delete_session(monitor, path.removeprefix("/monitor/sessions/"), key))
-            except DeleteError as error:
+            except SessionRefusal as error:
                 return self.refuse(error.status, str(error))
 
     return type(

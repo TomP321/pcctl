@@ -16,12 +16,21 @@ class TaskState:
     container: str | None
     key: str | None
     last_turn: int | None
+    session: str | None
+    refused: float | None
 
     @classmethod
     def read(cls, doc: Document) -> "TaskState":
         """Read a record or file."""
         return cls(
-            doc, doc.get("starts"), doc.get("removed"), doc.get("container"), doc.get("key"), doc.get("last_turn")
+            doc,
+            doc.get("starts"),
+            doc.get("removed"),
+            doc.get("container"),
+            doc.get("key"),
+            doc.get("last_turn"),
+            doc.get("session"),
+            doc.get("refused"),
         )
 
     def with_key(self, key: str) -> "TaskState":
@@ -50,6 +59,14 @@ class TaskState:
     def stopped(self, at: float) -> "TaskState":
         """Return the task state with its removal recorded."""
         return self.read(self.document | {"removed": at})
+
+    def asked_by(self, session: str) -> "TaskState":
+        """Return the task state with the session that asked for its last turn."""
+        return self.read(self.document | {"session": session})
+
+    def refused_from(self, at: float) -> "TaskState":
+        """Return the session state with the time it was stopped for good."""
+        return self.read(self.document | {"refused": at})
 
 
 @dataclass(frozen=True, slots=True)

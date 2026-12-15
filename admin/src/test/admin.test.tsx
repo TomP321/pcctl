@@ -162,6 +162,7 @@ describe("session tabs", () => {
                 vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
                     const path = String(input)
                     if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
+                    if (path === "/api/monitor/sessions") return response([session])
                     if (path.endsWith("/video"))
                         return response({
                             path,
@@ -218,11 +219,17 @@ describe("session tabs", () => {
 
 describe("session deletion", () => {
     function detail(canDelete: boolean, active = false) {
+        let name: string | undefined
         const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, options) => {
             const path = String(input)
+            if (options?.method === "PUT") {
+                name = (JSON.parse(String(options.body)) as { name: string }).name
+                return response({ session: session.id, name })
+            }
+            if (path.endsWith("/stop")) return response({ session: session.id, stopping: ["s-fixture"] })
             if (options?.method === "DELETE") return response({ deleted: session.id, tasks: [], bytes: 10 })
             if (path === "/api/monitor/status") return response({ can_delete: canDelete })
-            if (path === "/api/monitor/sessions") return response([{ ...session, active }])
+            if (path === "/api/monitor/sessions") return response([{ ...session, active, name }])
             if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
             if (path.endsWith("/session.json")) return response({ started: 100, last: 130, ended: 130 })
             if (path.endsWith("/monitor.json")) return response({ for_last: 130, video: "none" })
@@ -277,6 +284,40 @@ describe("session deletion", () => {
                 headers: { "X-Requested-With": "sandbox-admin" },
             }),
         )
+    })
+
+    it("renames the session and shows the new name", async () => {
+        const fetch = detail(true)
+        const button = await screen.findByRole("button", { name: "Rename" })
+        await waitFor(() => expect(button).toBeEnabled())
+        fireEvent.click(button)
+        fireEvent.change(screen.getByRole("textbox", { name: "Session name" }), { target: { value: "Bank 3D" } })
+        fireEvent.click(screen.getByRole("button", { name: "Save" }))
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/monitor/sessions/fixture/name",
+            expect.objectContaining({ method: "PUT", body: JSON.stringify({ name: "Bank 3D" }) }),
+        )
+        expect(await screen.findByRole("heading", { name: "Bank 3D" })).toBeVisible()
+    })
+
+    it("stops an active session after a confirmation", async () => {
+        const fetch = detail(false, true)
+        fireEvent.click(await screen.findByRole("button", { name: "Stop session" }))
+        expect(screen.getByRole("alertdialog")).toHaveTextContent("cannot be started again")
+        expect(fetch).not.toHaveBeenCalledWith("/api/admin/sessions/fixture/stop", expect.anything())
+        fireEvent.click(screen.getAllByRole("button", { name: "Stop session" }).at(-1)!)
+        expect(await screen.findByRole("button", { name: "Stopping…" })).toBeDisabled()
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/admin/sessions/fixture/stop",
+            expect.objectContaining({ method: "POST" }),
+        )
+    })
+
+    it("offers no stop for an inactive session", async () => {
+        detail(true)
+        await waitFor(() => expect(screen.getByRole("button", { name: "Delete session" })).toBeEnabled())
+        expect(screen.queryByRole("button", { name: "Stop session" })).toBeNull()
     })
 
     it("selects visible inactive sessions and deletes them sequentially", async () => {
@@ -336,6 +377,7 @@ describe("session files", () => {
         const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
             const path = String(input)
             if (path === "/api/monitor/status") return response({ can_delete: false })
+            if (path === "/api/monitor/sessions") return response([session])
             if (path.startsWith("/api/monitor/usage/session/")) return response(usage)
             if (path === "/api/monitor/sessions/fixture/workspace")
                 return response(

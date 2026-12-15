@@ -53,6 +53,12 @@ def save_state(state: Launcher, tid: str, doc: TaskState) -> None:
     atomic_json(state_path(state, tid), doc.document, indent=1)
 
 
+def refuse_stopped(state: Launcher, session: str | None) -> None:
+    """Raise when the session was stopped from the admin: none of its containers starts again."""
+    if session and load_state(state, "s-" + session).refused:
+        raise RuntimeError(f"the session {session} was stopped from the admin: open a new session to go on")
+
+
 def make_room(state: Launcher, tid: str) -> None:
     """Reclaim an idle worker slot if necessary."""
     session = is_session(tid)
@@ -88,6 +94,8 @@ def ensure_worker(state: Launcher, tid: str) -> None:
     if inspect(state, tid) is None:
         make_room(state, tid)
     with state.lock:
+        # under the lock stop_session() takes: a container is either listed there or refused here
+        refuse_stopped(state, tid[2:] if is_session(tid) else load_state(state, tid).session)
         container_record = inspect(state, tid)
         if container_record is None:
             busy = [
@@ -147,12 +155,27 @@ def start_container(state: Launcher, tid: str, container_record: Document | None
         say(f"{tid}: worker {name_of(state, tid)} started")
 
 
-def run_turn(state: Launcher, tid: str, n: int) -> Document:
-    """Start a task turn and return its status."""
+def run_turn(state: Launcher, tid: str, n: int, session: str | None = None) -> Document:
+    """Start a task turn and return its status.
+
+    Args:
+        state: The launcher's state.
+        tid: The task.
+        n: The turn's number.
+        session: The session that asks for it; None from a gateway that does not say.
+
+    Returns:
+        The turn's exec and the container it runs in.
+    """
     if not ID_RE.match(str(tid)) or not isinstance(n, int) or n < 1:
         raise ValueError("task must be a task id and turn a positive number")
     if not (Path(state.config.tasks) / tid / f"turn-{n}.prompt").is_file():
         raise ValueError(f"{tid} has no prompt for turn {n}")
+    if session is not None:
+        if not SID_RE.match(str(session)):
+            raise ValueError("session must be a session id (uuid)")
+        refuse_stopped(state, session)
+        save_state(state, tid, load_state(state, tid).asked_by(session))
     try:
         ensure_worker(state, tid)
         exec_id, unused_exec_info = exec_in(

@@ -7,7 +7,8 @@ and produced files. The command `pcctl task-run` runs a turn in a launcher-manag
 - `models`: task and turn models, preserving omitted fields and field order on disk.
 - `storage`: task IDs, input filenames, metadata and atomic writes.
 - `execution`: command construction, turn creation and detached or launcher-managed execution.
-- `launcher`: authenticated launcher HTTP requests.
+- `launcher`: authenticated launcher HTTP requests. A turn's request names the session that asks for it, when there
+  is one, so that stopping the session in the admin stops its tasks.
 - `results`: turn output, subscription limits, state and task listing.
 - `files`: returned file inventory, inline MCP content and download links.
 - `__init__`: compatibility imports for the gateway and CLI.

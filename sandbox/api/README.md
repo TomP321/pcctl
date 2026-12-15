@@ -14,7 +14,7 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `security/`: Argon2 passwords, signed session identifiers, the admin dependency and the API-key dependency by key type.
 - `routers/auth.py`: browser JSON login, logout and current identity.
 - `routers/health.py`: database readiness.
-- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`, `accounts.py`, `updates.py`), signed-in users only.
+- `routers/admin/`: the JSON endpoints of the React admin, one module per resource (`keys.py`, `users.py`, `audit.py`, `prices.py`, `accounts.py`, `updates.py`, `sessions.py`), signed-in users only.
 - `routers/v1/sessions.py`: read-only session listing for `api` keys; add another module with a router() function for each resource; the v1 package registers it.
 - `credentials.py`: create, change, revoke API keys; the internal key and name rules.
 - `accounts.py`: create, enable, disable, delete users and set passwords; the last-enabled-user and self rules.
@@ -26,7 +26,7 @@ the existing nginx and gateway consumers. The service runs in its own container;
 - `price_updates.py`: shared administrative price refresh and audit records.
 - [`agent_accounts/`](sandboxapi/agent_accounts/README.md): the accounts folder of Claude Code, Codex and OpenCode, standard library only, shared with sandboxctl.
 - `account_updates.py`: the accounts as the admin shows them, and a change with its audit row.
-- `launcher_control.py`: calls to the launcher's account routes with the control token.
+- `launcher_control.py`: calls to the launcher's account and session-stop routes with the control token.
 - `software_updates/`: `upstream.py` reads what is published (Claude Code's `stable` and `latest` channels, Codex's
   latest GitHub release, the releases of `sst/opencode` tagged `vMAJOR.MINOR.PATCH` that are neither drafts nor
   prereleases, the Docker Hub tags of the running image's repository) and caches it in the context for
@@ -125,9 +125,12 @@ untrusted client-supplied forwarding headers: nginx replaces them at ingress.
   sentence per source that did not answer); `refresh=true` reads the sources again.
 - `POST /api/admin/updates/dismiss` (`{agent, model}`): stop suggesting that model to `claude` or `codex`;
   answers as the GET.
+- `POST /api/admin/sessions/{id}/stop`: have the launcher stop the session's container and those of its tasks
+  (`POST /sessions/stop`, waited for 60 seconds) and answer `{session, stopping}`; records `session.stopped`. 409
+  when the session has no running container, 422 for an identifier that is not a UUID.
 - `GET /api/admin/audit?limit=&before=`: administrative events, newest first.
-- `/api/monitor/<path>`: browser-only monitor GET, HEAD and DELETE; DELETE requires
-  `X-Requested-With: sandbox-admin`. Range headers and response content stream without buffering.
+- `/api/monitor/<path>`: browser-only monitor GET, HEAD, PUT and DELETE; PUT and DELETE require
+  `X-Requested-With: sandbox-admin` and record `session.renamed` and `session.deleted`. Range headers and response content stream without buffering.
 - `GET /api/v1/sessions`: a key of type `api`.
 - `/api/docs`, `/api/openapi.json`: signed-in browser only.
 - `/api/health`: database readiness.

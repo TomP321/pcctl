@@ -1,6 +1,6 @@
 # Sandbox admin
 
-A React interface to review the sandbox monitor's records and delete inactive sessions.
+A React interface to review the sandbox monitor's records, and rename, stop and delete sessions.
 Open `https://<host>[:port]/admin/` and sign in using username and password. No credentials or
 records are embedded in the bundle or stored in session storage. The backend sets a secure,
 HttpOnly session cookie. The sidebar lists **Sessions**, **Usage**, **Stats** and **Docs**, the signed-in user, Sign
@@ -126,6 +126,14 @@ cost per session divides its known cost by the distinct sessions in which it ran
 prices contribute tokens, requests and duration, not cost; model rows flag their count. Costs are
 estimated at API prices.
 
+## Renaming and stopping sessions
+
+**Rename** in a session's page gives it a name of at most 80 characters, shown as the page's title and in the Name
+column of the Sessions table, which the text filter also searches; an empty name shows the identifier again. Only
+the key names that can delete sessions can rename them. **Stop session**, shown while the session is active, shuts
+down its container and those of the tasks it started, after a confirmation, also while an agent is working. The
+session cannot be started again: its client is told to open a new one. The records remain.
+
 ## Deleting sessions
 
 Only API key names in `SANDBOX_ADMIN_KEYS` (default `admin,admin-ui`) can delete sessions. Open a session and
@@ -189,7 +197,7 @@ uses the sandbox's HTTPS proxy. Media and download links point to `/api/monitor/
 - `src/main.tsx`: router, query cache, tooltip and notification providers.
 - `src/app/`: browser session guard, navigation, theme and status.
 - `src/api/`: the typed monitor client and wire types. All requests go through this module.
-- `src/features/`: session list, session detail and its request log, login, settings, usage and stats.
+- `src/features/`: session list with its rename, stop and delete dialogs, session detail and its request log, login, settings, usage and stats.
 - `src/components/`: shared file previews, Markdown, log views and loading/error/empty states.
 - `src/components/ui/`: shadcn/ui primitives, radix-nova style.
 - `src/lib/`: formatting and pure helpers.

@@ -12,7 +12,10 @@ from .account_logout import log_out
 from .account_status import account_status
 from .containers import workers
 from .context import Launcher, control_token, token
+from .session_stop import stop_session
 from .workers import end_session, run_turn, start_session, task_status
+
+CONTROL_ROUTES = ("/accounts/", "/sessions/")
 
 
 def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
@@ -56,8 +59,13 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
             self.answer(401, {"error": "unauthorized"})
             return False
 
-        def accounts(self, method: str) -> None:
-            """Serve the backend's account routes, open to the control token only.
+        def document(self) -> object:
+            """Read the request's JSON body."""
+            length = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(min(length, 65536)) or b"{}")
+
+        def control(self, method: str) -> None:
+            """Serve the backend's routes, open to the control token only.
 
             Args:
                 method: GET, POST or DELETE.
@@ -65,6 +73,13 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
             if not self.allowed(control_token(launcher)):
                 return None
             try:
+                if self.path.startswith("/sessions/"):
+                    if method != "POST" or self.path != "/sessions/stop":
+                        return self.answer(404, {"error": "not found"})
+                    doc = self.document()
+                    return self.answer(
+                        200, stop_session(launcher, doc.get("session") if isinstance(doc, dict) else None)
+                    )
                 parts = self.path.split("/")[2:]
                 if method == "GET" and parts == ["status"]:
                     return self.answer(200, account_status(launcher))
@@ -76,8 +91,7 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
                     return self.answer(200, refresh_limits(launcher))
                 posted = parts == ["logout"] or (parts[:1] == ["login"] and len(parts) in (1, 3))
                 if method == "POST" and posted:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    doc = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
+                    doc = self.document()
                     if not isinstance(doc, dict):
                         raise ValueError("the body must be a JSON object")
                     if parts == ["logout"]:
@@ -97,8 +111,8 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
 
         def do_DELETE(self) -> None:
             """Handle a DELETE request."""
-            if self.path.startswith("/accounts/"):
-                return self.accounts("DELETE")
+            if self.path.startswith(CONTROL_ROUTES):
+                return self.control("DELETE")
             if self.allowed():
                 self.answer(404, {"error": "not found"})
             return None
@@ -107,8 +121,8 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
             """Handle a GET request."""
             if self.path == "/healthz":
                 return self.answer(200, {"ok": True})
-            if self.path.startswith("/accounts/"):
-                return self.accounts("GET")
+            if self.path.startswith(CONTROL_ROUTES):
+                return self.control("GET")
             if not self.allowed():
                 return None
             try:
@@ -131,15 +145,15 @@ def make_handler(launcher: Launcher) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             """Handle a POST request."""
-            if self.path.startswith("/accounts/"):
-                return self.accounts("POST")
+            if self.path.startswith(CONTROL_ROUTES):
+                return self.control("POST")
             if not self.allowed():
                 return None
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 doc = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
                 if self.path == "/turn":
-                    return self.answer(200, run_turn(launcher, doc.get("task"), doc.get("turn")))
+                    return self.answer(200, run_turn(launcher, doc.get("task"), doc.get("turn"), doc.get("session")))
                 if self.path == "/session":
                     return self.answer(200, start_session(launcher, doc.get("session")))
                 if self.path == "/session/end":

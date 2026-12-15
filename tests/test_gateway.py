@@ -762,6 +762,9 @@ class SessionContainerTest(HttpTest):
         r, _ = self.request("GET", "/s/00000000-0000-4000-8000-000000000000/files/home/forwarded.txt")
         self.assertEqual(r.status, 404)
         calls = sum(len(s.log.meta.get("tools", {})) for s in self.worker.sessions.values())
+        self.tool("task", action="start", message="hello", wait_s=0)
+        path, asked = next(call for call in reversed(self.launcher_calls) if call[0] == "/turn")
+        self.assertEqual((asked["turn"], asked["session"]), (1, self.sid))  # what a stop of the session needs
         self.tool("task", action="list")  # answered here, not over there
         self.assertEqual(sum(len(s.log.meta.get("tools", {})) for s in self.worker.sessions.values()), calls)
         self.request("DELETE", "/mcp", headers={"Mcp-Session-Id": self.sid})

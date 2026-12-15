@@ -14,6 +14,8 @@ from .models.api_key import ApiKey
 from .security.sessions import csrf, current_user
 
 HEADERS = ("range", "content-type", "content-disposition", "content-range", "accept-ranges", "content-length")
+# the changes the monitor accepts, with the audit action each one leaves
+CHANGES = {"DELETE": "session.deleted", "PUT": "session.renamed"}
 
 
 async def proxy(request: Request, path: str, username: str = "") -> StreamingResponse:
@@ -32,15 +34,15 @@ async def proxy(request: Request, path: str, username: str = "") -> StreamingRes
         state.settings.monitor_url + "/monitor/" + quote(path, safe="/"),
         params=request.query_params,
         headers=headers,
-        content=request.stream() if request.method == "DELETE" else None,
+        content=request.stream() if request.method in CHANGES else None,
     )
     try:
         response = await client.send(upstream, stream=True)
     except httpx.HTTPError as error:
         raise HTTPException(502, "Monitor unavailable") from error
-    if request.method == "DELETE" and response.is_success:
+    if request.method in CHANGES and response.is_success:
         with state.db.session() as session:
-            record(session, username, "session.deleted", path, client_ip(request))
+            record(session, username, CHANGES[request.method], path, client_ip(request))
             session.commit()
     outgoing = {name: response.headers[name] for name in HEADERS if name in response.headers}
     content_type = response.headers.get("content-type", "")
@@ -70,7 +72,7 @@ def router() -> APIRouter:
     """Expose monitor routes to browser sessions."""
     routes = APIRouter()
 
-    @routes.api_route("/monitor/{path:path}", methods=["GET", "HEAD", "DELETE"], include_in_schema=False)
+    @routes.api_route("/monitor/{path:path}", methods=["GET", "HEAD", "PUT", "DELETE"], include_in_schema=False)
     async def monitor(request: Request, path: str) -> StreamingResponse:
         """Require a session and protect mutations from CSRF."""
         user = current_user(request)

@@ -113,6 +113,10 @@ export const api = {
             tasks: string[]
             bytes: number
         }>,
+    renameSession: (id: string, name: string) =>
+        send<{ session: string; name: string | null }>(`/api/monitor/sessions/${encodeURIComponent(id)}/name`, "PUT", {
+            name,
+        }),
     usage: (id: string) => json<SessionUsage>("/api/monitor/usage/session/" + encodeURIComponent(id)),
     replay: (id: string) => json<SessionReplay>("/api/monitor/replay/" + encodeURIComponent(id)),
     sessionMetadata: (id: string) => json<SessionMetadata>(sessionPath(id, "session.json")),
@@ -148,6 +152,8 @@ export const admin = {
     login: (id: string) => json<AccountLogin>(`/api/admin/accounts/logins/${encodeURIComponent(id)}`),
     typeLogin: (id: string, text: string) =>
         send<{ ok: boolean }>(`/api/admin/accounts/logins/${encodeURIComponent(id)}/input`, "POST", { text }),
+    stopSession: (id: string) =>
+        send<{ session: string; stopping: string[] }>(`/api/admin/sessions/${encodeURIComponent(id)}/stop`, "POST"),
     updates: (refresh = false) => json<Updates>(`/api/admin/updates${refresh ? "?refresh=true" : ""}`),
     dismissModel: (agent: AgentName, model: string) =>
         send<Updates>("/api/admin/updates/dismiss", "POST", { agent, model }),

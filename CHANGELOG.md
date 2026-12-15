@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Added
+- Admin: **Rename** gives a session a name, shown as its page's title and in the new Name column of the Sessions table (`PUT /monitor/sessions/<id>/name`, audit action `session.renamed`). An empty name shows the identifier again.
+- Admin: **Stop session** on an active session shuts down its container and those of the tasks it started, also while an agent is working, and the launcher does not start them again: the client's next call answers that the session was stopped and that a new one is needed. Records and files remain (`POST /api/admin/sessions/{id}/stop`, the launcher's `POST /sessions/stop`, audit action `session.stopped`). A task started before this version is not linked to its session and is not stopped with it. The Sessions table marks the active sessions.
+
 ## 1.15.0
 
 Added

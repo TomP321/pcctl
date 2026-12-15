@@ -24,6 +24,7 @@ Functions call the injected Docker client and the persistent record helpers.
   image and Compose files that started it (the labels `com.docker.compose.project.config_files` and `working_dir`).
 - `login_output`: plain text, link and device code from a login's terminal output.
 - `workers`: persistent task state and worker lifecycle.
+- `session_stop`: the admin's stop of a session: its container and those of its tasks, for good.
 - `service`: startup and periodic reaper.
 - `http`: request routing, authentication and response formatting.
 
@@ -39,7 +40,7 @@ Let `project` be the configured project name.
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Engine socket. |
 | `SANDBOX_LAUNCHER_LISTEN` | `0.0.0.0:8767` | HTTP listen address. |
 | `SANDBOX_LAUNCHER_TOKEN_FILE` | `/etc/sandbox/launcher/token` | Gateway authorization token. |
-| `SANDBOX_LAUNCHER_CONTROL_TOKEN_FILE` | `/etc/sandbox/control/token` | The backend's token for the account routes. |
+| `SANDBOX_LAUNCHER_CONTROL_TOKEN_FILE` | `/etc/sandbox/control/token` | The backend's token for the account routes and `/sessions/stop`. |
 | `SANDBOX_ACCOUNTS_DIR` | `/etc/sandbox/accounts` | The accounts folder set in the admin, read at each container creation. |
 | `SANDBOX_TASKS_VOLUME` | `<project>_tasks` | Task folder volume. |
 | `SANDBOX_WORKERS_VOLUME` | `<project>_workers` | Worker home volume. |
@@ -79,6 +80,14 @@ the deployment IDs; invalid numeric launcher ID settings are reported and fall b
   nothing else, and the task routes refuse the control token, so the gateway's token cannot start logins and the
   backend's cannot run tasks. Errors: 400 for a bad request, 404 for an unknown login, 409 when a login of that
   agent is already running or the sandbox container is not running.
+- `POST /sessions/stop` (`{"session"}` → `{"session", "stopping": [ids]}`), control token only, removes the
+  session's container and those of the tasks whose last turn it asked for, and answers without waiting: each
+  container gets the usual 40 seconds to close its recording before it is killed. 409 when none is running.
+  `POST /turn` takes an optional `session`, kept in the task's record: a task started through a gateway that does
+  not send it belongs to no session and is not stopped. The stop is written as `refused` in the session's record
+  under the launcher's lock, the one held to create a container, and from then on `/session` and `/turn` of that
+  session answer 409: the gateway brings a vanished container back at the next call, which would undo the stop.
+  Another session may still reply to the task.
 - A login is `docker exec` with a TTY in the main container (`claude auth login --claudeai` with `BROWSER=false`,
   `codex login --device-auth`), as the agent user through `sandbox-run`. `POST /exec/<id>/start` with
   `Connection: Upgrade` takes over the socket after `101`; a reader thread keeps the last 64 KiB of output with

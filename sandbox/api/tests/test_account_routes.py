@@ -19,6 +19,7 @@ from sandboxapi.models.audit import Audit
 CSRF = {"X-Requested-With": "sandbox-admin"}
 KEY = "sk-ant-api03-" + "k" * 30
 LOGIN = "0123456789abcdef"
+SESSION = "aa136373-d463-4ebf-b05a-0d1426fce718"
 CODEX_MODELS = [
     {"model": "gpt-top", "priority": 1, "description": "Most capable"},
     {"model": "gpt-6.2-sol", "priority": 2},
@@ -126,6 +127,11 @@ class AccountRoutesTest(unittest.TestCase):
                 return httpx.Response(200, json={"ok": True})
             if path == f"/accounts/login/{LOGIN}/input":
                 return httpx.Response(200, json={"ok": True})
+            if path == "/sessions/stop" and request.method == "POST":
+                sid = json.loads(request.content)["session"]
+                if sid != SESSION:
+                    return httpx.Response(409, json={"error": f"the session {sid} has no running container of its own"})
+                return httpx.Response(200, json={"session": sid, "stopping": ["s-" + sid]})
             return httpx.Response(404, json={"error": "not found"})
 
         app = create_app(
@@ -403,6 +409,20 @@ class AccountRoutesTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/admin/accounts/codex/logout", headers=CSRF).status_code, 502)
         self.assertTrue((self.config.accounts / "openai_api_key").exists())
         self.assertEqual(len(self.audit()), 1)
+
+    def test_a_session_is_stopped_by_the_launcher_and_audited(self) -> None:
+        """Forward the stop, keep the launcher's refusal and audit only what was stopped."""
+        path = f"/api/admin/sessions/{SESSION}/stop"
+        self.assertEqual(self.client.post(path).status_code, 403)
+        response = self.client.post(path, headers=CSRF)
+        self.assertEqual((response.status_code, response.json()["stopping"]), (200, ["s-" + SESSION]))
+        refused = self.client.post(f"/api/admin/sessions/{SESSION[:-1]}0/stop", headers=CSRF)
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn("no running container", refused.json()["detail"])
+        self.assertEqual(self.client.post("/api/admin/sessions/other/stop", headers=CSRF).status_code, 422)
+        with self.state.db.session() as session:
+            rows = session.exec(select(Audit).where(Audit.action == "session.stopped")).all()
+            self.assertEqual([row.target for row in rows], [SESSION])
 
     def test_a_cancelled_login_is_audited(self) -> None:
         self.client.post("/api/admin/accounts/claude/login", headers=CSRF)

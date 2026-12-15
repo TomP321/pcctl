@@ -7,6 +7,7 @@ from typing import Protocol
 
 from ..client import Client
 from ..mcp.models import DaemonConnection, Wire
+from ..sessionlog import SessionLog
 from .configuration import GatewayConfiguration
 
 
@@ -56,6 +57,7 @@ class ToolSession(Protocol):
     client_label: str
     base_url: str
     daemon: DaemonConnection
+    log: SessionLog
 
     def report(
         self, op: str, detail: Wire, ms: float | None = None, err: object = None, cwd: str | None = None

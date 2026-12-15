@@ -10,16 +10,9 @@ from ..records import SessionRecord
 from .configuration import SESSIONS_SRC
 from .context import Monitor, event, say
 from .deletions import Deletion, completed, deletion_paths, record_bytes, save_deletions, valid_session
+from .models import SessionRefusal
 from .records import referenced_tasks, session_active, session_tasks
 from .workspace_paths import directory, open_path
-
-
-class DeleteError(Exception):
-    """An HTTP refusal during session deletion."""
-
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
 
 
 def exclusive_tasks(state: Monitor, sid: str, tasks: set[str]) -> tuple[str, ...]:
@@ -90,12 +83,12 @@ def session_metadata(folder: Path) -> SessionRecord:
 def delete_session(state: Monitor, sid: str, key: str) -> Document:
     """Validate and permanently remove one inactive session's exclusive records."""
     if key not in state.config.admin_keys:
-        raise DeleteError(403, "this key cannot delete sessions")
+        raise SessionRefusal(403, "this key cannot delete sessions")
     if not valid_session(sid):
-        raise DeleteError(400, "bad session id")
+        raise SessionRefusal(400, "bad session id")
     with state.mirror_lock:
         if sid in state.deleted:
-            raise DeleteError(404, "no such session")
+            raise SessionRefusal(404, "no such session")
         try:
             folder = deletion_paths(state.config, sid, ())[0]
             meta = session_metadata(folder)
@@ -103,13 +96,13 @@ def delete_session(state: Monitor, sid: str, key: str) -> Document:
                 raise ValueError("session id does not match folder")
             source = Path(state.config.src) / SESSIONS_SRC / sid
             if session_active(state, folder, meta):
-                raise DeleteError(409, "the session is active")
+                raise SessionRefusal(409, "the session is active")
             if source.is_symlink() or (source / "session.json").is_symlink():
                 raise ValueError("unsafe source record path")
             if source.is_dir():
                 current = session_metadata(source)
                 if session_active(state, source, current):
-                    raise DeleteError(409, "the session is active")
+                    raise SessionRefusal(409, "the session is active")
             tasks = exclusive_tasks(
                 state,
                 sid,
@@ -122,16 +115,16 @@ def delete_session(state: Monitor, sid: str, key: str) -> Document:
             paths = deletion_paths(state.config, sid, tasks)
             size = sum(record_bytes(path) for path in paths)
         except FileNotFoundError as error:
-            raise DeleteError(404, "no such session") from error
+            raise SessionRefusal(404, "no such session") from error
         except (ValueError, RuntimeError) as error:
-            raise DeleteError(400, "unsafe or invalid session record") from error
+            raise SessionRefusal(400, "unsafe or invalid session record") from error
         except (OSError, TypeError, AttributeError, KeyError) as error:
-            raise DeleteError(500, "cannot read session records") from error
+            raise SessionRefusal(500, "cannot read session records") from error
         record = Deletion(tasks, key, size)
         try:
             persist(state, sid, record)
             finish_deletion(state, sid, record)
         except (OSError, ValueError, RuntimeError) as error:
             say(f"sessions: cannot delete {sid}: {error}")
-            raise DeleteError(500, "cannot finish deleting session records") from error
+            raise SessionRefusal(500, "cannot finish deleting session records") from error
         return {"deleted": sid, "tasks": list(tasks), "bytes": size}

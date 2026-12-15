@@ -15,6 +15,8 @@ export interface Session {
     duration_s?: number | null
     cost_usd?: number | null
     runs?: RunIdentity[]
+    /** The name given in the admin, absent when the session has none. */
+    name?: string
 }
 export interface Tokens {
     input: number

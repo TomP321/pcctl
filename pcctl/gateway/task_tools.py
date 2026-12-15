@@ -29,6 +29,7 @@ def tool_task(session: ToolSession, a: Wire, inventory: list[TaskFile] | None = 
                 a.get("model"),
                 session_env(),
                 who,
+                session=session.log.id,
                 settings=session.settings.tasks,
             )
             session.report(
@@ -44,7 +45,13 @@ def tool_task(session: ToolSession, a: Wire, inventory: list[TaskFile] | None = 
             )
         elif action == "reply":
             d, meta, unused_process = tasks.reply(
-                a.get("id"), a.get("message"), a.get("files"), session_env(), who, settings=session.settings.tasks
+                a.get("id"),
+                a.get("message"),
+                a.get("files"),
+                session_env(),
+                who,
+                session=session.log.id,
+                settings=session.settings.tasks,
             )
             session.report(
                 "task",
